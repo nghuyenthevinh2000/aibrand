@@ -1,0 +1,10 @@
+*
+!tools/common
+!tools/facebook_agent
+!tools/loop
+!backend
+!browser-app/dist
+!.agents/skills/video-editing/scripts/video_engine/templates
+**/__pycache__
+tools/loop/tests
+backend/.env

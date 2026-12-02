@@ -1,5 +1,14 @@
 .DS_Store
 .env
 .env.local
+**/.env
+**/.env.local
 node_modules/
 dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+local/
+browser-app/test-results/
+browser-app/playwright-report/

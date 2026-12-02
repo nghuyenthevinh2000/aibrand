@@ -121,19 +121,16 @@
 
     /* Hero */
     .hero {
-      padding: clamp(36px, 5vw, 68px) 0 clamp(44px, 6vw, 76px);
+      padding: clamp(56px, 8vw, 108px) 0 clamp(52px, 7vw, 88px);
       border-bottom: 1px solid var(--line);
     }
-    .hero-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
-      gap: clamp(28px, 4vw, 52px);
-      align-items: start;
+    .hero-inner {
+      max-width: 920px;
     }
     .eyebrow {
       color: var(--accent);
       font-weight: 600;
-      margin-bottom: 16px;
+      margin-bottom: 20px;
       display: flex;
       align-items: center;
       gap: 10px;
@@ -146,27 +143,28 @@
     }
     .hero-title {
       font-family: var(--font-display);
-      font-size: clamp(42px, 5.2vw, 68px);
-      line-height: 1.04;
-      letter-spacing: -0.025em;
+      font-size: clamp(48px, 6.6vw, 82px);
+      line-height: 1.02;
+      letter-spacing: -0.03em;
       font-weight: 400;
-      margin: 0 0 20px;
+      margin: 0 0 24px;
     }
     .hero-title em {
       font-style: italic;
       color: var(--accent);
     }
     .hero-subtitle {
-      font-size: 17px;
+      font-size: clamp(18px, 2vw, 21px);
+      line-height: 1.55;
       color: var(--muted);
-      max-width: 52ch;
-      margin: 0 0 28px;
+      max-width: 58ch;
+      margin: 0 0 32px;
     }
     .hero-actions {
       display: flex;
       flex-wrap: wrap;
       gap: 12px;
-      margin-bottom: 32px;
+      margin-bottom: 44px;
     }
     .btn {
       display: inline-flex;
@@ -705,30 +703,30 @@
         <span>AIBRANDING</span>
       </a>
       <nav class="nav" aria-label="Điều hướng chính">
-        <a href="#stage">Sân khấu</a>
         <a href="#assistants">3 Nỗi đau</a>
         <a href="#workflow">17h → 3h</a>
+        <a href="#audience">Dành cho ai</a>
         <a href="#pricing">Bảng giá</a>
-        <a href="#stage" class="nav-cta">Thử ngay trên Sân khấu</a>
+        <a href="#pricing" class="nav-cta">Bắt đầu ngay</a>
       </nav>
     </div>
   </header>
 
   <main id="top">
-    <!-- Hero + Interactive Performance Stage -->
+    <!-- Hero: Big Emotion & Numbers -->
     <section class="hero">
-      <div class="container hero-grid">
-        <div>
+      <div class="container">
+        <div class="hero-inner">
           <div class="eyebrow mono">17 GIỜ MỖI TUẦN ĐANG TRÔI ĐI ĐÂU?</div>
           <h1 class="hero-title">
-            Đăng bài đều nhưng <em>chả ai tìm đến</em> — bạn đã mất quá nhiều giờ cho việc làm sai cách.
+            Đăng bài đều nhưng <em>chả ai tìm đến</em> — và 17 giờ mỗi tuần cứ thế trôi đi.
           </h1>
           <p class="hero-subtitle">
-            Mỗi tuần bạn đốt 17 giờ lướt video xao nhãng, ngồi nhìn màn hình trắng mỗi sáng và đăng bài không ai hỏi mua. Rút ngắn xuống còn 3 giờ/tuần ngay trên sân khấu thử nghiệm bên cạnh.
+            Mở app định nghiên cứu lại mất 2 tiếng lướt vô định. Ngồi trước trang giấy trắng mỗi sáng đến kiệt sức. Rồi nhìn lượt xem trôi qua mà không một tin nhắn hỏi mua. Đã đến lúc lấy lại 14 giờ mỗi tuần để xây một nhân hiệu thật sự có người tìm đến.
           </p>
           <div class="hero-actions">
-            <a href="#stage" class="btn btn-primary" id="hero-run-focus">Chạy thử trên Sân khấu</a>
-            <a href="#assistants" class="btn btn-secondary">Xem 14 giờ đang bị đốt ở đâu</a>
+            <a href="#assistants" class="btn btn-primary">Xem 14 giờ đang bị đốt ở đâu</a>
+            <a href="#workflow" class="btn btn-secondary">So sánh 17h → 3h mỗi tuần</a>
           </div>
           <div class="hero-proof-strip" aria-label="Số liệu từ Product Benchmark">
             <div class="proof-item">
@@ -740,109 +738,11 @@
               <span>Thời gian lướt feed xao nhãng &amp; bí ý tưởng được cắt giảm</span>
             </div>
             <div class="proof-item">
-              <strong>3 trụ cột</strong>
-              <span>Thoát cảnh nhìn màn hình trắng &amp; không có khách tìm đến</span>
+              <strong>0 cảnh bế tắc</strong>
+              <span>Thoát cảnh màn hình trắng &amp; đăng bài không ai tìm thấy</span>
             </div>
           </div>
         </div>
-
-        <!-- Performance Stage -->
-        <section class="stage-shell" id="stage" aria-label="Sân khấu thử nghiệm Trợ lý AI Xây dựng nhân hiệu">
-          <div class="stage-topbar">
-            <span class="stage-badge mono">
-              <span class="dot" aria-hidden="true"></span>
-              <span>BRAND AUDIT STAGE</span>
-            </span>
-            <span class="sample-pill mono" id="sample-status">SAMPLE · CHƯA XUẤT BẢN</span>
-          </div>
-
-          <div class="stage-tabs" role="tablist" aria-label="Chọn 1 trong 3 trợ lý AI">
-            <button type="button" class="stage-tab" role="tab" id="tab-research" aria-selected="true" data-mode="research">
-              <span class="tab-num mono">01 / RESEARCH</span>
-              <span class="tab-name">Nghiên cứu Video</span>
-            </button>
-            <button type="button" class="stage-tab" role="tab" id="tab-viral" aria-selected="false" data-mode="viral">
-              <span class="tab-num mono">02 / IDEATION</span>
-              <span class="tab-name">Đề xuất Viral</span>
-            </button>
-            <button type="button" class="stage-tab" role="tab" id="tab-optimize" aria-selected="false" data-mode="optimize">
-              <span class="tab-num mono">03 / OPTIMIZE</span>
-              <span class="tab-name">Tối ưu Brand Content</span>
-            </button>
-          </div>
-
-          <div class="stage-body">
-            <form id="stage-form">
-              <div class="stage-input-row">
-                <label class="visually-hidden" for="topic-input" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Chủ đề hoặc lĩnh vực nhân hiệu</label>
-                <input
-                  id="topic-input"
-                  class="stage-input"
-                  type="text"
-                  value="Xây nhân hiệu chuyên gia tài chính cá nhân cho người đi làm"
-                  placeholder="Nhập chủ đề, ngành nghề hoặc link video bạn muốn phân tích..."
-                />
-                <button type="submit" class="btn btn-primary" id="run-btn">Chạy Sân khấu</button>
-              </div>
-            </form>
-
-            <div class="stage-presets" aria-label="Kịch bản mẫu nhanh">
-              <span class="mono" style="color: var(--muted);">Kịch bản mẫu:</span>
-              <button type="button" class="preset-btn" data-preset="Xây nhân hiệu chuyên gia tài chính cá nhân cho người đi làm" aria-pressed="true">Tài chính cá nhân</button>
-              <button type="button" class="preset-btn" data-preset="Founder quán cà phê đặc sản chia sẻ hành trình vận hành" aria-pressed="false">Founder F&amp;B</button>
-              <button type="button" class="preset-btn" data-preset="Solo Creator dạy kỹ năng AI thực chiến cho dân văn phòng" aria-pressed="false">Creator AI &amp; Tech</button>
-            </div>
-
-            <div class="state-bar" aria-live="polite">
-              <div class="state-steps" id="state-steps">
-                <span class="state-step done" data-step="input">1. Input</span>
-                <span class="state-step" data-step="processing">2. Phân tích</span>
-                <span class="state-step active" data-step="ready">3. Bản nháp</span>
-                <span class="state-step" data-step="edited">4. Chỉnh sửa</span>
-                <span class="state-step" data-step="approved">5. Duyệt</span>
-              </div>
-              <span class="mono" id="state-label" style="color: var(--muted);">Trạng thái: Bản nháp mẫu</span>
-            </div>
-
-            <div class="stage-output" id="stage-output">
-              <div class="output-head">
-                <div>
-                  <span class="mono" style="color: var(--accent);" id="out-eyebrow">01 · NGHIÊN CỨU VIDEO ĐA NỀN TẢNG</span>
-                  <h2 class="output-title" id="out-title">Bóc tách 3 cấu trúc video giữ chân người xem chuẩn brand</h2>
-                </div>
-                <div class="output-metric">
-                  <strong id="out-metric">7h → 1h</strong>
-                  <span class="mono" style="color: var(--muted);" id="out-metric-label">TIẾT KIỆM 86% / TUẦN</span>
-                </div>
-              </div>
-
-              <div class="output-cards" id="out-cards">
-                <div class="out-card">
-                  <h4>Hook 3 giây đầu (TikTok / Reels)</h4>
-                  <p id="card-1">“Lương 20 triệu vẫn hết tiền cuối tháng không phải vì bạn tiêu hoang, mà vì thiếu 1 tài khoản đệm.”</p>
-                </div>
-                <div class="out-card">
-                  <h4>Nhịp dựng &amp; Điểm neo nhân hiệu</h4>
-                  <p id="card-2">0–3s: Phản trực giác · 3–18s: Bảng chia 3 hũ thực tế · 18–40s: Rule áp dụng ngay + CTA lưu bài.</p>
-                </div>
-              </div>
-
-              <label for="out-editor" class="mono" style="display:block; color:var(--muted); margin-bottom:6px;">
-                BẢN NHÁP CÓ THỂ CHỈNH SỬA TRỰC TIẾP (SAMPLE OUTPUT)
-              </label>
-              <textarea id="out-editor" class="out-edit-box"></textarea>
-
-              <div class="stage-footer-actions">
-                <div class="action-group">
-                  <button type="button" class="btn btn-secondary btn-sm" id="replay-btn">Chạy lại (Replay)</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="copy-btn">Copy bản nháp</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="error-sim-btn">Thử trạng thái lỗi</button>
-                </div>
-                <button type="button" class="btn btn-primary btn-sm" id="approve-btn">Duyệt bản mẫu</button>
-              </div>
-            </div>
-          </div>
-        </section>
       </div>
     </section>
 
@@ -1045,11 +945,11 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow mono">04 / BẢNG GIÁ &amp; CÂU HỎI</div>
-            <h2 class="section-title">Minh bạch giới hạn, bắt đầu miễn phí trên sân khấu.</h2>
+            <div class="eyebrow mono">BẢNG GIÁ &amp; CÂU HỎI</div>
+            <h2 class="section-title">Bắt đầu nhẹ nhàng, minh bạch từng giới hạn.</h2>
           </div>
           <p class="section-desc">
-            Trải nghiệm luồng mẫu trực tiếp trước khi quyết định nâng cấp. Mọi điều khoản đều được giải thích rõ ràng.
+            Chọn gói phù hợp với nhịp làm nội dung của bạn. Mọi điều khoản đều được giải thích rõ ràng.
           </p>
         </div>
 
@@ -1058,21 +958,21 @@
             <thead>
               <tr>
                 <th>Hạng mục</th>
-                <th>Sân khấu Dùng thử (Miễn phí)</th>
+                <th>Dùng thử (Miễn phí)</th>
                 <th>Creator Studio</th>
                 <th>Brand Atelier (Team)</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>Chế độ sân khấu mẫu</td>
-                <td>Đầy đủ 3 trợ lý (<a href="#faq-sample" class="faq-link">Dữ liệu mẫu</a>)</td>
+                <td>Nghiên cứu &amp; Đề xuất</td>
+                <td>3 kịch bản mẫu (<a href="#faq-sample" class="faq-link">Xem chi tiết</a>)</td>
                 <td>Phân tích chủ đề thực tế không giới hạn</td>
                 <td>Không gian làm việc chung cho nhóm</td>
               </tr>
               <tr>
                 <td>Giọng văn nhân hiệu</td>
-                <td>3 kịch bản mẫu có sẵn</td>
+                <td>Giọng văn mẫu có sẵn</td>
                 <td>Lưu hồ sơ <a href="#faq-voice" class="faq-link">Brand Voice riêng</a></td>
                 <td>Nhiều hồ sơ nhân hiệu &amp; phân quyền duyệt</td>
               </tr>
@@ -1088,8 +988,8 @@
 
         <div class="faq-grid">
           <article class="faq-item" id="faq-sample">
-            <h3>Dữ liệu mẫu trên sân khấu hoạt động thế nào?</h3>
-            <p>Sân khấu trên trang này chạy mô phỏng deterministic (không gọi API ẩn, không tự ý xuất bản) để bạn kiểm chứng cơ chế trước khi đăng ký.</p>
+            <h3>Tôi có thể kiểm tra kết quả trước khi trả phí không?</h3>
+            <p>Có. Bạn có thể dùng thử miễn phí với 3 kịch bản đầu tiên để kiểm chứng độ phù hợp với ngách của mình.</p>
           </article>
           <article class="faq-item" id="faq-voice">
             <h3>Trợ lý có giữ được giọng văn riêng của tôi không?</h3>
@@ -1116,182 +1016,16 @@
         </p>
       </div>
       <div class="footer-links">
-        <a href="#stage">Sân khấu</a>
         <a href="#assistants">3 Nỗi đau</a>
         <a href="#workflow">17h → 3h</a>
-        <a href="./wireframe_preview.html">Wireframe Preview</a>
+        <a href="#audience">Dành cho ai</a>
+        <a href="#pricing">Bảng giá</a>
       </div>
     </div>
   </footer>
 
   <script>
     (function () {
-      const STAGE_DATA = {
-        research: {
-          eyebrow: "01 · NGHIÊN CỨU VIDEO ĐA NỀN TẢNG",
-          title: "Bóc tách 3 cấu trúc video giữ chân người xem chuẩn brand",
-          metric: "7h → 1h",
-          metricLabel: "TIẾT KIỆM 86% / TUẦN",
-          card1Title: "Hook 3 giây đầu (TikTok / Reels)",
-          card1: (topic) => `“Đừng làm theo số đông khi nói về ${topic} — đây là 1 điểm nghẽn khiến người mới mất 6 tháng.”`,
-          card2Title: "Nhịp dựng & Điểm neo nhân hiệu",
-          card2: () => "0–3s: Phản trực giác · 3–18s: Bảng phân tích thực tế · 18–40s: Bài học rút gọn + CTA lưu bài.",
-          draft: (topic) =>
-            `[NGHIÊN CỨU VIDEO · ${topic}]\n- Nền tảng ưu tiên: TikTok, Reels, YouTube Shorts\n- Cấu trúc chuẩn brand: Hook đặt vấn đề -> 2 bằng chứng ngắn -> Kết luận mang dấu ấn cá nhân\n- Tránh sa đà vào trend giải trí không liên quan tệp khách hàng.`
-        },
-        viral: {
-          eyebrow: "02 · ĐỀ XUẤT NỘI DUNG VIRAL",
-          title: "3 góc khai thác giải quyết bế tắc nghĩ content mỗi ngày",
-          metric: "6h → 1.5h",
-          metricLabel: "TIẾT KIỆM 75% / TUẦN",
-          card1Title: "Góc 1 · Phản biện định kiến ngành",
-          card1: (topic) => `Phá vỡ lầm tưởng phổ biến nhất về "${topic}" bằng trải nghiệm thật của chính bạn.`,
-          card2Title: "Góc 2 · Case Study trước & sau",
-          card2: (topic) => `Kể lại 1 tình huống cụ thể xoay quanh "${topic}" với con số hoặc bước làm rõ ràng.`,
-          draft: (topic) =>
-            `[ĐỀ XUẤT VIRAL · ${topic}]\n1. Hook mở đầu: "Nếu bạn đang làm ${topic} mà chưa có kết quả, hãy kiểm tra ngay bước số 2."\n2. Thân bài: 3 gạch đầu dòng ngắn gọn, dễ đọc trên màn hình dọc.\n3. CTA: "Lưu lại để áp dụng cho bài tiếp theo của bạn."`
-        },
-        optimize: {
-          eyebrow: "03 · TỐI ƯU HÓA BRAND CONTENT",
-          title: "Chẩn đoán: Tại sao xây nhân hiệu mà chả ai tìm đến?",
-          metric: "4h → 0.5h",
-          metricLabel: "TIẾT KIỆM 88% / TUẦN",
-          card1Title: "Khoảng trống từ khóa tìm kiếm",
-          card1: (topic) => `Nội dung về "${topic}" đang thiếu cụm từ mà khách hàng thực sự gõ vào thanh tìm kiếm.`,
-          card2Title: "Định vị & Bio chuyển đổi",
-          card2: () => "Chưa nêu rõ bạn giúp AI, giải quyết VẤN ĐỀ GÌ và kết quả đo được ra sao ngay ở 2 dòng đầu.",
-          draft: (topic) =>
-            `[TỐI ƯU BRAND CONTENT · ${topic}]\n- Chẩn đoán: Bài viết thiên về chia sẻ cảm hứng, thiếu từ khóa mục tiêu.\n- Đề xuất Bio: "Giúp [tệp khách hàng] giải quyết [${topic}] rõ ràng, thực tế."\n- Từ khóa cần lặp tự nhiên ở tiêu đề + 15 giây đầu video.`
-        }
-      };
-
-      const stateOrder = ["input", "processing", "ready", "edited", "approved"];
-      const stateLabels = {
-        input: "Trạng thái: Đang nhập chủ đề",
-        processing: "Trạng thái: Đang phân tích...",
-        ready: "Trạng thái: Bản nháp mẫu",
-        edited: "Trạng thái: Đã chỉnh sửa thủ công",
-        approved: "Trạng thái: Đã duyệt (Sample)"
-      };
-
-      let currentMode = "research";
-      let currentState = "ready";
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-      const tabs = document.querySelectorAll(".stage-tab");
-      const topicInput = document.getElementById("topic-input");
-      const stageForm = document.getElementById("stage-form");
-      const presetBtns = document.querySelectorAll(".preset-btn");
-      const stageOutput = document.getElementById("stage-output");
-      const outEyebrow = document.getElementById("out-eyebrow");
-      const outTitle = document.getElementById("out-title");
-      const outMetric = document.getElementById("out-metric");
-      const outMetricLabel = document.getElementById("out-metric-label");
-      const card1El = document.getElementById("card-1");
-      const card2El = document.getElementById("card-2");
-      const card1TitleEl = card1El.previousElementSibling;
-      const card2TitleEl = card2El.previousElementSibling;
-      const outEditor = document.getElementById("out-editor");
-      const stateLabel = document.getElementById("state-label");
-      const sampleStatus = document.getElementById("sample-status");
-      const replayBtn = document.getElementById("replay-btn");
-      const copyBtn = document.getElementById("copy-btn");
-      const approveBtn = document.getElementById("approve-btn");
-      const errorSimBtn = document.getElementById("error-sim-btn");
-
-      function setState(nextState) {
-        currentState = nextState;
-        stateLabel.textContent = stateLabels[nextState] || nextState;
-        const activeIdx = stateOrder.indexOf(nextState);
-        document.querySelectorAll(".state-step").forEach((el) => {
-          const stepIdx = stateOrder.indexOf(el.dataset.step);
-          el.classList.remove("active", "done");
-          if (stepIdx === activeIdx) el.classList.add("active");
-          else if (stepIdx < activeIdx) el.classList.add("done");
-        });
-        sampleStatus.textContent = nextState === "approved"
-          ? "SAMPLE · ĐÃ DUYỆT MẪU"
-          : "SAMPLE · CHƯA XUẤT BẢN";
-      }
-
-      function renderOutput(mode, topic) {
-        const data = STAGE_DATA[mode];
-        const cleanTopic = (topic || "Xây dựng nhân hiệu").trim();
-        outEyebrow.textContent = data.eyebrow;
-        outTitle.textContent = data.title;
-        outMetric.textContent = data.metric;
-        outMetricLabel.textContent = data.metricLabel;
-        card1TitleEl.textContent = data.card1Title;
-        card1El.textContent = data.card1(cleanTopic);
-        card2TitleEl.textContent = data.card2Title;
-        card2El.textContent = data.card2(cleanTopic);
-        outEditor.value = data.draft(cleanTopic);
-      }
-
-      function runStage(mode) {
-        currentMode = mode;
-        tabs.forEach((t) => t.setAttribute("aria-selected", String(t.dataset.mode === mode)));
-        setState("processing");
-        stageOutput.classList.add("is-loading");
-
-        const finish = () => {
-          renderOutput(mode, topicInput.value);
-          stageOutput.classList.remove("is-loading");
-          setState("ready");
-        };
-
-        if (reducedMotion) {
-          finish();
-        } else {
-          window.setTimeout(finish, 360);
-        }
-      }
-
-      tabs.forEach((tab) => {
-        tab.addEventListener("click", () => runStage(tab.dataset.mode));
-      });
-
-      stageForm.addEventListener("submit", (e) => {
-        e.preventDefault();
-        runStage(currentMode);
-      });
-
-      presetBtns.forEach((btn) => {
-        btn.addEventListener("click", () => {
-          presetBtns.forEach((b) => b.setAttribute("aria-pressed", "false"));
-          btn.setAttribute("aria-pressed", "true");
-          topicInput.value = btn.dataset.preset;
-          runStage(currentMode);
-        });
-      });
-
-      outEditor.addEventListener("input", () => {
-        if (currentState !== "edited") setState("edited");
-      });
-
-      replayBtn.addEventListener("click", () => runStage(currentMode));
-
-      copyBtn.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(outEditor.value);
-          const prev = copyBtn.textContent;
-          copyBtn.textContent = "Đã copy!";
-          window.setTimeout(() => { copyBtn.textContent = prev; }, 1400);
-        } catch {
-          outEditor.select();
-          document.execCommand("copy");
-        }
-      });
-
-      approveBtn.addEventListener("click", () => {
-        setState("approved");
-      });
-
-      errorSimBtn.addEventListener("click", () => {
-        stateLabel.textContent = "Trạng thái: Lỗi kết nối mẫu — bấm Chạy lại để thử lại";
-        outEditor.value = "[MÔ PHỎNG LỖI MẠNG / QUOTA]\nKhông thể tải gợi ý lúc này. Bản nháp trước đó của bạn vẫn được giữ an toàn. Bấm 'Chạy lại (Replay)' để khôi phục.";
-      });
-
       // Audience tabs
       const audTabs = document.querySelectorAll(".aud-tab");
       const audPanels = document.querySelectorAll(".aud-panel");
@@ -1304,15 +1038,6 @@
           });
         });
       });
-
-      // Hero focus CTA
-      document.getElementById("hero-run-focus").addEventListener("click", () => {
-        window.setTimeout(() => topicInput.focus(), 120);
-      });
-
-      // Initial deterministic render
-      renderOutput(currentMode, topicInput.value);
-      setState("ready");
     })();
   </script>
 </body>

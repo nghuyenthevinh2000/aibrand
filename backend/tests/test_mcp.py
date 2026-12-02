@@ -343,7 +343,7 @@ class TestAnalysisTools(unittest.TestCase):
                 auth_resolver=resolver,
             )
             self.assertEqual(status, 200)
-            self.assertFalse(resp["result"]["isError"])
+            self.assertFalse(resp["result"]["isError"], resp)
             self.assertEqual(recorded["topic_call"][2], "alice")
 
             status, resp = srv.handle_http_body(
@@ -367,7 +367,7 @@ class TestAnalysisTools(unittest.TestCase):
                 auth_resolver=resolver,
             )
             self.assertEqual(status, 200)
-            self.assertFalse(resp["result"]["isError"])
+            self.assertFalse(resp["result"]["isError"], resp)
             self.assertEqual(recorded["reel_sql"][1][1], "alice")
 
             status, resp = srv.handle_http_body(
@@ -390,7 +390,7 @@ class TestAnalysisTools(unittest.TestCase):
                 origin="https://aibrand.zen-labs.link",
             )
             self.assertEqual(status, 200)
-            self.assertFalse(resp["result"]["isError"])
+            self.assertFalse(resp["result"]["isError"], resp)
             an_out = json.loads(resp["result"]["content"][0]["text"])
             self.assertEqual(recorded["job"]["user_id"], "alice")
             self.assertEqual(recorded["job"]["job_kind"], "reel")
@@ -418,7 +418,7 @@ class TestAnalysisTools(unittest.TestCase):
                 origin="https://aibrand.zen-labs.link",
             )
             self.assertEqual(status, 200)
-            self.assertFalse(resp["result"]["isError"])
+            self.assertFalse(resp["result"]["isError"], resp)
             ch_out = json.loads(resp["result"]["content"][0]["text"])
             self.assertEqual(recorded["job"]["user_id"], "alice")
             self.assertEqual(recorded["job"]["job_kind"], "profile")
@@ -444,7 +444,7 @@ class TestAnalysisTools(unittest.TestCase):
                 origin="https://aibrand.zen-labs.link",
             )
             self.assertEqual(status, 200)
-            self.assertFalse(resp["result"]["isError"])
+            self.assertFalse(resp["result"]["isError"], resp)
             kw_out = json.loads(resp["result"]["content"][0]["text"])
             self.assertEqual(recorded["job"]["user_id"], "alice")
             self.assertEqual(recorded["job"]["job_kind"], "keyword")
@@ -452,6 +452,48 @@ class TestAnalysisTools(unittest.TestCase):
                 kw_out["result_url"],
                 f"https://aibrand.zen-labs.link/?tab=analyzer&job_id={kw_out['job_id']}",
             )
+
+            fake_hashtag_mod = types.ModuleType("tools.loop.viral_analyzer.hashtag_research")
+            fake_hashtag_mod.run_hashtag_research = lambda keywords, run_dir=None, limit=12, glasser_fn=None: {
+                "keywords": list(keywords),
+                "hashtag_list": ["#skincare"],
+                "hashtags": [{"hashtag": "#skincare", "tiktok_views": 1000}],
+            }
+            fake_user_profile = types.ModuleType("backend.user_profile")
+            fake_user_profile.normalize_brand_keywords = lambda kws, limit=3: [str(k).strip() for k in kws if str(k).strip()][:limit]
+            with patch.dict(
+                sys.modules,
+                {
+                    "tools.loop.viral_analyzer.hashtag_research": fake_hashtag_mod,
+                    "backend.user_profile": fake_user_profile,
+                },
+            ):
+                status, resp = srv.handle_http_body(
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 36,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "analyze_brand_hashtags",
+                                "arguments": {"keywords": ["skincare"], "language": "en"},
+                            },
+                        }
+                    ).encode("utf-8"),
+                    auth_header="Bearer alice-tok",
+                    auth_resolver=resolver,
+                    origin="https://aibrand.zen-labs.link",
+                )
+            self.assertEqual(status, 200)
+            self.assertFalse(resp["result"]["isError"], resp)
+            ht_out = json.loads(resp["result"]["content"][0]["text"])
+            self.assertEqual(recorded["job"]["user_id"], "alice")
+            self.assertEqual(recorded["job"]["job_kind"], "hashtag")
+            self.assertEqual(
+                ht_out["result_url"],
+                f"https://aibrand.zen-labs.link/?tab=analyzer&job_id={ht_out['job_id']}",
+            )
+            self.assertIn(ht_out["result_url"], ht_out["reply"])
 
 
 class TestMCPHttpTransport(unittest.TestCase):

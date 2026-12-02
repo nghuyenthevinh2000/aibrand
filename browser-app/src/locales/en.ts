@@ -293,6 +293,7 @@ export const en: LocaleMessages = {
       profile: 'Channel',
       reel: 'Reel',
       keyword: 'Brand',
+      hashtag: 'Hashtag',
     },
     runCount: (count: number) => `${count} runs`,
     noRuns: 'No runs yet',
@@ -320,11 +321,11 @@ export const en: LocaleMessages = {
     historyFilteredEmpty: 'No matching runs.',
     goToLibraryBtn: 'Choose a topic in Library to run',
     brandAssistant: {
-      tabLabel: 'Connect MCP',
+      tabLabel: 'Connect Assistant',
       historyTab: 'Analysis History',
-      title: 'Connect AIBrand MCP',
+      title: 'Connect Assistant',
       subtitle:
-        'Brand Assistant is now available via MCP. Connect your AIBrand account directly to Gemini, ChatGPT, or Claude to research channels, hashtags, and brand profiles.',
+        'Brand Assistant now works right inside your favorite AI. Connect your AIBrand account directly to Gemini, ChatGPT, or Claude to research competitor brands, 48h viral content, trending hashtags, and optimize your brand profile.',
       mcpUrlLabel: 'MCP Server URL',
       copyUrlBtn: 'Copy',
       copiedToast: 'Copied',
@@ -335,15 +336,19 @@ export const en: LocaleMessages = {
       clients: {
         gemini: {
           name: 'Gemini',
-          desc: 'Open Gemini Connectors, add a custom MCP connector, and paste the MCP Server URL.',
+          desc: 'Open Gemini Connectors, click + Custom, paste the MCP Server URL, and authorize.',
         },
         chatgpt: {
           name: 'ChatGPT',
-          desc: 'Open ChatGPT Connectors/Plugins, add an MCP server with the URL above, and sign in via OAuth.',
+          desc: 'Open ChatGPT Plugins, click Add → Add custom MCP server, paste the MCP Server URL, and authorize.',
         },
         claude: {
           name: 'Claude',
-          desc: 'Open Claude Connectors/Plugins, add a custom integration with the MCP Server URL, and authorize.',
+          desc: 'Open Claude Plugins, click Add → Add custom connector, paste the MCP Server URL, and authorize.',
+        },
+        grok: {
+          name: 'Grok',
+          desc: 'Open Grok Connect Apps, scroll to the bottom, click Add a custom connector, paste the MCP Server URL, and authorize.',
         },
       },
     },
@@ -384,6 +389,9 @@ export const en: LocaleMessages = {
     keywordSummaryMeta: (queries: number, videos: string) => `${queries} keywords · ${videos} videos`,
     keywordRunningText: 'Expanding keywords and searching viral videos across 5 platforms…',
     keywordEmptyText: 'No viral videos found for this keyword.',
+    hashtagSummaryMeta: (queries: number, count: string) => `${queries} keywords · ${count} hashtags`,
+    hashtagRunningText: 'Researching trending hashtags…',
+    hashtagEmptyText: 'No relevant hashtags found for these keywords.',
     backupTag: 'backup',
     viewsTitle: (views: string) => `${views} views`,
     viewsShort: (compact: string) => `${compact} views`,
@@ -418,6 +426,12 @@ export const en: LocaleMessages = {
       addCreatorTitle: 'Add creator to Library',
       analyzeCreatorsAria: 'Analyze creators',
       analyzeCreatorsTitle: 'Analyze creators & videos',
+    },
+    hashtagResult: {
+      heading: 'Hashtags',
+      viewsCol: 'Views / Posts',
+      copyAllBtn: 'Copy all hashtags',
+      copiedBtn: '✓ Copied',
     },
   },
   video: {

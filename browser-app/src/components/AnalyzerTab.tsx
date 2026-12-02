@@ -53,7 +53,7 @@ type ResultsSectionProps = {
   highlighted?: boolean;
 };
 
-const JOB_KINDS: JobKind[] = ['keyword', 'profile', 'reel'];
+const JOB_KINDS: JobKind[] = ['keyword', 'profile', 'reel', 'hashtag'];
 
 const ResultsSection: React.FC<ResultsSectionProps> = ({
   id,

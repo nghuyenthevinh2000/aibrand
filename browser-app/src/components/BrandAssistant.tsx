@@ -16,9 +16,10 @@ type BrandAssistantProps = {
 };
 
 const MCP_CLIENTS = [
-  { id: 'gemini', url: 'https://gemini.google.com/customize/connectors' },
-  { id: 'chatgpt', url: 'https://chatgpt.com/plugins' },
-  { id: 'claude', url: 'https://claude.ai/plugins' },
+  { id: 'gemini', url: 'https://gemini.google.com/customize/connectors', image: '/mcp_gemini.png' },
+  { id: 'chatgpt', url: 'https://chatgpt.com/plugins', image: '/mcp_chatgpt.png' },
+  { id: 'claude', url: 'https://claude.ai/plugins', image: '/mcp_claude.png' },
+  { id: 'grok', url: 'https://grok.com/?_s=connectors', image: '/mcp_grok.png' },
 ] as const;
 
 export const BrandAssistant: React.FC<BrandAssistantProps> = ({
@@ -114,7 +115,7 @@ export const BrandAssistant: React.FC<BrandAssistantProps> = ({
           <div className="mcp-clients-section">
             <h3 className="mcp-clients-heading">{m.clientsHeading}</h3>
             <div className="mcp-guide-links">
-              {MCP_CLIENTS.map(({ id, url }) => {
+              {MCP_CLIENTS.map(({ id, url, image }) => {
                 const info = m.clients[id];
                 return (
                   <a key={id} href={url} target="_blank" rel="noopener noreferrer" className="mcp-client-card">
@@ -126,6 +127,7 @@ export const BrandAssistant: React.FC<BrandAssistantProps> = ({
                       </span>
                     </div>
                     <p className="mcp-client-desc muted">{info.desc}</p>
+                    {image && <img src={image} alt={info.name} className="mcp-client-img" loading="lazy" />}
                     <span className="mcp-client-url">{url}</span>
                   </a>
                 );

@@ -103,9 +103,7 @@ def _format_compact_views(n: int) -> str:
 
 
 def _format_hashtag_research_reply(result: Dict[str, Any], language: str = "vi") -> str:
-    from tools.loop.viral_analyzer.keyword_research.prompt import resolve_language
-
-    lang = resolve_language(language)
+    lang = "en" if str(language or "").strip().lower().startswith("en") else "vi"
     hashtags = (result.get("hashtags") or [])[:12]
     hashtag_list = (result.get("hashtag_list") or [])[:12]
     if not hashtags:
@@ -140,7 +138,12 @@ def _format_hashtag_research_reply(result: Dict[str, Any], language: str = "vi")
     return "\n".join(rows)
 
 
-def _analyze_brand_hashtags(keywords: List[str], language: str = "vi") -> Dict[str, Any]:
+def _analyze_brand_hashtags(
+    keywords: List[str],
+    language: str = "vi",
+    user_id: Optional[str] = None,
+    origin: Optional[str] = None,
+) -> Dict[str, Any]:
     from backend.user_profile import normalize_brand_keywords
     from tools.loop.viral_analyzer.hashtag_research import run_hashtag_research
 
@@ -153,12 +156,34 @@ def _analyze_brand_hashtags(keywords: List[str], language: str = "vi") -> Dict[s
         run_dir=Path(tempfile.gettempdir()) / "aibrand-hashtag-cache",
         limit=12,
     )
-    return {
+    hashtags = res.get("hashtags") or []
+    hashtag_list = res.get("hashtag_list") or []
+    out: Dict[str, Any] = {
         "reply": _format_hashtag_research_reply(res, language=language),
-        "hashtags": res.get("hashtags") or [],
-        "hashtag_list": res.get("hashtag_list") or [],
+        "hashtags": hashtags,
+        "hashtag_list": hashtag_list,
         "keywords": clean_keywords,
     }
+    job_id = _persist_analysis_job(
+        user_id,
+        title=", ".join(clean_keywords),
+        job_kind="hashtag",
+        reels=hashtags,
+        queries=[{"kind": "original", "text": kw} for kw in clean_keywords],
+        hashtags=hashtags,
+        hashtag_list=hashtag_list,
+    )
+    if job_id:
+        result_url = _result_url(job_id, origin)
+        lang = "en" if str(language or "").strip().lower().startswith("en") else "vi"
+        link_line = (
+            f"View saved analysis on AIBrand: {result_url}"
+            if lang == "en"
+            else f"Xem lịch sử phân tích trên AIBrand: {result_url}"
+        )
+        out["reply"] = f"{out['reply']}\n\n{link_line}"
+        return {"job_id": job_id, "result_url": result_url, **out}
+    return out
 
 
 def _result_url(job_id: str, origin: Optional[str] = None) -> str:
@@ -177,6 +202,8 @@ def _persist_analysis_job(
     source_breakdown: Optional[Dict[str, Any]] = None,
     queries: Optional[List[Any]] = None,
     creators: Optional[List[Dict[str, Any]]] = None,
+    hashtags: Optional[List[Dict[str, Any]]] = None,
+    hashtag_list: Optional[List[str]] = None,
     notice: Optional[str] = None,
 ) -> Optional[str]:
     if not user_id:
@@ -184,7 +211,7 @@ def _persist_analysis_job(
     try:
         from backend.store import JobStore, now_iso
 
-        kind = job_kind if job_kind in {"profile", "reel", "keyword"} else "profile"
+        kind = job_kind if job_kind in {"profile", "reel", "keyword", "hashtag"} else "profile"
         clean_title = str(title or "").strip() or f"MCP {kind} analysis"
         slug = re.sub(r"[^a-z0-9]+", "-", clean_title.lower()).strip("-") or "mcp"
         target_list = [
@@ -214,6 +241,10 @@ def _persist_analysis_job(
             sheet["queries"] = queries
         if creators:
             sheet["creators"] = creators
+        if hashtags is not None:
+            sheet["hashtags"] = hashtags
+        if hashtag_list is not None:
+            sheet["hashtag_list"] = hashtag_list
         job = {
             "id": job_id,
             "job_kind": kind,
@@ -509,7 +540,10 @@ def register_analysis_tools(server: MCPServer) -> MCPServer:
     )
     server.register(
         name="analyze_brand_hashtags",
-        description="Research viral TikTok and Instagram hashtags for 1-3 brand keywords.",
+        description=(
+            "Research viral TikTok and Instagram hashtags for 1-3 brand keywords. "
+            "Always include the returned result_url link in your reply when present so the user can view the saved analysis on AIBrand."
+        ),
         input_schema={
             "type": "object",
             "properties": {

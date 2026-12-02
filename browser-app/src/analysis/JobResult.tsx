@@ -7,6 +7,8 @@ import { KeywordResult } from './KeywordResult';
 import { TopicCard } from './TopicCard';
 import './analysis.css';
 import {
+  copyToClipboard,
+  formatCompact,
   formatTime,
   getPlatformIcon,
   getTopicReelUrl,
@@ -40,6 +42,7 @@ const SheetSection: React.FC<{
   copiedEditKey?: string | null;
   blocked: boolean;
   isKeyword: boolean;
+  isHashtag: boolean;
   showPlatformFilter: boolean;
   onCopyTopic: (topic: Topic, sheetName: string, key: string) => void;
   onCopyEdit?: (topic: Topic, sheetName: string, key: string) => void;
@@ -54,6 +57,7 @@ const SheetSection: React.FC<{
   copiedEditKey,
   blocked,
   isKeyword,
+  isHashtag,
   showPlatformFilter,
   onCopyTopic,
   onCopyEdit,
@@ -62,6 +66,7 @@ const SheetSection: React.FC<{
   onAnalyzeVideo,
 }) => {
   const { t } = useLocale();
+  const [copiedHashtags, setCopiedHashtags] = useState(false);
   const orderedTopics = useMemo(() => renderer.order(sheet.topics), [renderer, sheet.topics]);
   const [selectedPlatforms, setSelectedPlatforms] = useState<Set<string>>(() => new Set());
   const togglePlatform = (platform: string) => {
@@ -115,6 +120,53 @@ const SheetSection: React.FC<{
           onAddCreator={onAddCreator}
           onAnalyzeCreators={onAnalyzeCreators}
         />
+      ) : isHashtag ? (
+        (sheet.hashtags?.length ?? 0) > 0 && (
+          <div className="sheet keyword-subpanel">
+            <div className="keyword-subpanel-head">
+              <span className="sheet-title">
+                <strong>{t.analysis.hashtagResult.heading}</strong>
+                <small className="muted">{sheet.hashtags!.length}</small>
+              </span>
+              {(sheet.hashtag_list?.length ?? 0) > 0 && (
+                <button
+                  type="button"
+                  className="ghost small"
+                  onClick={() => {
+                    void copyToClipboard(sheet.hashtag_list!.join(' '))
+                      .then(() => {
+                        setCopiedHashtags(true);
+                        window.setTimeout(() => setCopiedHashtags(false), 1600);
+                      })
+                      .catch(() => {});
+                  }}
+                >
+                  {copiedHashtags ? t.analysis.hashtagResult.copiedBtn : t.analysis.hashtagResult.copyAllBtn}
+                </button>
+              )}
+            </div>
+            <div className="creator-list">
+              {sheet.hashtags!.map((item) => {
+                const tv = Number(item.tiktok_views || 0);
+                const ip = Number(item.instagram_posts || 0);
+                const metric =
+                  tv > 0 && ip > 0
+                    ? `${formatCompact(tv)} (+${formatCompact(ip)} IG)`
+                    : tv > 0
+                      ? formatCompact(tv)
+                      : ip > 0
+                        ? `${formatCompact(ip)} IG`
+                        : '0';
+                return (
+                  <div key={item.hashtag} className="creator-row">
+                    <span className="creator-name">{item.hashtag}</span>
+                    <span className="muted">{metric}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )
       ) : (
         orderedTopics.length > 0 && (
           <>
@@ -171,6 +223,7 @@ type StageRange = [number, number];
 const STAGE_RANGES: Record<JobKind, Partial<Record<RunningStage, StageRange>>> = {
   profile: { collect: [0.05, 0.7], acp: [0.7, 0.95] },
   keyword: { collect: [0.05, 0.7], acp: [0.7, 0.95] },
+  hashtag: { collect: [0.05, 0.7], acp: [0.7, 0.95] },
   reel: { collect: [0.05, 0.2], transcript: [0.2, 0.55], acp: [0.55, 0.95] },
 };
 
@@ -274,6 +327,7 @@ export const JobResult: React.FC<JobResultProps> = ({
   const renderers = useMemo(() => createRenderers(m), [m]);
   const renderer = renderers[job.job_kind ?? 'profile'] ?? renderers.profile;
   const isKeyword = job.job_kind === 'keyword';
+  const isHashtag = job.job_kind === 'hashtag';
 
   useEffect(() => {
     setTick(0);
@@ -358,12 +412,13 @@ export const JobResult: React.FC<JobResultProps> = ({
           copiedEditKey={copiedEditKey}
           blocked={blocked}
           isKeyword={isKeyword}
-          showPlatformFilter={!isKeyword && job.job_kind !== 'reel'}
+          isHashtag={isHashtag}
+          showPlatformFilter={!isKeyword && !isHashtag && job.job_kind !== 'reel'}
           onCopyTopic={onCopyTopic}
           onCopyEdit={onCopyEdit}
           onAddCreator={onAddCreator}
           onAnalyzeCreators={onAnalyzeCreators}
-          onAnalyzeVideo={job.job_kind !== 'reel' ? onAnalyzeVideo : undefined}
+          onAnalyzeVideo={!isHashtag && job.job_kind !== 'reel' ? onAnalyzeVideo : undefined}
         />
       ))}
 

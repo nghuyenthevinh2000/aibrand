@@ -1,4 +1,4 @@
-COMPOSE ?= backend/docker-compose.yml
+COMPOSE ?= $(if $(wildcard local/deployment-service/docker-compose.yml),local/deployment-service/docker-compose.yml,backend/docker-compose.yml)
 APP_DIR := browser-app
 
 .PHONY: all redeploy frontend app dm status

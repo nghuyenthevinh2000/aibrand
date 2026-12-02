@@ -2019,10 +2019,6 @@ const Home: React.FC = () => {
                   ],
                   url,
                   'reel',
-                  {
-                    background: true,
-                    label,
-                  },
                 );
               }}
               onGoToLibrary={() => switchTab('library')}

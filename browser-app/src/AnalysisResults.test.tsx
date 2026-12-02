@@ -113,9 +113,39 @@ const savedReelJobFixture = {
 };
 
 function setupMockFetch(jobsById: Record<string, unknown>) {
-  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
-    const path = new URL(url, 'http://localhost').pathname;
+    const parsed = new URL(url, 'http://localhost');
+    const path = parsed.pathname;
+    if (path === '/api/jobs' && init?.method === 'POST') {
+      const kind = parsed.searchParams.get('job_kind') || 'profile';
+      const created = {
+        id: `job_${kind}_new`,
+        job_kind: kind,
+        status: 'running',
+        filename: 'new.json',
+        created_at: '2026-11-12T12:00:00Z',
+        current_sheet: '48h Viral Reel',
+        sheets: [
+          {
+            name: '48h Viral Reel',
+            slug: 'reel-555',
+            status: 'running',
+            targets: 1,
+            reels: 0,
+            pool_distribution: {},
+            topics: [],
+            error: null,
+          },
+        ],
+        logs: [],
+      };
+      jobsById[created.id] = created;
+      return new Response(JSON.stringify(created), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     if (path.startsWith('/api/jobs/')) {
       const id = path.replace('/api/jobs/', '');
       const job = jobsById[id];
@@ -262,12 +292,8 @@ describe('Analysis results rendering', () => {
           ),
         ),
       ).toBe(true);
-      expect(document.querySelector('ion-toast')).toHaveAttribute(
-        'message',
-        'Đã nhận yêu cầu phân tích "48h Viral Reel". Đang chạy nền…',
-      );
+      expect(screen.getByText('Đang tải transcript và phân tích Reel…')).toBeInTheDocument();
     });
-    expect(screen.getByText('48h Viral Reel')).toBeInTheDocument();
   });
 
   test('allows launching up to 5 concurrent jobs and disables Analyze video at 5 running jobs', async () => {
@@ -1155,5 +1181,59 @@ describe('Analysis results rendering', () => {
       expect(screen.getByText('Ẩm thực')).toBeInTheDocument();
     });
     expect(document.querySelector('.tour-popover')).toBeNull();
+  });
+
+  test('renders hashtag analysis job in history with copy-all action', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+    const hashtagJob = {
+      id: 'job_hashtag_1',
+      job_kind: 'hashtag' as const,
+      status: 'completed' as const,
+      filename: 'skincare',
+      created_at: '2026-12-02T10:00:00Z',
+      current_sheet: null,
+      sheets: [
+        {
+          name: 'skincare',
+          slug: 'skincare',
+          status: 'completed' as const,
+          targets: 0,
+          reels: 1,
+          pool_distribution: {},
+          queries: [{ kind: 'original', text: 'skincare' }],
+          hashtags: [{ hashtag: '#skincare', tiktok_views: 1500000 }],
+          hashtag_list: ['#skincare'],
+          topics: [],
+          error: null,
+        },
+      ],
+      logs: [],
+    };
+
+    render(
+      <AnalyzerTab
+        blocked={false}
+        error={null}
+        starting={false}
+        jobId="job_hashtag_1"
+        job={hashtagJob}
+        visibleHistory={[]}
+        onSelectJob={vi.fn()}
+        onDeleteJob={vi.fn()}
+        tourDemoId=""
+        copiedKey={null}
+        onCopyTopic={vi.fn()}
+        onAddCreator={vi.fn()}
+        onGoToLibrary={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('#skincare')).toBeInTheDocument();
+    expect(screen.getByText('1.5M')).toBeInTheDocument();
+    screen.getByRole('button', { name: /Sao chép tất cả hashtag|Copy all hashtags/i }).click();
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('#skincare'));
   });
 });

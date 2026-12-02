@@ -87,5 +87,15 @@ export function createRenderers(m: LocaleMessages['analysis']): Record<JobKind, 
       sections: () => [],
       order: (topics) => [...topics].sort((a, b) => (b.views || 0) - (a.views || 0)),
     },
+    hashtag: {
+      meta: () => null,
+      sheetTitle: (sheet) => sheet.name,
+      summaryMeta: (sheet) =>
+        m.hashtagSummaryMeta(sheet.queries?.length || 0, formatNumber(sheet.hashtags?.length ?? sheet.reels)),
+      runningText: m.hashtagRunningText,
+      emptyText: m.hashtagEmptyText,
+      sections: () => [],
+      order: (topics) => topics,
+    },
   };
 }

@@ -34,6 +34,7 @@ describe('BrandAssistant MCP connect guide', () => {
     const geminiLink = screen.getByRole('link', { name: /Gemini/i });
     const chatgptLink = screen.getByRole('link', { name: /ChatGPT/i });
     const claudeLink = screen.getByRole('link', { name: /Claude/i });
+    const grokLink = screen.getByRole('link', { name: /Grok/i });
 
     expect(geminiLink).toHaveAttribute('href', 'https://gemini.google.com/customize/connectors');
     expect(geminiLink).toHaveAttribute('target', '_blank');
@@ -41,6 +42,13 @@ describe('BrandAssistant MCP connect guide', () => {
     expect(chatgptLink).toHaveAttribute('target', '_blank');
     expect(claudeLink).toHaveAttribute('href', 'https://claude.ai/plugins');
     expect(claudeLink).toHaveAttribute('target', '_blank');
+    expect(grokLink).toHaveAttribute('href', 'https://grok.com/?_s=connectors');
+    expect(grokLink).toHaveAttribute('target', '_blank');
+
+    expect(screen.getByAltText('Gemini')).toHaveAttribute('src', '/mcp_gemini.png');
+    expect(screen.getByAltText('ChatGPT')).toHaveAttribute('src', '/mcp_chatgpt.png');
+    expect(screen.getByAltText('Claude')).toHaveAttribute('src', '/mcp_claude.png');
+    expect(screen.getByAltText('Grok')).toHaveAttribute('src', '/mcp_grok.png');
 
     fireEvent.click(screen.getByRole('button', { name: /Sao chép|Copy/i }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://aibrand.zen-labs.link/mcp'));

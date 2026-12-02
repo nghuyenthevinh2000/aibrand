@@ -1,4 +1,10 @@
-export type JobKind = 'profile' | 'reel' | 'keyword';
+export type JobKind = 'profile' | 'reel' | 'keyword' | 'hashtag';
+
+export type HashtagItem = {
+  hashtag: string;
+  tiktok_views?: number;
+  instagram_posts?: number;
+};
 
 export type KeywordQuery = {
   kind: 'original' | 'abbreviation' | 'vi' | string;
@@ -61,6 +67,8 @@ export type Sheet = {
   };
   queries?: KeywordQuery[];
   creators?: DiscoveredCreator[];
+  hashtags?: HashtagItem[];
+  hashtag_list?: string[];
   topics: Topic[];
   error: string | null;
   notice?: string | null;

@@ -296,6 +296,7 @@ export const vi = {
       profile: 'Kênh',
       reel: 'Reel',
       keyword: 'Brand',
+      hashtag: 'Hashtag',
     },
     runCount: (count: number): string => `${count} lần chạy`,
     noRuns: 'Chưa có lần chạy nào',
@@ -323,11 +324,11 @@ export const vi = {
     historyFilteredEmpty: 'Không có lần chạy phù hợp.',
     goToLibraryBtn: 'Chọn chủ đề trong Thư viện để chạy',
     brandAssistant: {
-      tabLabel: 'Kết nối MCP',
+      tabLabel: 'Tích hợp Trợ lý',
       historyTab: 'Lịch sử phân tích',
-      title: 'Kết nối AIBrand MCP',
+      title: 'Tích hợp Trợ lý',
       subtitle:
-        'Trợ lý Brand hiện hoạt động qua MCP. Kết nối trực tiếp tài khoản AIBrand với Gemini, ChatGPT hoặc Claude để nghiên cứu kênh, hashtag và hồ sơ nhân hiệu.',
+        'Trợ lý Brand sẽ hoạt động ngay trên AI yêu thích của bạn. Kết nối trực tiếp tài khoản AIBrand với Gemini, ChatGPT hoặc Claude để nghiên cứu brand đối thủ, content viral 48h, hashtag xu hướng và tối ưu hồ sơ nhân hiệu.',
       mcpUrlLabel: 'URL máy chủ MCP',
       copyUrlBtn: 'Sao chép',
       copiedToast: 'Đã sao chép',
@@ -338,15 +339,19 @@ export const vi = {
       clients: {
         gemini: {
           name: 'Gemini',
-          desc: 'Mở Gemini Connectors, thêm MCP connector tuỳ chỉnh và dán URL máy chủ MCP.',
+          desc: 'Mở Gemini Connectors, bấm + Custom, dán URL máy chủ MCP và cấp quyền.',
         },
         chatgpt: {
           name: 'ChatGPT',
-          desc: 'Mở ChatGPT Connectors/Plugins, thêm MCP server với URL trên và đăng nhập qua OAuth.',
+          desc: 'Mở ChatGPT Plugins, bấm Add → Add custom MCP server, dán URL máy chủ MCP và cấp quyền.',
         },
         claude: {
           name: 'Claude',
-          desc: 'Mở Claude Connectors/Plugins, thêm tích hợp tuỳ chỉnh với URL máy chủ MCP và cấp quyền.',
+          desc: 'Mở Claude Plugins, bấm Add → Add custom connector, dán URL máy chủ MCP và cấp quyền.',
+        },
+        grok: {
+          name: 'Grok',
+          desc: 'Mở Grok Connect Apps, bấm Connect Apps, cuộn xuống cuối trang, bấm Add a custom connector, dán URL máy chủ MCP và cấp quyền.',
         },
       },
     },
@@ -387,6 +392,9 @@ export const vi = {
     keywordSummaryMeta: (queries: number, videos: string): string => `${queries} từ khoá · ${videos} video`,
     keywordRunningText: 'Đang mở rộng từ khoá và tìm video viral trên 5 nền tảng…',
     keywordEmptyText: 'Không tìm thấy video viral nào cho từ khoá này.',
+    hashtagSummaryMeta: (queries: number, count: string): string => `${queries} từ khoá · ${count} hashtag`,
+    hashtagRunningText: 'Đang nghiên cứu hashtag xu hướng…',
+    hashtagEmptyText: 'Không tìm thấy hashtag phù hợp cho các từ khoá này.',
     backupTag: 'dự phòng',
     viewsTitle: (views: string): string => `${views} lượt xem`,
     viewsShort: (compact: string): string => `${compact} views`,
@@ -421,6 +429,12 @@ export const vi = {
       addCreatorTitle: 'Thêm kênh vào Thư viện',
       analyzeCreatorsAria: 'Phân tích các kênh',
       analyzeCreatorsTitle: 'Phân tích creator & video',
+    },
+    hashtagResult: {
+      heading: 'Hashtag',
+      viewsCol: 'Lượt xem / Bài viết',
+      copyAllBtn: 'Sao chép tất cả hashtag',
+      copiedBtn: '✓ Đã sao chép',
     },
   },
   video: {

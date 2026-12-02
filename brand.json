@@ -3,7 +3,7 @@
   "slug": "aibranding-stage",
   "name": "AIBRANDING",
   "title": "Trợ lý AI Xây dựng nhân hiệu",
-  "one_liner": "Trả lại 14 giờ mỗi tuần để xây nhân hiệu có người tìm đến — không còn lướt video vô định, bí ý tưởng mỗi sáng, hay đăng bài mà chả ai hỏi tới.",
+  "one_liner": "Trả lại 16.5 giờ mỗi tuần để biến content chiến thắng thành của bạn — không còn xao nhãng xem giải trí, bế tắc nghĩ content mỗi ngày, hay chậm trễ khi edit video.",
   "status": "active",
   "languages": ["vi"],
   "links": {
@@ -14,49 +14,49 @@
     "core": ["focus", "guidance", "performance"],
     "mapping": {
       "focus": {
-        "meaning": "Chấm dứt hỗn loạn và xao nhãng thuật toán giải trí; chỉ giữ lại những gì phục vụ đúng định vị nhân hiệu.",
+        "meaning": "Chấm dứt hỗn loạn và xao nhãng xem giải trí; chỉ giữ lại content hiệu quả cao đa nền tảng.",
         "visual_signals": "Nền giấy ấm nhiều khoảng thở, một màu nhấn duy nhất (#c94a29), không chi tiết thừa."
       },
       "guidance": {
-        "meaning": "Dẫn dắt từng bước từ nghiên cứu video, chọn góc viral đến tối ưu tìm kiếm để thoát cảnh màn hình trắng.",
+        "meaning": "Đề xuất sẵn content viral trong ngày, giải quyết dứt điểm bế tắc nghĩ content mỗi sáng.",
         "visual_signals": "Nhịp trình bày tuyến tính 01 → 02 → 03, ngôn ngữ đời thực, dễ hành động."
       },
       "performance": {
-        "meaning": "Cắt giảm thời gian làm nội dung từ 17 giờ xuống 3 giờ/tuần (~82% thời gian được giải phóng).",
-        "visual_signals": "Số liệu đối chiếu rõ ràng, tương phản cao, đường kẻ 1px sắc nét."
+        "meaning": "Copy content và edit video nhanh, cắt giảm thời gian từ 20 giờ xuống 3.5 giờ/tuần (~82.5% thời gian được giải phóng).",
+        "visual_signals": "Số liệu đối chiếu rõ ràng, tương phản cao, biểu đồ cột & sơ đồ trực quan."
       }
     }
   },
   "benchmarks": {
     "source": "Product.gsheet (Weekly Benchmark)",
-    "total_habit_hrs_per_week": 17,
-    "total_product_hrs_per_week": 3,
-    "hours_saved_per_week": 14,
-    "time_reduction_pct": 82,
+    "total_habit_hrs_per_week": 20,
+    "total_product_hrs_per_week": 3.5,
+    "hours_saved_per_week": 16.5,
+    "time_reduction_pct": 82.5,
     "pillars": [
       {
-        "id": "video-research",
-        "name": "Nghiên cứu video chuẩn brand đa nền tảng",
-        "problem": "Mở app định nghiên cứu lại mất hàng tiếng xao nhãng vào thuật toán giải trí.",
+        "id": "content-research",
+        "name": "Nghiên cứu content đa nền tảng",
+        "problem": "Dễ bị cuốn vào thuật toán giải trí, mất hàng tiếng xao nhãng không liên quan mục tiêu xây kênh.",
         "habit_hrs": 7,
         "product_hrs": 1,
         "reduction_pct": 86
       },
       {
-        "id": "viral-ideation",
-        "name": "Đề xuất nội dung viral mỗi ngày",
-        "problem": "Ngồi nhìn trang giấy trắng mỗi sáng, bí ý tưởng là ngưng đăng cả tuần.",
+        "id": "daily-viral-ideation",
+        "name": "Đề xuất content viral trong ngày",
+        "problem": "Bế tắc nghĩ content mỗi ngày, đăng bài thất thường, bỏ lỡ sóng viral trong ngày.",
         "habit_hrs": 6,
         "product_hrs": 1.5,
         "reduction_pct": 75
       },
       {
-        "id": "brand-optimization",
-        "name": "Tối ưu hóa brand content",
-        "problem": "Xây nhân hiệu tốn công nhưng chả ai tìm đến, có view mà không có khách hỏi mua.",
-        "habit_hrs": 4,
-        "product_hrs": 0.5,
-        "reduction_pct": 88
+        "id": "copy-and-edit-video",
+        "name": "Copy content và edit video thành của bạn",
+        "problem": "Thấy content chiến thắng nhưng viết lại và cắt ghép edit video quá chậm, mất đà.",
+        "habit_hrs": 7,
+        "product_hrs": 1,
+        "reduction_pct": 86
       }
     ]
   },

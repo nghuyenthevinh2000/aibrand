@@ -11,19 +11,19 @@
     "repo": "https://github.com/nghuyenthevinh2000/aibranding-stage"
   },
   "themes": {
-    "core": ["performance", "guidance", "focus"],
+    "core": ["focus", "guidance", "performance"],
     "mapping": {
-      "performance": {
-        "meaning": "Cắt giảm thời gian làm nội dung từ 17 giờ xuống 3 giờ/tuần (~82% thời gian được giải phóng).",
-        "visual_signals": "Số liệu đối chiếu rõ ràng, tương phản cao, đường kẻ 1px sắc nét."
+      "focus": {
+        "meaning": "Chấm dứt hỗn loạn và xao nhãng thuật toán giải trí; chỉ giữ lại những gì phục vụ đúng định vị nhân hiệu.",
+        "visual_signals": "Nền giấy ấm nhiều khoảng thở, một màu nhấn duy nhất (#c94a29), không chi tiết thừa."
       },
       "guidance": {
         "meaning": "Dẫn dắt từng bước từ nghiên cứu video, chọn góc viral đến tối ưu tìm kiếm để thoát cảnh màn hình trắng.",
         "visual_signals": "Nhịp trình bày tuyến tính 01 → 02 → 03, ngôn ngữ đời thực, dễ hành động."
       },
-      "focus": {
-        "meaning": "Loại bỏ xao nhãng thuật toán giải trí; chỉ giữ lại những gì phục vụ đúng định vị nhân hiệu.",
-        "visual_signals": "Nền giấy ấm nhiều khoảng thở, một màu nhấn duy nhất (#c94a29), không chi tiết thừa."
+      "performance": {
+        "meaning": "Cắt giảm thời gian làm nội dung từ 17 giờ xuống 3 giờ/tuần (~82% thời gian được giải phóng).",
+        "visual_signals": "Số liệu đối chiếu rõ ràng, tương phản cao, đường kẻ 1px sắc nét."
       }
     }
   },

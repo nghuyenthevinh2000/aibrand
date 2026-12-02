@@ -612,6 +612,117 @@
     }
     .ba-after { color: var(--ink); font-weight: 500; }
 
+    /* Feature Comparison (Horizontal Scroll) */
+    .compare-steps {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .compare-step {
+      padding: 8px 14px;
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      background: var(--surface);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .compare-step[aria-selected="true"] {
+      background: var(--ink);
+      color: var(--surface);
+      border-color: var(--ink);
+    }
+    .compare-counter {
+      margin-left: auto;
+      color: var(--muted);
+    }
+    .compare-track {
+      display: flex;
+      gap: 20px;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      padding-bottom: 12px;
+      scrollbar-color: var(--line-strong) transparent;
+    }
+    .compare-slide {
+      flex: 0 0 100%;
+      min-width: 0;
+      scroll-snap-align: start;
+    }
+    .compare-slide-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+      align-items: start;
+    }
+    .compare-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .compare-card--after {
+      border-color: var(--accent);
+    }
+    .compare-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface-alt);
+    }
+    .compare-card--after .compare-head {
+      background: var(--accent-soft);
+      border-bottom-color: rgba(201, 74, 41, 0.25);
+    }
+    .compare-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .compare-card--after .compare-badge {
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .compare-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      background: #fff;
+    }
+    .compare-img + .compare-img {
+      border-top: 1px solid var(--line);
+    }
+    .compare-caption {
+      margin: 0;
+      padding: 14px 18px;
+      border-top: 1px solid var(--line);
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .compare-caption:has(+ .compare-img) {
+      border-top: 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .compare-card--after .compare-caption {
+      color: var(--ink);
+    }
+
     /* Audience Tabs */
     .audience-tabs {
       display: flex;
@@ -721,7 +832,7 @@
     .footer-links a:hover { color: var(--ink); }
 
     @media (max-width: 960px) {
-      .hero-split, .hero-grid, .section-head, .workflow-grid, .aud-card { grid-template-columns: 1fr; }
+      .hero-split, .hero-grid, .section-head, .workflow-grid, .compare-grid, .aud-card { grid-template-columns: 1fr; }
       .pillars-grid, .faq-grid, .output-cards { grid-template-columns: 1fr; }
       .pillar-card { border-right: 0; border-bottom: 1px solid var(--line); }
       .pillar-card:last-child { border-bottom: 0; }
@@ -749,6 +860,7 @@
         <span>AIBRANDING</span>
       </a>
       <nav class="nav" aria-label="Điều hướng chính">
+        <a href="#comparison">So sánh thực tế</a>
         <a href="#assistants">3 Nút thắt</a>
         <a href="#workflow">20h → 3.5h</a>
         <a href="#audience">Dành cho ai</a>
@@ -772,8 +884,8 @@
           </p>
           <div class="hero-actions">
             <a href="https://aibrand.zen-labs.link/" class="btn btn-primary">Bắt đầu ngay →</a>
-            <a href="#assistants" class="btn btn-secondary">Xem 3 nút thắt</a>
-            <a href="#workflow" class="btn btn-secondary">Biểu đồ 20h → 3.5h</a>
+            <a href="#comparison" class="btn btn-secondary">Bằng chứng thực tế</a>
+            <a href="#workflow" class="btn btn-secondary">3 bước 20h -&gt; 3.5h</a>
           </div>
           <div class="proof-item" style="border-left-color: var(--accent);">
             <span class="proof-theme mono">TRỢ LÝ MCP ĐA NỀN TẢNG</span>
@@ -816,6 +928,115 @@
             <text x="315" y="358" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" fill="#1a1c19">Với AIBRANDING</text>
           </svg>
         </figure>
+      </div>
+    </section>
+
+    <!-- Top Feature Comparison (Horizontal Scroll) -->
+    <section class="section" id="comparison">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow mono">CHỨNG MINH THỰC TẾ · KÉO NGANG ĐỂ XEM TÍNH NĂNG</div>
+            <h2 class="section-title">So sánh trực tiếp trước và sau khi dùng Trợ lý AIBrand.</h2>
+          </div>
+          <p class="section-desc">
+            Vuốt hoặc cuộn ngang để xem từng tính năng thực tế — bắt đầu từ bóc lời thoại video chỉ với 1 link.
+          </p>
+        </div>
+
+        <div class="compare-steps" role="tablist" aria-label="Các tính năng so sánh">
+          <button type="button" class="compare-step" role="tab" aria-selected="true" data-slide="0">01 · Bóc lời thoại video</button>
+          <button type="button" class="compare-step" role="tab" aria-selected="false" data-slide="1">02 · Phân tích Viral</button>
+          <span class="mono compare-counter" id="compare-counter">01 / 02</span>
+        </div>
+
+        <div class="compare-track" role="region" aria-label="Danh sách so sánh tính năng (cuộn ngang)">
+          <div class="compare-slide">
+            <div class="compare-slide-head">
+              <span class="mono" style="color:var(--accent);">01 / BÓC LỜI THOẠI VIDEO · 1 LINK → TRANSCRIPT + DỊCH + SRT</span>
+              <span class="mono" style="color:var(--muted);">CUỘN NGANG →</span>
+            </div>
+            <div class="compare-grid">
+              <figure class="compare-card" style="margin:0;">
+                <div class="compare-head">
+                  <span class="compare-badge">TRƯỚC · AI THÔNG THƯỜNG</span>
+                  <span class="mono" style="color:var(--muted);">KHÔNG TRUY CẬP ĐƯỢC LINK</span>
+                </div>
+                <figcaption class="compare-caption">
+                  Báo không hỗ trợ đọc link video Facebook; bắt tự tải video rồi chuyển qua CapCut, Google Docs hoặc công cụ bên thứ ba.
+                </figcaption>
+                <img
+                  class="compare-img"
+                  src="public/transcript_before.png"
+                  alt="AI thông thường báo không thể trực tiếp truy cập hoặc trích xuất chữ từ link Facebook Reel và hướng dẫn người dùng tự làm qua CapCut, Google Docs hoặc web ngoài"
+                  loading="lazy"
+                />
+              </figure>
+
+              <figure class="compare-card compare-card--after" style="margin:0;">
+                <div class="compare-head">
+                  <span class="compare-badge">SAU · TRỢ LÝ AIBRAND</span>
+                  <span class="mono" style="color:var(--accent);">TRANSCRIPT + DỊCH + SRT</span>
+                </div>
+                <figcaption class="compare-caption">
+                  Dán đúng 1 link: nhận ngay lời thoại gốc, bản dịch tiếng Việt mượt và chi tiết từng mốc thời gian SRT để copy &amp; edit video.
+                </figcaption>
+                <img
+                  class="compare-img"
+                  src="public/transcript_after.png"
+                  alt="Trợ lý AIBrand trực tiếp trích xuất lời thoại tiếng Anh, bản dịch tiếng Việt và chi tiết mốc thời gian SRT từ đúng link Facebook Reel"
+                  loading="lazy"
+                />
+              </figure>
+            </div>
+          </div>
+
+          <div class="compare-slide">
+            <div class="compare-slide-head">
+              <span class="mono" style="color:var(--accent);">02 / PHÂN TÍCH VIRAL · ON-BRAND + SỐ LIỆU THỰC TẾ + 100+ KÊNH</span>
+              <span class="mono" style="color:var(--muted);">← CUỘN NGANG</span>
+            </div>
+            <div class="compare-grid">
+              <figure class="compare-card" style="margin:0;">
+                <div class="compare-head">
+                  <span class="compare-badge">TRƯỚC · AI THÔNG THƯỜNG</span>
+                  <span class="mono" style="color:var(--muted);">LỆCH NHÂN HIỆU · KHÔNG SỐ LIỆU</span>
+                </div>
+                <figcaption class="compare-caption">
+                  Trả về trend giải trí đại trà (meme mèo, cosplay), lạc hẳn ngách chuyên môn và không có lượt xem hay link kênh thực tế.
+                </figcaption>
+                <img
+                  class="compare-img"
+                  src="public/viral_analysis_before.png"
+                  alt="AI thông thường trả lời chung chung bằng các meme giải trí lệch nhân hiệu như mèo mắt lé, nhảy cosplay và không có số liệu lượt xem hay link kênh"
+                  loading="lazy"
+                />
+              </figure>
+
+              <figure class="compare-card compare-card--after" style="margin:0;">
+                <div class="compare-head">
+                  <span class="compare-badge">SAU · TRỢ LÝ AIBRAND</span>
+                  <span class="mono" style="color:var(--accent);">ON-BRAND · SỐ LIỆU + 100+ KÊNH</span>
+                </div>
+                <figcaption class="compare-caption">
+                  Bám sát hồ sơ thương hiệu với số lượt xem thực tế (1.79M, 1.05M) cùng danh sách 100+ kênh đa nền tảng có link mở thẳng.
+                </figcaption>
+                <img
+                  class="compare-img"
+                  src="public/viral_analysis_after.png"
+                  alt="Trợ lý AIBrand phân tích đúng ngách Growth Marketing với bảng hook, kênh TikTok và lượt xem thực tế 1.79M, 1.05M"
+                  loading="lazy"
+                />
+                <img
+                  class="compare-img"
+                  src="public/viral_analysis_after_1.png"
+                  alt="Danh sách kết quả nghiên cứu 94 kênh đa nền tảng Facebook, YouTube, TikTok, Instagram kèm link trực tiếp và số follower"
+                  loading="lazy"
+                />
+              </figure>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1125,6 +1346,7 @@
       <div class="footer-links">
         <a href="#assistants">3 Nút thắt</a>
         <a href="#workflow">20h → 3.5h</a>
+        <a href="#comparison">So sánh thực tế</a>
         <a href="#audience">Dành cho ai</a>
         <a href="#pricing" hidden>Bảng giá</a>
       </div>
@@ -1145,6 +1367,28 @@
           });
         });
       });
+
+      // Comparison horizontal steps
+      const track = document.querySelector(".compare-track");
+      const steps = document.querySelectorAll(".compare-step");
+      const slides = document.querySelectorAll(".compare-slide");
+      const counter = document.getElementById("compare-counter");
+      if (track && steps.length && slides.length) {
+        const setStep = (idx) => {
+          steps.forEach((s, i) => s.setAttribute("aria-selected", String(i === idx)));
+          if (counter) counter.textContent = `${String(idx + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}`;
+        };
+        steps.forEach((btn, i) => {
+          btn.addEventListener("click", () => {
+            track.scrollTo({ left: slides[i].offsetLeft - track.offsetLeft, behavior: "smooth" });
+            setStep(i);
+          });
+        });
+        track.addEventListener("scroll", () => {
+          const idx = Math.min(slides.length - 1, Math.max(0, Math.round(track.scrollLeft / (track.clientWidth || 1))));
+          setStep(idx);
+        }, { passive: true });
+      }
     })();
   </script>
 </body>

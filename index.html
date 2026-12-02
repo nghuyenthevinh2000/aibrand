@@ -197,24 +197,48 @@
 
     .hero-proof-strip {
       border-top: 1px solid var(--line);
-      padding-top: 20px;
+      padding-top: 24px;
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
+      gap: 24px;
+    }
+    .proof-item {
+      border-left: 2px solid var(--line-strong);
+      padding-left: 16px;
+    }
+    .proof-item:first-child {
+      border-left-color: var(--accent);
+    }
+    .proof-item .proof-theme {
+      display: block;
+      color: var(--accent);
+      margin-bottom: 6px;
     }
     .proof-item strong {
       display: block;
       font-family: var(--font-display);
-      font-size: 28px;
+      font-size: 32px;
       font-weight: 400;
-      line-height: 1.1;
+      line-height: 1.05;
       margin-bottom: 4px;
     }
     .proof-item span {
-      font-size: 12px;
+      font-size: 13px;
       color: var(--muted);
       display: block;
-      line-height: 1.35;
+      line-height: 1.4;
+    }
+    .perf-bar {
+      height: 4px;
+      background: var(--surface-alt);
+      border-radius: 2px;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+    .perf-bar-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 2px;
     }
 
     /* Interactive Performance Stage */
@@ -717,29 +741,32 @@
     <section class="hero">
       <div class="container">
         <div class="hero-inner">
-          <div class="eyebrow mono">17 GIỜ MỖI TUẦN ĐANG TRÔI ĐI ĐÂU?</div>
+          <div class="eyebrow mono">PERFORMANCE · GUIDANCE · FOCUS</div>
           <h1 class="hero-title">
             Đăng bài đều nhưng <em>chả ai tìm đến</em> — và 17 giờ mỗi tuần cứ thế trôi đi.
           </h1>
           <p class="hero-subtitle">
-            Mở app định nghiên cứu lại mất 2 tiếng lướt vô định. Ngồi trước trang giấy trắng mỗi sáng đến kiệt sức. Rồi nhìn lượt xem trôi qua mà không một tin nhắn hỏi mua. Đã đến lúc lấy lại 14 giờ mỗi tuần để xây một nhân hiệu thật sự có người tìm đến.
+            Mở app định nghiên cứu lại mất 2 tiếng lướt vô định. Ngồi trước trang giấy trắng mỗi sáng đến kiệt sức. Rồi nhìn lượt xem trôi qua mà không một tin nhắn hỏi mua. Lấy lại 14 giờ mỗi tuần với một lộ trình rõ ràng, không xao nhãng.
           </p>
           <div class="hero-actions">
             <a href="#assistants" class="btn btn-primary">Xem 14 giờ đang bị đốt ở đâu</a>
             <a href="#workflow" class="btn btn-secondary">So sánh 17h → 3h mỗi tuần</a>
           </div>
-          <div class="hero-proof-strip" aria-label="Số liệu từ Product Benchmark">
+          <div class="hero-proof-strip" aria-label="3 trụ cột Performance, Guidance, Focus">
             <div class="proof-item">
+              <span class="proof-theme mono">PERFORMANCE</span>
               <strong>17h → 3h</strong>
-              <span>Mỗi tuần làm nội dung (tiết kiệm 14 giờ/tuần)</span>
+              <span>Tiết kiệm 14 giờ/tuần (~82% thời gian làm nội dung)</span>
             </div>
             <div class="proof-item">
-              <strong>~82%</strong>
-              <span>Thời gian lướt feed xao nhãng &amp; bí ý tưởng được cắt giảm</span>
+              <span class="proof-theme mono">GUIDANCE</span>
+              <strong>01 → 02 → 03</strong>
+              <span>Lộ trình rõ từng bước, thoát cảnh màn hình trắng mỗi sáng</span>
             </div>
             <div class="proof-item">
-              <strong>0 cảnh bế tắc</strong>
-              <span>Thoát cảnh màn hình trắng &amp; đăng bài không ai tìm thấy</span>
+              <span class="proof-theme mono">FOCUS</span>
+              <strong>0 phút lướt feed</strong>
+              <span>Loại bỏ bẫy dopamine, chỉ giữ lại tín hiệu chuẩn nhân hiệu</span>
             </div>
           </div>
         </div>
@@ -811,34 +838,38 @@
 
         <div class="workflow-grid">
           <div class="panel">
-            <span class="mono" style="color: var(--accent);">THỜI GIAN ĐƯỢC TRẢ LẠI (ƯỚC TÍNH / TUẦN)</span>
+            <span class="mono" style="color: var(--accent);">PERFORMANCE · THỜI GIAN ĐƯỢC TRẢ LẠI / TUẦN</span>
             <ol class="step-list">
               <li>
-                <span class="mono">86%</span>
+                <span class="mono">-86%</span>
                 <div>
                   <strong>Nghiên cứu video: 7 giờ → 1 giờ/tuần</strong>
                   <span>Không còn lướt feed giải trí; chỉ xem đúng hook và nhịp dựng hợp brand.</span>
+                  <div class="perf-bar" aria-hidden="true"><div class="perf-bar-fill" style="width:86%"></div></div>
                 </div>
               </li>
               <li>
-                <span class="mono">75%</span>
+                <span class="mono">-75%</span>
                 <div>
                   <strong>Nghĩ ý tưởng viral: 6 giờ → 1.5 giờ/tuần</strong>
                   <span>Thoát cảnh ngồi nhìn màn hình trắng 1–2 tiếng mỗi sáng.</span>
+                  <div class="perf-bar" aria-hidden="true"><div class="perf-bar-fill" style="width:75%"></div></div>
                 </div>
               </li>
               <li>
-                <span class="mono">88%</span>
+                <span class="mono">-88%</span>
                 <div>
                   <strong>Tối ưu brand content: 4 giờ → 0.5 giờ/tuần</strong>
                   <span>Chấm dứt tình trạng bài đăng rời rạc, thiếu từ khóa để khách tìm thấy.</span>
+                  <div class="perf-bar" aria-hidden="true"><div class="perf-bar-fill" style="width:88%"></div></div>
                 </div>
               </li>
               <li>
-                <span class="mono">82%</span>
+                <span class="mono">-82%</span>
                 <div>
                   <strong>Tổng cộng: 17 giờ → 3 giờ/tuần (Tiết kiệm 14 giờ)</strong>
                   <span>Dành lại 14 giờ/tuần cho sản phẩm, khách hàng và cuộc sống thật của bạn.</span>
+                  <div class="perf-bar" aria-hidden="true"><div class="perf-bar-fill" style="width:82%"></div></div>
                 </div>
               </li>
             </ol>

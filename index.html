@@ -28,6 +28,7 @@
     }
 
     *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     html { scroll-behavior: smooth; }
     body {
       margin: 0;
@@ -751,8 +752,8 @@
         <a href="#assistants">3 Nút thắt</a>
         <a href="#workflow">20h → 3.5h</a>
         <a href="#audience">Dành cho ai</a>
-        <a href="#pricing">Bảng giá</a>
-        <a href="#pricing" class="nav-cta">Bắt đầu ngay</a>
+        <a href="#pricing" hidden>Bảng giá</a>
+        <a href="#workflow" class="nav-cta">Bắt đầu ngay</a>
       </nav>
     </div>
   </header>
@@ -764,7 +765,7 @@
         <div>
           <div class="eyebrow mono">TẬP TRUNG · CÓ ĐỊNH HƯỚNG · HIỆU QUẢ</div>
           <h1 class="hero-title">
-            Mất <em>20 giờ</em> mỗi tuần lướt giải trí và edit chậm — trước khi kịp ra 1 video thắng.
+            <em>Mất 20 giờ</em> mỗi tuần lướt giải trí và edit chậm — trước khi kịp ra một video thắng.
           </h1>
           <p class="hero-subtitle">
             Xao nhãng xem giải trí, bế tắc nghĩ content mỗi ngày, thấy mẫu thắng nhưng làm lại quá chậm. Lấy lại <strong>16.5 giờ/tuần</strong> và đưa content chiến thắng về thành của bạn ngay lập tức.
@@ -1041,8 +1042,8 @@
       </div>
     </section>
 
-    <!-- Body 04: Pricing & FAQ -->
-    <section class="section" id="pricing">
+    <!-- Body 04: Pricing & FAQ (hidden for now) -->
+    <section class="section" id="pricing" hidden>
       <div class="container">
         <div class="section-head">
           <div>
@@ -1120,7 +1121,7 @@
         <a href="#assistants">3 Nút thắt</a>
         <a href="#workflow">20h → 3.5h</a>
         <a href="#audience">Dành cho ai</a>
-        <a href="#pricing">Bảng giá</a>
+        <a href="#pricing" hidden>Bảng giá</a>
       </div>
     </div>
   </footer>

@@ -1,0 +1,642 @@
+"""Stdlib unittest suite for the backend/mcp server."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import types
+import unittest
+from unittest.mock import patch
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from backend.mcp import (
+    MCPServer,
+    OAuthStore,
+    authorization_server_metadata,
+    build_server,
+    protected_resource_metadata,
+)
+from backend.mcp.oauth import _pkce_s256
+
+EXPECTED_TOOLS = {
+    "get_brand_profile",
+    "save_brand_profile",
+    "analyze_brand_hashtags",
+    "search_brand_viral_content",
+    "list_saved_channels",
+    "analyze_channels",
+    "analyze_reel",
+    "get_reel_transcript",
+    "save_library_channels",
+    "save_reel",
+}
+
+
+class TestMCPServerProtocol(unittest.TestCase):
+    def test_handshake_ping_and_errors(self) -> None:
+        srv = build_server()
+
+        init_resp = srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05"},
+            }
+        )
+        self.assertEqual(init_resp["id"], 1)
+        self.assertEqual(init_resp["result"]["protocolVersion"], "2024-11-05")
+        self.assertEqual(init_resp["result"]["serverInfo"]["name"], "AIBrand")
+        self.assertTrue(init_resp["result"]["serverInfo"]["icons"][0]["src"].endswith("/favicon.png"))
+
+        self.assertIsNone(srv.handle_message({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+
+        ping_resp = srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+        self.assertEqual(ping_resp, {"jsonrpc": "2.0", "id": 2, "result": {}})
+
+        unknown_resp = srv.handle_message({"jsonrpc": "2.0", "id": 3, "method": "does/not/exist"})
+        self.assertEqual(unknown_resp["error"]["code"], -32601)
+
+        invalid_req = srv.handle_message({"id": 4, "method": "ping"})
+        self.assertEqual(invalid_req["error"]["code"], -32600)
+
+        stdin = io.StringIO("{not valid json\n")
+        stdout = io.StringIO()
+        srv.run_stdio(stdin=stdin, stdout=stdout)
+        parse_err = json.loads(stdout.getvalue().strip())
+        self.assertEqual(parse_err["error"]["code"], -32700)
+        self.assertIsNone(parse_err["id"])
+
+    def test_tools_list(self) -> None:
+        srv = build_server()
+        resp = srv.handle_message({"jsonrpc": "2.0", "id": 10, "method": "tools/list"})
+        tools = resp["result"]["tools"]
+        names = {t["name"] for t in tools}
+        self.assertEqual(names, EXPECTED_TOOLS)
+        for tool in tools:
+            self.assertIsInstance(tool["description"], str)
+            self.assertEqual(tool["inputSchema"].get("type"), "object")
+
+    def test_stdout_isolation_on_tool_call(self) -> None:
+        srv = MCPServer()
+
+        def noisy_tool(x: str) -> dict:
+            print("NOISE THAT MUST NOT HIT STDOUT")
+            return {"echo": x}
+
+        srv.register("noisy", "desc", {"type": "object"}, noisy_tool)
+        stdin = io.StringIO(
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "noisy", "arguments": {"x": "ok"}},
+                }
+            )
+            + "\n"
+        )
+        stdout = io.StringIO()
+        with patch.object(sys, "stderr", io.StringIO()):
+            srv.run_stdio(stdin=stdin, stdout=stdout)
+        lines = [line for line in stdout.getvalue().splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1)
+        payload = json.loads(lines[0])
+        self.assertFalse(payload["result"]["isError"])
+        self.assertEqual(json.loads(payload["result"]["content"][0]["text"]), {"echo": "ok"})
+
+
+class TestAnalysisTools(unittest.TestCase):
+    def test_brand_hashtags_tool(self) -> None:
+        srv = build_server()
+        fake_mod = types.ModuleType("backend.brand_assistant")
+        fake_mod.run_brand_assistant_hashtags = lambda keywords, language="vi": {
+            "keywords": keywords,
+            "hashtag_list": ["#skincare"],
+            "hashtags": [{"hashtag": "#skincare", "tiktok_views": 1000}],
+            "reply": "ok",
+        }
+        with patch.dict(sys.modules, {"backend.brand_assistant": fake_mod}):
+            resp = srv.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 20,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "analyze_brand_hashtags",
+                        "arguments": {"keywords": ["skincare"], "language": "en"},
+                    },
+                }
+            )
+        self.assertFalse(resp["result"]["isError"])
+        data = json.loads(resp["result"]["content"][0]["text"])
+        self.assertEqual(data["hashtag_list"], ["#skincare"])
+
+    def test_analyze_channels_and_bad_url_error(self) -> None:
+        srv = build_server()
+        fake_pipeline = types.ModuleType("tools.loop.viral_analyzer.profile_research.pipeline")
+        fake_pipeline.run_profile_research = lambda targets, run_dir, options: {
+            "reels": [{"url": "https://www.tiktok.com/@brand/video/123", "views": 5000}],
+            "pool_distribution": {"1": 1},
+            "source_breakdown": {"ok": [targets[0]["handle"]]},
+            "notice": None,
+            "error": None,
+        }
+        with patch.dict(sys.modules, {"tools.loop.viral_analyzer.profile_research.pipeline": fake_pipeline}):
+            resp = srv.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 21,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "analyze_channels",
+                        "arguments": {"urls": ["https://www.tiktok.com/@brand"]},
+                    },
+                }
+            )
+        self.assertFalse(resp["result"]["isError"])
+        data = json.loads(resp["result"]["content"][0]["text"])
+        self.assertEqual(data["reel_count"], 1)
+        self.assertEqual(data["targets"][0]["platform"], "tiktok")
+
+        bad_resp = srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 22,
+                "method": "tools/call",
+                "params": {
+                    "name": "analyze_channels",
+                    "arguments": {"urls": ["https://www.tiktok.com/@brand/video/123456"]},
+                },
+            }
+        )
+        self.assertTrue(bad_resp["result"]["isError"])
+        self.assertIn("ValueError", bad_resp["result"]["content"][0]["text"])
+
+        unknown_resp = srv.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 23,
+                "method": "tools/call",
+                "params": {"name": "nonexistent_tool", "arguments": {}},
+            }
+        )
+        self.assertEqual(unknown_resp["error"]["code"], -32602)
+
+    def test_reel_tools(self) -> None:
+        srv = build_server()
+        fake_transcriber = types.ModuleType("tools.loop.viral_analyzer.video_research.transcriber")
+        fake_transcriber.fetch_reel_transcript = lambda url, video_id=None: "Hook line here"
+
+        fake_video_pipeline = types.ModuleType("tools.loop.viral_analyzer.video_research.pipeline")
+        fake_video_pipeline.research_single_reel = lambda **kwargs: {
+            "ok": True,
+            "reel_url": kwargs["reel_url"],
+            "transcript": "Hook line here",
+            "topics": [{"title": "Demo"}],
+        }
+
+        with patch.dict(
+            sys.modules,
+            {
+                "tools.loop.viral_analyzer.video_research.transcriber": fake_transcriber,
+                "tools.loop.viral_analyzer.video_research.pipeline": fake_video_pipeline,
+            },
+        ):
+            tr_resp = srv.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 24,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "get_reel_transcript",
+                        "arguments": {"reel_url": "https://www.tiktok.com/@brand/video/987654321"},
+                    },
+                }
+            )
+            self.assertFalse(tr_resp["result"]["isError"])
+            tr_data = json.loads(tr_resp["result"]["content"][0]["text"])
+            self.assertEqual(tr_data["platform"], "tiktok")
+            self.assertEqual(tr_data["transcript"], "Hook line here")
+
+            an_resp = srv.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 25,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "analyze_reel",
+                        "arguments": {"reel_url": "https://www.tiktok.com/@brand/video/987654321"},
+                    },
+                }
+            )
+            self.assertFalse(an_resp["result"]["isError"])
+            an_data = json.loads(an_resp["result"]["content"][0]["text"])
+            self.assertTrue(an_data["ok"])
+
+    def test_save_tools_enforce_authenticated_user_id(self) -> None:
+        srv = build_server()
+        resolver = lambda token: "alice" if token == "alice-tok" else None
+
+        recorded: dict = {}
+
+        class _FakeProfileStore:
+            def upsert_topic(self, name: str, targets=None, user_id: str = "default"):
+                recorded["topic_call"] = (name, targets, user_id)
+                return {"name": name, "slug": "skincare", "targets": targets or []}
+
+        fake_profiles = types.ModuleType("backend.profiles")
+        fake_profiles.PROFILE_STORE = _FakeProfileStore()
+
+        class _FakeConn:
+            def execute(self, sql, params=None):
+                recorded["reel_sql"] = (sql, params)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        fake_db = types.ModuleType("backend.db")
+        fake_db.tx = lambda: _FakeConn()
+
+        class _FakeJobStore:
+            def put(self, job):
+                recorded["job"] = job
+
+            def log(self, job_id, message):
+                recorded["job_log"] = (job_id, message)
+
+        fake_store = types.ModuleType("backend.store")
+        fake_store.JobStore = _FakeJobStore
+        fake_store.now_iso = lambda: "2026-12-02T00:00:00+00:00"
+
+        fake_video_pipeline = types.ModuleType("tools.loop.viral_analyzer.video_research.pipeline")
+        fake_video_pipeline.research_single_reel = lambda **kwargs: {
+            "ok": True,
+            "reel_url": kwargs["reel_url"],
+            "transcript": "Hook line here",
+            "topics": [{"title": "Demo"}],
+        }
+
+        with patch.dict(
+            sys.modules,
+            {
+                "backend.profiles": fake_profiles,
+                "backend.db": fake_db,
+                "backend.store": fake_store,
+                "tools.loop.viral_analyzer.video_research.pipeline": fake_video_pipeline,
+            },
+        ):
+            status, resp = srv.handle_http_body(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 31,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "save_library_channels",
+                            "arguments": {
+                                "topic_name": "Skincare",
+                                "channels": [{"url": "https://www.tiktok.com/@brand", "name": "Brand"}],
+                                "user_id": "bob",
+                            },
+                        },
+                    }
+                ).encode("utf-8"),
+                auth_header="Bearer alice-tok",
+                auth_resolver=resolver,
+            )
+            self.assertEqual(status, 200)
+            self.assertFalse(resp["result"]["isError"])
+            self.assertEqual(recorded["topic_call"][2], "alice")
+
+            status, resp = srv.handle_http_body(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 32,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "save_reel",
+                            "arguments": {
+                                "reel_url": "https://www.tiktok.com/@brand/video/987654321",
+                                "topic": "skincare",
+                                "title": "Viral hook",
+                                "user_id": "bob",
+                            },
+                        },
+                    }
+                ).encode("utf-8"),
+                auth_header="Bearer alice-tok",
+                auth_resolver=resolver,
+            )
+            self.assertEqual(status, 200)
+            self.assertFalse(resp["result"]["isError"])
+            self.assertEqual(recorded["reel_sql"][1][1], "alice")
+
+            status, resp = srv.handle_http_body(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 33,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "analyze_reel",
+                            "arguments": {
+                                "reel_url": "https://www.tiktok.com/@brand/video/987654321",
+                                "sheet_name": "Q4 Brand Audit",
+                            },
+                        },
+                    }
+                ).encode("utf-8"),
+                auth_header="Bearer alice-tok",
+                auth_resolver=resolver,
+            )
+            self.assertEqual(status, 200)
+            self.assertFalse(resp["result"]["isError"])
+            an_out = json.loads(resp["result"]["content"][0]["text"])
+            self.assertEqual(recorded["job"]["user_id"], "alice")
+            self.assertEqual(recorded["job"]["job_kind"], "reel")
+            self.assertEqual(recorded["job"]["status"], "completed")
+            self.assertEqual(an_out["job_id"], recorded["job"]["id"])
+
+
+class TestMCPHttpTransport(unittest.TestCase):
+    def test_http_initialize_tools_list_batch_and_notifications(self) -> None:
+        srv = build_server()
+
+        status, resp = srv.handle_http_body(
+            json.dumps(
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}
+            ).encode("utf-8")
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(resp["result"]["serverInfo"]["name"], "AIBrand")
+        self.assertTrue(resp["result"]["serverInfo"]["icons"][0]["src"].endswith("/favicon.png"))
+
+        status, resp = srv.handle_http_body(
+            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).encode("utf-8")
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual({t["name"] for t in resp["result"]["tools"]}, EXPECTED_TOOLS)
+
+        status, resp = srv.handle_http_body(
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode("utf-8")
+        )
+        self.assertEqual((status, resp), (202, None))
+
+        batch = [
+            {"jsonrpc": "2.0", "id": 3, "method": "ping"},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        ]
+        status, resp = srv.handle_http_body(json.dumps(batch).encode("utf-8"))
+        self.assertEqual(status, 200)
+        self.assertEqual(resp, [{"jsonrpc": "2.0", "id": 3, "result": {}}])
+
+        status, resp = srv.handle_http_body(b"{bad json")
+        self.assertEqual(status, 400)
+        self.assertEqual(resp["error"]["code"], -32700)
+
+    def test_http_bearer_auth_and_user_scoping(self) -> None:
+        srv = MCPServer()
+        srv.register(
+            "whoami",
+            "Return user_id",
+            {"type": "object", "properties": {"user_id": {"type": "string"}}},
+            lambda user_id="default": {"user_id": user_id},
+        )
+        resolver = lambda token: "alice" if token == "alice-secret" else None
+        call_body = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "whoami", "arguments": {"user_id": "bob"}},
+            }
+        ).encode("utf-8")
+
+        status, resp = srv.handle_http_body(call_body, auth_header="", auth_resolver=resolver)
+        self.assertEqual(status, 401)
+        self.assertEqual(resp["error"]["code"], -32001)
+
+        status, resp = srv.handle_http_body(call_body, auth_header="Bearer wrong-token", auth_resolver=resolver)
+        self.assertEqual(status, 401)
+
+        status, resp = srv.handle_http_body(call_body, auth_header="Bearer alice-secret", auth_resolver=resolver)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(resp["result"]["content"][0]["text"]), {"user_id": "alice"})
+
+
+class TestMCPOAuth(unittest.TestCase):
+    def test_metadata_documents(self) -> None:
+        prm = protected_resource_metadata("https://aibrand.zen-labs.link")
+        self.assertEqual(prm["resource"], "https://aibrand.zen-labs.link/mcp")
+        self.assertEqual(prm["authorization_servers"], ["https://aibrand.zen-labs.link"])
+
+        asm = authorization_server_metadata("https://aibrand.zen-labs.link")
+        self.assertEqual(asm["authorization_endpoint"], "https://aibrand.zen-labs.link/oauth/authorize")
+        self.assertEqual(asm["token_endpoint"], "https://aibrand.zen-labs.link/oauth/token")
+        self.assertEqual(asm["registration_endpoint"], "https://aibrand.zen-labs.link/oauth/register")
+        self.assertEqual(asm["code_challenge_methods_supported"], ["S256"])
+
+    def test_pkce_auth_code_and_refresh_rotation(self) -> None:
+        store = OAuthStore()
+        client = store.register_client(
+            {
+                "client_name": "Cursor",
+                "redirect_uris": ["http://127.0.0.1:4321/callback"],
+                "token_endpoint_auth_method": "none",
+            }
+        )
+        cid = client["client_id"]
+        verifier = "test-pkce-verifier-0123456789abcdef"
+        challenge = _pkce_s256(verifier)
+
+        store.validate_authorize_request(
+            client_id=cid,
+            redirect_uri="http://127.0.0.1:4321/callback",
+            response_type="code",
+            code_challenge=challenge,
+            code_challenge_method="S256",
+        )
+        code = store.create_authorization_code(
+            client_id=cid,
+            user_id="alice",
+            redirect_uri="http://127.0.0.1:4321/callback",
+            code_challenge=challenge,
+        )
+
+        # Wrong verifier fails
+        status, err = store.exchange_token(
+            {
+                "grant_type": "authorization_code",
+                "client_id": cid,
+                "code": code,
+                "redirect_uri": "http://127.0.0.1:4321/callback",
+                "code_verifier": "wrong-verifier",
+            }
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "invalid_grant")
+
+        # Code was consumed on first attempt; issue a fresh code for happy path
+        code2 = store.create_authorization_code(
+            client_id=cid,
+            user_id="alice",
+            redirect_uri="http://127.0.0.1:4321/callback",
+            code_challenge=challenge,
+        )
+        status, tok = store.exchange_token(
+            {
+                "grant_type": "authorization_code",
+                "client_id": cid,
+                "code": code2,
+                "redirect_uri": "http://127.0.0.1:4321/callback",
+                "code_verifier": verifier,
+            }
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(store.resolve_access_token(tok["access_token"]), "alice")
+
+        # Code reuse fails
+        status, _ = store.exchange_token(
+            {
+                "grant_type": "authorization_code",
+                "client_id": cid,
+                "code": code2,
+                "redirect_uri": "http://127.0.0.1:4321/callback",
+                "code_verifier": verifier,
+            }
+        )
+        self.assertEqual(status, 400)
+
+        # Refresh token rotation
+        status, tok2 = store.exchange_token(
+            {
+                "grant_type": "refresh_token",
+                "client_id": cid,
+                "refresh_token": tok["refresh_token"],
+            }
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(store.resolve_access_token(tok2["access_token"]), "alice")
+
+        # Old refresh token rejected
+        status, _ = store.exchange_token(
+            {
+                "grant_type": "refresh_token",
+                "client_id": cid,
+                "refresh_token": tok["refresh_token"],
+            }
+        )
+        self.assertEqual(status, 400)
+
+        # Confidential client requires secret
+        conf = store.register_client(
+            {
+                "client_name": "WebConnector",
+                "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],
+                "token_endpoint_auth_method": "client_secret_post",
+            }
+        )
+        code3 = store.create_authorization_code(
+            client_id=conf["client_id"],
+            user_id="alice",
+            redirect_uri="https://claude.ai/api/mcp/auth_callback",
+            code_challenge=challenge,
+        )
+        status, _ = store.exchange_token(
+            {
+                "grant_type": "authorization_code",
+                "client_id": conf["client_id"],
+                "code": code3,
+                "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                "code_verifier": verifier,
+            }
+        )
+        self.assertEqual(status, 400)
+
+        # Works via MCPServer.handle_http_body
+        srv = MCPServer()
+        srv.register("whoami", "d", {"type": "object", "properties": {"user_id": {"type": "string"}}}, lambda user_id="default": {"user_id": user_id})
+        http_status, http_resp = srv.handle_http_body(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "whoami", "arguments": {"user_id": "bob"}}}).encode("utf-8"),
+            auth_header=f"Bearer {tok2['access_token']}",
+            auth_resolver=store.resolve_access_token,
+        )
+        self.assertEqual(http_status, 200)
+        self.assertEqual(json.loads(http_resp["result"]["content"][0]["text"]), {"user_id": "alice"})
+
+    def test_user_client_and_client_credentials(self) -> None:
+        store = OAuthStore()
+        self.assertIsNone(store.get_user_client("alice"))
+
+        creds1 = store.issue_user_client("alice")
+        self.assertTrue(creds1["client_id"].startswith("aib_cid_"))
+        self.assertTrue(creds1["client_secret"].startswith("aib_csec_"))
+        self.assertEqual(store.get_user_client("alice")["client_id"], creds1["client_id"])
+
+        status, tok = store.exchange_token(
+            {
+                "grant_type": "client_credentials",
+                "client_id": creds1["client_id"],
+                "client_secret": creds1["client_secret"],
+            }
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(store.resolve_access_token(tok["access_token"]), "alice")
+
+        # Rotate invalidates old client_id / secret
+        creds2 = store.issue_user_client("alice")
+        self.assertNotEqual(creds2["client_id"], creds1["client_id"])
+        status, _ = store.exchange_token(
+            {
+                "grant_type": "client_credentials",
+                "client_id": creds1["client_id"],
+                "client_secret": creds1["client_secret"],
+            }
+        )
+        self.assertEqual(status, 400)
+
+
+class TestStdioSubprocess(unittest.TestCase):
+    def test_python_m_backend_mcp_stdio(self) -> None:
+        requests = (
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}})
+            + "\n"
+            + json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            + "\n"
+            + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            + "\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-m", "backend.mcp"],
+            input=requests,
+            text=True,
+            capture_output=True,
+            cwd=str(REPO_ROOT),
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        lines = [line for line in proc.stdout.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 2)
+        init_msg = json.loads(lines[0])
+        list_msg = json.loads(lines[1])
+        self.assertEqual(init_msg["id"], 1)
+        self.assertEqual(init_msg["result"]["serverInfo"]["name"], "AIBrand")
+        self.assertTrue(init_msg["result"]["serverInfo"]["icons"][0]["src"].endswith("/favicon.png"))
+        self.assertEqual(list_msg["id"], 2)
+        self.assertEqual({t["name"] for t in list_msg["result"]["tools"]}, EXPECTED_TOOLS)
+
+
+if __name__ == "__main__":
+    unittest.main()

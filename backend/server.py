@@ -10,6 +10,7 @@ use `npm run dev` in browser-app; Vite proxies /api to this server.
 from __future__ import annotations
 
 import argparse
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import http.client
@@ -29,7 +30,7 @@ import tempfile
 import threading
 import time
 from typing import Any, Dict, Optional
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 import uuid
 
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -60,6 +61,12 @@ from backend.video_engine.templates import (  # noqa: E402
 from backend.video_engine import get_video_duration  # noqa: E402
 import uuid
 from backend.profiles import PROFILE_STORE, detect_platform, now_iso  # noqa: E402
+from backend.mcp import (  # noqa: E402
+    OAUTH_STORE,
+    authorization_server_metadata,
+    build_server as _build_mcp_server,
+    protected_resource_metadata,
+)
 from backend.user_profile import USER_PROFILE_STORE  # noqa: E402
 from backend.research_engine.research import (  # noqa: E402
     configured_agent,
@@ -94,6 +101,18 @@ _CLAIMED_EMAIL_TS: Dict[tuple[str, str], float] = {}
 _CLAIMED_LEGACY: set[str] = set()
 _HEALTH_LOCK = threading.Lock()
 _HEALTH_CACHE: tuple[float, Optional[Dict[str, Any]]] = (0.0, None)
+_MCP_SERVER = _build_mcp_server()
+
+
+def _public_origin(handler: BaseHTTPRequestHandler) -> str:
+    host = (handler.headers.get("X-Forwarded-Host") or handler.headers.get("Host") or "").strip()
+    if host:
+        proto = (handler.headers.get("X-Forwarded-Proto") or "").strip().lower()
+        if not proto:
+            hostname = host.split(":", 1)[0].lower()
+            proto = "http" if hostname in {"127.0.0.1", "localhost", "::1"} else "https"
+        return f"{proto}://{host}"
+    return (os.environ.get("APP_PUBLIC_URL") or "http://127.0.0.1:8765").rstrip("/")
 
 
 def _log_line(line: str) -> None:
@@ -234,6 +253,60 @@ class Handler(BaseHTTPRequestHandler):
     def _do_GET(self, parsed: Any) -> None:
         if parsed.path.startswith(("/__/auth", "/__/firebase")):
             self._proxy_firebase_auth(self.command)
+            return
+        if parsed.path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"):
+            _json(self, 200, protected_resource_metadata(_public_origin(self)))
+            return
+        if parsed.path in ("/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"):
+            _json(self, 200, authorization_server_metadata(_public_origin(self)))
+            return
+        if parsed.path == "/oauth/authorize":
+            qs = parse_qs(parsed.query)
+            client_id = (qs.get("client_id") or [""])[0].strip()
+            redirect_uri = (qs.get("redirect_uri") or [""])[0].strip()
+            response_type = (qs.get("response_type") or [""])[0].strip()
+            code_challenge = (qs.get("code_challenge") or [""])[0].strip()
+            code_challenge_method = (qs.get("code_challenge_method") or [""])[0].strip()
+            state = (qs.get("state") or [""])[0]
+            scope = (qs.get("scope") or ["mcp:tools"])[0].strip() or "mcp:tools"
+            try:
+                client = OAUTH_STORE.validate_authorize_request(
+                    client_id=client_id,
+                    redirect_uri=redirect_uri,
+                    response_type=response_type,
+                    code_challenge=code_challenge,
+                    code_challenge_method=code_challenge_method,
+                )
+            except ValueError as exc:
+                _json(self, 400, {"error": "invalid_request", "error_description": str(exc)})
+                return
+            dest = "/?" + urlencode(
+                {
+                    "mcp_oauth": "1",
+                    "client_id": client_id,
+                    "client_name": client["client_name"],
+                    "redirect_uri": redirect_uri,
+                    "code_challenge": code_challenge,
+                    "code_challenge_method": code_challenge_method,
+                    "state": state,
+                    "scope": scope,
+                }
+            )
+            self.send_response(302)
+            self.send_header("Location", dest)
+            self.send_header("Content-Length", "0")
+            self._cors()
+            self.end_headers()
+            return
+        if parsed.path == "/mcp":
+            body = json.dumps({"error": "Method Not Allowed: use POST /mcp for MCP JSON-RPC."}).encode("utf-8")
+            self.send_response(405)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Allow", "POST, OPTIONS")
+            self._cors()
+            self.end_headers()
+            self.wfile.write(body)
             return
         if parsed.path == "/api/health":
             global _HEALTH_CACHE
@@ -405,6 +478,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
             prof = USER_PROFILE_STORE.get_profile(user_id)
             _json(self, 200, {"ok": True, "profile": prof})
+            return
+        if parsed.path == "/api/user/mcp-oauth-client":
+            user_id = self._user_id()
+            if not user_id:
+                _json(self, 401, {"error": "Yêu cầu đăng nhập."})
+                return
+            _json(
+                self,
+                200,
+                {
+                    "ok": True,
+                    "mcp_url": f"{_public_origin(self)}/mcp",
+                    "client": OAUTH_STORE.get_user_client(user_id),
+                },
+            )
             return
         if parsed.path == "/api/brand-assistant/chat":
             user_id = self._user_id()
@@ -622,6 +710,128 @@ class Handler(BaseHTTPRequestHandler):
     def _do_POST(self, parsed: Any) -> None:
         if parsed.path.startswith(("/__/auth", "/__/firebase")):
             self._proxy_firebase_auth("POST")
+            return
+        if parsed.path == "/oauth/register":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                client = OAUTH_STORE.register_client(body)
+            except ValueError as exc:
+                _json(self, 400, {"error": "invalid_client_metadata", "error_description": str(exc)})
+                return
+            except Exception:
+                _json(self, 400, {"error": "invalid_client_metadata", "error_description": "Invalid JSON body."})
+                return
+            _json(self, 201, client)
+            return
+        if parsed.path == "/oauth/authorize/approve":
+            user_id = self._user_id()
+            if not user_id:
+                _json(self, 401, {"error": "Yêu cầu đăng nhập."})
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                client_id = str(body.get("client_id") or "").strip()
+                redirect_uri = str(body.get("redirect_uri") or "").strip()
+                code_challenge = str(body.get("code_challenge") or "").strip()
+                code_challenge_method = str(body.get("code_challenge_method") or "S256").strip()
+                scope = str(body.get("scope") or "mcp:tools").strip() or "mcp:tools"
+                state = str(body.get("state") or "")
+                OAUTH_STORE.validate_authorize_request(
+                    client_id=client_id,
+                    redirect_uri=redirect_uri,
+                    response_type="code",
+                    code_challenge=code_challenge,
+                    code_challenge_method=code_challenge_method,
+                )
+            except ValueError as exc:
+                _json(self, 400, {"error": "invalid_request", "error_description": str(exc)})
+                return
+            code = OAUTH_STORE.create_authorization_code(
+                client_id=client_id,
+                user_id=user_id,
+                redirect_uri=redirect_uri,
+                code_challenge=code_challenge,
+                scope=scope,
+            )
+            q: Dict[str, str] = {"code": code}
+            if state:
+                q["state"] = state
+            sep = "&" if "?" in redirect_uri else "?"
+            _json(self, 200, {"ok": True, "redirect_to": f"{redirect_uri}{sep}{urlencode(q)}"})
+            return
+        if parsed.path == "/oauth/token":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            raw = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else ""
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "application/json" in ctype:
+                try:
+                    params = json.loads(raw) if raw.strip() else {}
+                except ValueError:
+                    _json(self, 400, {"error": "invalid_request", "error_description": "Invalid JSON."})
+                    return
+            else:
+                params = {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
+            basic_auth = None
+            auth_hdr = self.headers.get("Authorization") or ""
+            if auth_hdr.startswith("Basic "):
+                try:
+                    decoded = base64.b64decode(auth_hdr[6:].strip()).decode("utf-8")
+                    if ":" in decoded:
+                        cid, csec = decoded.split(":", 1)
+                        basic_auth = (cid, csec)
+                except Exception:
+                    pass
+            status, payload = OAUTH_STORE.exchange_token(params, basic_auth=basic_auth)
+            _json(self, status, payload)
+            return
+        if parsed.path == "/mcp":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if length > 1 * 1024 * 1024:
+                _json(self, 413, {"error": "Payload too large"})
+                return
+            raw = self.rfile.read(length) if length > 0 else b""
+            status, resp = _MCP_SERVER.handle_http_body(
+                raw,
+                auth_header=self.headers.get("Authorization") or "",
+                auth_resolver=OAUTH_STORE.resolve_access_token,
+                origin=_public_origin(self),
+            )
+            if resp is None:
+                self.send_response(status)
+                self.send_header("Content-Length", "0")
+                self._cors()
+                self.end_headers()
+            elif status == 401:
+                body = json.dumps(resp, ensure_ascii=False).encode("utf-8")
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header(
+                    "WWW-Authenticate",
+                    f'Bearer resource_metadata="{_public_origin(self)}/.well-known/oauth-protected-resource"',
+                )
+                self._cors()
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                _json(self, status, resp)
+            return
+        if parsed.path == "/api/user/mcp-oauth-client":
+            user_id = self._user_id()
+            if not user_id:
+                _json(self, 401, {"error": "Yêu cầu đăng nhập."})
+                return
+            creds = OAUTH_STORE.issue_user_client(user_id)
+            _json(self, 200, {"ok": True, "mcp_url": f"{_public_origin(self)}/mcp", **creds})
             return
         if parsed.path == "/api/facebook/link-code":
             user_id = self._user_id()

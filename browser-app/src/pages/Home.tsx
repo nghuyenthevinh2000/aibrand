@@ -1,6 +1,8 @@
 import { IonContent, IonFooter, IonHeader, IonIcon, IonPage, IonToast } from '@ionic/react';
 import {
   analyticsOutline,
+  checkmarkOutline,
+  copyOutline,
   libraryOutline,
   notificationsOutline,
   personCircleOutline,
@@ -664,6 +666,17 @@ const Home: React.FC = () => {
         if (!cancelled && res.ok && typeof res.balance === 'number') setVideoBalance(res.balance);
       })
       .catch(() => {});
+    apiJson<{ ok: boolean; mcp_url: string; client: { client_id: string } | null }>('/api/user/mcp-oauth-client')
+      .then((res) => {
+        if (!cancelled && res.ok && res.client) {
+          setMcpClient((prev) => ({
+            client_id: res.client!.client_id,
+            client_secret: prev?.client_id === res.client!.client_id ? prev.client_secret : undefined,
+            mcp_url: res.mcp_url,
+          }));
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -682,11 +695,36 @@ const Home: React.FC = () => {
   const [fbName, setFbName] = useState<string | null | undefined>(undefined);
   const [linkCode, setLinkCode] = useState<{ command: string; page_id: string } | null>(null);
   const [generatingLinkCode, setGeneratingLinkCode] = useState(false);
+  const [mcpClient, setMcpClient] = useState<{ client_id: string; client_secret?: string; mcp_url?: string } | null>(null);
+  const [mcpClientLoading, setMcpClientLoading] = useState(false);
+  const [mcpCopiedField, setMcpCopiedField] = useState<'url' | 'id' | 'secret' | null>(null);
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
+  const [mcpOAuthApproving, setMcpOAuthApproving] = useState(false);
+  const mcpOAuthReq = (() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('mcp_oauth') !== '1') return null;
+    const client_id = q.get('client_id') || '';
+    const redirect_uri = q.get('redirect_uri') || '';
+    const code_challenge = q.get('code_challenge') || '';
+    if (!client_id || !redirect_uri || !code_challenge) return null;
+    return {
+      client_id,
+      client_name: q.get('client_name') || 'MCP Client',
+      redirect_uri,
+      code_challenge,
+      code_challenge_method: q.get('code_challenge_method') || 'S256',
+      state: q.get('state') || '',
+      scope: q.get('scope') || 'mcp:tools',
+    };
+  })();
   const [reopenNotificationsAfterLink, setReopenNotificationsAfterLink] = useState(false);
 
   function resetUserSessionState() {
     setTourDismissed(false);
     setVideoBalance(null);
+    setMcpClient(null);
+    setMcpCopiedField(null);
+    setMcpModalOpen(false);
     setTopics([]);
     setTopicsCollapsed(false);
     setSavedReels([]);
@@ -743,6 +781,57 @@ const Home: React.FC = () => {
     } finally {
       setGeneratingLinkCode(false);
     }
+  };
+
+  const handleIssueMcpClient = async () => {
+    setMcpClientLoading(true);
+    setMcpCopiedField(null);
+    try {
+      const res = await apiJson<{ ok: boolean; client_id: string; client_secret: string; mcp_url: string }>(
+        '/api/user/mcp-oauth-client',
+        { method: 'POST' },
+      );
+      setMcpClient({ client_id: res.client_id, client_secret: res.client_secret, mcp_url: res.mcp_url });
+      setMcpModalOpen(true);
+    } catch (err) {
+      setNotice({ type: 'error', text: errorText(err) });
+    } finally {
+      setMcpClientLoading(false);
+    }
+  };
+
+  const handleCopyMcpField = async (field: 'url' | 'id' | 'secret', value: string) => {
+    try {
+      await navigator.clipboard?.writeText(value);
+      setMcpCopiedField(field);
+      window.setTimeout(() => setMcpCopiedField(null), 2000);
+    } catch {
+      /* clipboard may be unavailable in insecure contexts */
+    }
+  };
+
+  const handleApproveMcpOAuth = async () => {
+    if (!mcpOAuthReq) return;
+    setMcpOAuthApproving(true);
+    try {
+      const res = await apiJson<{ ok: boolean; redirect_to: string }>('/oauth/authorize/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(mcpOAuthReq),
+      });
+      window.location.assign(res.redirect_to);
+    } catch (err) {
+      setNotice({ type: 'error', text: errorText(err) });
+      setMcpOAuthApproving(false);
+    }
+  };
+
+  const handleDenyMcpOAuth = () => {
+    if (!mcpOAuthReq) return;
+    const sep = mcpOAuthReq.redirect_uri.includes('?') ? '&' : '?';
+    const params = new URLSearchParams({ error: 'access_denied' });
+    if (mcpOAuthReq.state) params.set('state', mcpOAuthReq.state);
+    window.location.assign(`${mcpOAuthReq.redirect_uri}${sep}${params.toString()}`);
   };
 
   const handleDeleteSavedReel = async (id: string, e: React.MouseEvent) => {
@@ -1281,6 +1370,50 @@ const Home: React.FC = () => {
                 </button>
               </div>
             </section>
+          ) : mcpOAuthReq ? (
+            <section className="panel profile">
+              <div className="profile-head">
+                <span className="avatar">🔑</span>
+                <div className="sheet-title">
+                  <strong>{t.mcpOAuth.title}</strong>
+                </div>
+              </div>
+              <p className="muted">{t.mcpOAuth.subtitle}</p>
+              <dl className="details">
+                <dt>{t.mcpOAuth.clientLabel}</dt>
+                <dd>
+                  <code>{mcpOAuthReq.client_name}</code>
+                </dd>
+                <dt>{t.mcpOAuth.redirectLabel}</dt>
+                <dd>
+                  <code>{mcpOAuthReq.redirect_uri}</code>
+                </dd>
+                <dt>{t.mcpOAuth.scopeLabel}</dt>
+                <dd>
+                  <code>{mcpOAuthReq.scope}</code>
+                </dd>
+              </dl>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginTop: '0.75rem' }}>
+                <button
+                  type="button"
+                  className="primary profile-btn"
+                  style={{ width: '100%', marginTop: 0 }}
+                  onClick={handleApproveMcpOAuth}
+                  disabled={mcpOAuthApproving}
+                >
+                  {mcpOAuthApproving ? t.mcpOAuth.approvingBtn : t.mcpOAuth.approveBtn}
+                </button>
+                <button
+                  type="button"
+                  className="ghost danger profile-btn"
+                  style={{ width: '100%', marginTop: 0 }}
+                  onClick={handleDenyMcpOAuth}
+                  disabled={mcpOAuthApproving}
+                >
+                  {t.mcpOAuth.denyBtn}
+                </button>
+              </div>
+            </section>
           ) : tab === 'profile' ? (
             <>
               <section className="panel profile">
@@ -1318,6 +1451,21 @@ const Home: React.FC = () => {
                       </dd>
                     </>
                   )}
+                  <dt>{t.profile.mcpOAuthLabel}</dt>
+                  <dd>
+                    <button
+                      type="button"
+                      className="link-fb-btn"
+                      onClick={handleIssueMcpClient}
+                      disabled={mcpClientLoading}
+                    >
+                      {mcpClientLoading
+                        ? t.profile.mcpOAuthLoading
+                        : mcpClient
+                          ? t.profile.mcpOAuthRotateBtn
+                          : t.profile.mcpOAuthCreateBtn}
+                    </button>
+                  </dd>
                 </dl>
                 <button
                   type="button"
@@ -2078,6 +2226,111 @@ const Home: React.FC = () => {
               >
                 {t.library.openMessenger}
               </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mcpModalOpen && mcpClient && (
+        <div
+          className="payment-backdrop"
+          onClick={() => {
+            setMcpModalOpen(false);
+            setMcpClient((prev) => (prev ? { ...prev, client_secret: undefined } : null));
+          }}
+        >
+          <div
+            className="payment-sheet"
+            role="dialog"
+            aria-label={t.profile.mcpOAuthLabel}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="payment-sheet-head">
+              <div className="payment-sheet-title">
+                <span className="payment-cart-icon">🔑</span>
+                <h3>{t.profile.mcpOAuthLabel}</h3>
+              </div>
+              <button
+                type="button"
+                className="payment-close-btn"
+                aria-label={t.common.close}
+                onClick={() => {
+                  setMcpModalOpen(false);
+                  setMcpClient((prev) => (prev ? { ...prev, client_secret: undefined } : null));
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {mcpClient.client_secret && <p className="muted payment-subtext">{t.profile.mcpOAuthSecretHint}</p>}
+
+            <dl className="details" style={{ marginBottom: '1rem' }}>
+              <dt>MCP URL</dt>
+              <dd style={{ display: 'flex', flexWrap: 'nowrap', gap: '0.45rem', alignItems: 'center', minWidth: 0 }}>
+                <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {mcpClient.mcp_url || `${window.location.origin}/mcp`}
+                </code>
+                <button
+                  type="button"
+                  className="link-fb-btn"
+                  aria-label={mcpCopiedField === 'url' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
+                  title={mcpCopiedField === 'url' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
+                  style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0.35rem' }}
+                  onClick={() => handleCopyMcpField('url', mcpClient.mcp_url || `${window.location.origin}/mcp`)}
+                >
+                  <IonIcon icon={mcpCopiedField === 'url' ? checkmarkOutline : copyOutline} aria-hidden="true" />
+                </button>
+              </dd>
+              <dt>{t.profile.mcpOAuthClientId}</dt>
+              <dd style={{ display: 'flex', flexWrap: 'nowrap', gap: '0.45rem', alignItems: 'center', minWidth: 0 }}>
+                <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {mcpClient.client_id}
+                </code>
+                <button
+                  type="button"
+                  className="link-fb-btn"
+                  aria-label={mcpCopiedField === 'id' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
+                  title={mcpCopiedField === 'id' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
+                  style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0.35rem' }}
+                  onClick={() => handleCopyMcpField('id', mcpClient.client_id)}
+                >
+                  <IonIcon icon={mcpCopiedField === 'id' ? checkmarkOutline : copyOutline} aria-hidden="true" />
+                </button>
+              </dd>
+              {mcpClient.client_secret && (
+                <>
+                  <dt>{t.profile.mcpOAuthClientSecret}</dt>
+                  <dd style={{ display: 'flex', flexWrap: 'nowrap', gap: '0.45rem', alignItems: 'center', minWidth: 0 }}>
+                    <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {mcpClient.client_secret}
+                    </code>
+                    <button
+                      type="button"
+                      className="link-fb-btn"
+                      aria-label={mcpCopiedField === 'secret' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
+                      title={mcpCopiedField === 'secret' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
+                      style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0.35rem' }}
+                      onClick={() => handleCopyMcpField('secret', mcpClient.client_secret!)}
+                    >
+                      <IonIcon icon={mcpCopiedField === 'secret' ? checkmarkOutline : copyOutline} aria-hidden="true" />
+                    </button>
+                  </dd>
+                </>
+              )}
+            </dl>
+
+            <div className="payment-sheet-buttons">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  setMcpModalOpen(false);
+                  setMcpClient((prev) => (prev ? { ...prev, client_secret: undefined } : null));
+                }}
+              >
+                {t.common.close}
+              </button>
             </div>
           </div>
         </div>

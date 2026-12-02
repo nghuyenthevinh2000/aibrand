@@ -247,6 +247,40 @@ CREATE TABLE IF NOT EXISTS daily_notifications (
 ALTER TABLE daily_notifications ADD COLUMN IF NOT EXISTS topic_slug TEXT NOT NULL DEFAULT '';
 ALTER TABLE daily_notifications DROP COLUMN IF EXISTS channel_url;
 ALTER TABLE daily_notifications DROP COLUMN IF EXISTS channel_name;
+
+CREATE TABLE IF NOT EXISTS oauth_clients (
+    client_id TEXT PRIMARY KEY,
+    client_secret_hash TEXT,
+    client_name TEXT NOT NULL,
+    redirect_uris_json TEXT NOT NULL,
+    token_endpoint_auth_method TEXT NOT NULL DEFAULT 'none',
+    owner_user_id TEXT,
+    created_at TEXT NOT NULL
+);
+ALTER TABLE oauth_clients ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
+
+CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    code_challenge TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'mcp:tools',
+    expires_at DOUBLE PRECISION NOT NULL,
+    used BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+    access_token_hash TEXT PRIMARY KEY,
+    refresh_token_hash TEXT UNIQUE,
+    client_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'mcp:tools',
+    access_expires_at DOUBLE PRECISION NOT NULL,
+    refresh_expires_at DOUBLE PRECISION NOT NULL,
+    revoked BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TEXT NOT NULL
+);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_daily_notifications_user_topic ON daily_notifications (user_id, topic_slug);
 CREATE INDEX IF NOT EXISTS idx_daily_notifications_enabled ON daily_notifications (enabled);
 CREATE INDEX IF NOT EXISTS idx_daily_notifications_user ON daily_notifications (user_id);

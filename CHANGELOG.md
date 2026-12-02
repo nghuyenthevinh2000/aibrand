@@ -5,6 +5,16 @@ All notable changes to AIBrand are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-12-02
+
+### Added
+
+- Stdlib MCP server (`backend/mcp/`) over Streamable HTTP (`POST /mcp`) and stdio (`python -m backend.mcp`) branded as **AIBrand** with `/favicon.png` icon metadata.
+- 10 user-scoped MCP tools for brand profile/hashtag/viral search, channel library/analysis, and reel analysis/transcripts, with automatic job persistence and `result_url` (`/?tab=analyzer&job_id=...`).
+- Standard MCP OAuth 2.1 Authorization Code + PKCE (`S256`), Dynamic Client Registration (`/oauth/register`), Client ID Metadata Documents (CIMD), RFC 9728/8414 discovery metadata, and `client_credentials` support.
+- Strict 1:1 ChatGPT CIMD-to-AIBrand account binding and single active token rotation per `(client_id, user_id)`.
+- Browser OAuth consent screen (`?mcp_oauth=1`) and Profile MCP OAuth Client ID & Secret pop-up modal.
+
 ## [0.1.3] - 2026-12-01
 
 ### Added

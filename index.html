@@ -121,11 +121,32 @@
 
     /* Hero */
     .hero {
-      padding: clamp(56px, 8vw, 108px) 0 clamp(52px, 7vw, 88px);
+      padding: clamp(44px, 6vw, 84px) 0 clamp(44px, 6vw, 76px);
       border-bottom: 1px solid var(--line);
     }
-    .hero-inner {
-      max-width: 920px;
+    .hero-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: clamp(28px, 4vw, 56px);
+      align-items: center;
+    }
+    .hero-graphic {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+    .diagram-box {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    .diagram-box svg {
+      width: 100%;
+      height: auto;
+      display: block;
     }
     .eyebrow {
       color: var(--accent);
@@ -699,7 +720,7 @@
     .footer-links a:hover { color: var(--ink); }
 
     @media (max-width: 960px) {
-      .hero-grid, .section-head, .workflow-grid, .aud-card { grid-template-columns: 1fr; }
+      .hero-split, .hero-grid, .section-head, .workflow-grid, .aud-card { grid-template-columns: 1fr; }
       .pillars-grid, .faq-grid, .output-cards { grid-template-columns: 1fr; }
       .pillar-card { border-right: 0; border-bottom: 1px solid var(--line); }
       .pillar-card:last-child { border-bottom: 0; }
@@ -737,172 +758,219 @@
   </header>
 
   <main id="top">
-    <!-- Hero: Big Emotion & Numbers -->
+    <!-- Hero: Big Emotion + Visual Benchmark Chart -->
     <section class="hero">
-      <div class="container">
-        <div class="hero-inner">
+      <div class="container hero-split">
+        <div>
           <div class="eyebrow mono">PERFORMANCE · GUIDANCE · FOCUS</div>
           <h1 class="hero-title">
             Đăng bài đều nhưng <em>chả ai tìm đến</em> — và 17 giờ mỗi tuần cứ thế trôi đi.
           </h1>
           <p class="hero-subtitle">
-            Mở app định nghiên cứu lại mất 2 tiếng lướt vô định. Ngồi trước trang giấy trắng mỗi sáng đến kiệt sức. Rồi nhìn lượt xem trôi qua mà không một tin nhắn hỏi mua. Lấy lại 14 giờ mỗi tuần với một lộ trình rõ ràng, không xao nhãng.
+            Lướt video xao nhãng, bí ý tưởng mỗi sáng, đăng bài không ai hỏi mua. Lấy lại <strong>14 giờ/tuần</strong> bằng lộ trình rõ ràng.
           </p>
           <div class="hero-actions">
-            <a href="#assistants" class="btn btn-primary">Xem 14 giờ đang bị đốt ở đâu</a>
-            <a href="#workflow" class="btn btn-secondary">So sánh 17h → 3h mỗi tuần</a>
-          </div>
-          <div class="hero-proof-strip" aria-label="3 trụ cột Performance, Guidance, Focus">
-            <div class="proof-item">
-              <span class="proof-theme mono">PERFORMANCE</span>
-              <strong>17h → 3h</strong>
-              <span>Tiết kiệm 14 giờ/tuần (~82% thời gian làm nội dung)</span>
-            </div>
-            <div class="proof-item">
-              <span class="proof-theme mono">GUIDANCE</span>
-              <strong>01 → 02 → 03</strong>
-              <span>Lộ trình rõ từng bước, thoát cảnh màn hình trắng mỗi sáng</span>
-            </div>
-            <div class="proof-item">
-              <span class="proof-theme mono">FOCUS</span>
-              <strong>0 phút lướt feed</strong>
-              <span>Loại bỏ bẫy dopamine, chỉ giữ lại tín hiệu chuẩn nhân hiệu</span>
-            </div>
+            <a href="#assistants" class="btn btn-primary">Xem 3 nút thắt</a>
+            <a href="#workflow" class="btn btn-secondary">Biểu đồ 17h → 3h</a>
           </div>
         </div>
+
+        <figure class="hero-graphic" aria-label="Biểu đồ so sánh 17 giờ thói quen cũ và 3 giờ với AIBRANDING">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px;">
+            <span class="mono" style="color:var(--accent);">BENCHMARK TUẦN · GIỜ LÀM NỘI DUNG</span>
+            <span class="mono" style="color:var(--muted);">-82% THỜI GIAN</span>
+          </div>
+          <svg viewBox="0 0 420 265" role="img" aria-label="Cột 17 giờ thói quen cũ gồm 7 giờ nghiên cứu, 6 giờ nghĩ ý tưởng, 4 giờ tối ưu so với cột 3 giờ với AIBRANDING">
+            <!-- Baseline grid -->
+            <line x1="20" y1="215" x2="400" y2="215" stroke="#b8b1a1" stroke-width="1"/>
+            <line x1="20" y1="125" x2="400" y2="125" stroke="#d6d1c4" stroke-width="1" stroke-dasharray="4 4"/>
+            <line x1="20" y1="35" x2="400" y2="35" stroke="#d6d1c4" stroke-width="1" stroke-dasharray="4 4"/>
+
+            <!-- Left Stacked Bar: 17h (10px per hour = 170px) -->
+            <rect x="65" y="45" width="96" height="70" fill="#1a1c19" rx="2"/>
+            <rect x="65" y="117" width="96" height="58" fill="#4b4f48" rx="2"/>
+            <rect x="65" y="177" width="96" height="38" fill="#8d8b82" rx="2"/>
+            <text x="113" y="34" text-anchor="middle" font-family="Instrument Serif, Georgia, serif" font-size="24" fill="#1a1c19">17 giờ</text>
+            <text x="113" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#fffdf8">7h LƯỚT VIDEO</text>
+            <text x="113" y="150" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#fffdf8">6h BÍ Ý TƯỞNG</text>
+            <text x="113" y="200" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#fffdf8">4h TỐI ƯU</text>
+            <text x="113" y="236" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="600" fill="#62665e">Thói quen cũ</text>
+
+            <!-- Arrow + Saved Badge -->
+            <path d="M180 128 L236 128" stroke="#c94a29" stroke-width="2" stroke-dasharray="4 3"/>
+            <polygon points="236,123 246,128 236,133" fill="#c94a29"/>
+            <rect x="174" y="88" width="76" height="28" rx="4" fill="#c94a29"/>
+            <text x="212" y="106" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#fffdf8">-14h / tuần</text>
+
+            <!-- Right Stacked Bar: 3h (30px total) -->
+            <rect x="262" y="185" width="96" height="30" fill="#c94a29" rx="3"/>
+            <text x="310" y="174" text-anchor="middle" font-family="Instrument Serif, Georgia, serif" font-size="28" fill="#c94a29">3 giờ</text>
+            <text x="310" y="204" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#fffdf8">1h + 1.5h + 0.5h</text>
+            <text x="310" y="236" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="700" fill="#1a1c19">Với AIBRANDING</text>
+          </svg>
+        </figure>
       </div>
     </section>
 
-    <!-- Body 01: 3 Core Pain Points & Numbers -->
+    <!-- Body 01: 3 Visual Problem Diagrams -->
     <section class="section" id="assistants">
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow mono">3 NỖI ĐAU ÂM THẦM MỖI TUẦN</div>
-            <h2 class="section-title">17 giờ mỗi tuần trôi đi trong mệt mỏi — và nhân hiệu vẫn giậm chân tại chỗ.</h2>
+            <div class="eyebrow mono">3 NÚT THẮT ĐỐT THỜI GIAN</div>
+            <h2 class="section-title">Thấy rõ vấn đề trong một cái nhìn.</h2>
           </div>
           <p class="section-desc">
-            Bạn không lười. Bạn chỉ đang gánh tay những việc khiến mình kiệt sức: bị cuốn vào thuật toán giải trí, cạn ý tưởng mỗi sáng và đăng bài mà không ai hỏi tới.
+            Mỗi trợ lý cắt bỏ một vòng lặp gây kiệt sức.
           </p>
         </div>
 
         <div class="pillars-grid">
           <article class="pillar-card">
             <div>
-              <span class="pillar-num mono">7H → 1H / TUẦN · TIẾT KIỆM 86%</span>
-              <h3>Mở app định nghiên cứu, ngoảnh lại đã mất 2 tiếng lướt vô định</h3>
-              <p>
-                Cảm giác tự trách vì bị cuốn vào bẫy dopamine của TikTok, Reels, Shorts — lưu cả trăm video rồi quên, dùng sai tông brand. Trợ lý 01 lọc và bóc tách hook chuẩn brand thay bạn.
-              </p>
+              <div class="diagram-box" aria-hidden="true">
+                <svg viewBox="0 0 280 90">
+                  <circle cx="52" cy="45" r="26" fill="none" stroke="#8d8b82" stroke-width="1.5" stroke-dasharray="4 3"/>
+                  <path d="M52 19 A26 26 0 1 1 30 58" fill="none" stroke="#1a1c19" stroke-width="2"/>
+                  <text x="52" y="49" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#62665e">7h</text>
+                  <line x1="92" y1="45" x2="178" y2="45" stroke="#c94a29" stroke-width="2"/>
+                  <polygon points="178,40 188,45 178,50" fill="#c94a29"/>
+                  <rect x="196" y="23" width="66" height="44" rx="4" fill="#c94a29"/>
+                  <text x="229" y="44" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#fffdf8">1h</text>
+                  <text x="229" y="57" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8" fill="#fffdf8">HOOK CHUẨN</text>
+                </svg>
+              </div>
+              <span class="pillar-num mono">7H → 1H / TUẦN · -86%</span>
+              <h3>Ngừng lướt feed vô định</h3>
+              <p>Lọc đúng video chuẩn brand đa nền tảng, không rơi vào bẫy dopamine.</p>
             </div>
-            <div class="pillar-meta">Giải phóng 6 giờ/tuần · 100% tài liệu nghiên cứu bám sát định vị</div>
+            <div class="pillar-meta">Tiết kiệm 6 giờ/tuần</div>
           </article>
 
           <article class="pillar-card">
             <div>
-              <span class="pillar-num mono">6H → 1.5H / TUẦN · TIẾT KIỆM 75%</span>
-              <h3>Ngồi nhìn trang giấy trắng mỗi sáng, bí ý tưởng là bỏ đăng cả tuần</h3>
-              <p>
-                Áp lực phải nghĩ content từ con số 0 mỗi ngày khiến bạn kiệt quệ, đăng bài thất thường theo cảm xúc. Trợ lý 02 đưa sẵn góc nhìn viral và hook 3 giây đúng chân dung khách hàng.
-              </p>
+              <div class="diagram-box" aria-hidden="true">
+                <svg viewBox="0 0 280 90">
+                  <rect x="22" y="23" width="54" height="44" rx="4" fill="#fffdf8" stroke="#8d8b82" stroke-width="1.5"/>
+                  <line x1="34" y1="36" x2="34" y2="54" stroke="#1a1c19" stroke-width="2"/>
+                  <text x="52" y="49" font-family="JetBrains Mono, monospace" font-size="10" fill="#62665e">6h</text>
+                  <path d="M84 45 L140 22 M84 45 L140 45 M84 45 L140 68" stroke="#c94a29" stroke-width="1.5"/>
+                  <rect x="148" y="12" width="110" height="18" rx="3" fill="#1a1c19"/>
+                  <rect x="148" y="36" width="110" height="18" rx="3" fill="#c94a29"/>
+                  <rect x="148" y="60" width="110" height="18" rx="3" fill="#1a1c19"/>
+                  <text x="203" y="24" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#fffdf8">GÓC PHẢN BIỆN</text>
+                  <text x="203" y="48" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#fffdf8">1.5h · GÓC VIRAL</text>
+                  <text x="203" y="72" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#fffdf8">CASE STUDY</text>
+                </svg>
+              </div>
+              <span class="pillar-num mono">6H → 1.5H / TUẦN · -75%</span>
+              <h3>Hết cảnh màn hình trắng</h3>
+              <p>Luôn có sẵn góc khai thác viral mỗi sáng để giữ nhịp đăng đều.</p>
             </div>
-            <div class="pillar-meta">Giải phóng 4.5 giờ/tuần · Duy trì nhịp xuất hiện đều đặn</div>
+            <div class="pillar-meta">Tiết kiệm 4.5 giờ/tuần</div>
           </article>
 
           <article class="pillar-card">
             <div>
-              <span class="pillar-num mono">4H → 0.5H / TUẦN · TIẾT KIỆM 88%</span>
-              <h3>Xây nhân hiệu tốn công nhưng “chả ai tìm đến” hay hỏi mua</h3>
-              <p>
-                Nỗi hụt hẫng lớn nhất: có view nhưng không có inbox, không ai nhớ bạn là chuyên gia về gì. Trợ lý 03 chuẩn hóa thông điệp, từ khóa ngách và CTA chuyển đổi tự nhiên.
-              </p>
+              <div class="diagram-box" aria-hidden="true">
+                <svg viewBox="0 0 280 90">
+                  <circle cx="34" cy="24" r="4" fill="#8d8b82"/><circle cx="60" cy="64" r="4" fill="#8d8b82"/><circle cx="72" cy="30" r="4" fill="#8d8b82"/>
+                  <text x="48" y="50" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#62665e">0 INBOX</text>
+                  <line x1="94" y1="45" x2="174" y2="45" stroke="#c94a29" stroke-width="2"/>
+                  <polygon points="174,40 184,45 174,50" fill="#c94a29"/>
+                  <circle cx="226" cy="45" r="26" fill="#c94a29"/>
+                  <text x="226" y="43" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#fffdf8">0.5h</text>
+                  <text x="226" y="55" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8" fill="#fffdf8">KHÁCH TÌM</text>
+                </svg>
+              </div>
+              <span class="pillar-num mono">4H → 0.5H / TUẦN · -88%</span>
+              <h3>Biết rõ vì sao khách tìm đến</h3>
+              <p>Tối ưu từ khóa ngách và định vị để lượt xem chuyển thành tin nhắn.</p>
             </div>
-            <div class="pillar-meta">Giải phóng 3.5 giờ/tuần · Biến lượt xem thành uy tín &amp; khách hàng</div>
+            <div class="pillar-meta">Tiết kiệm 3.5 giờ/tuần</div>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- Body 02: Before / After Numbers & Emotional Relief -->
+    <!-- Body 02: Visual Flow Diagram + Grouped Bar Chart -->
     <section class="section" id="workflow">
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="eyebrow mono">THÓI QUEN CŨ VS. AIBRANDING · BENCHMARK TUẦN</div>
-            <h2 class="section-title">Trả lại 14 giờ mỗi tuần — và sự bình tĩnh khi làm nội dung.</h2>
+            <div class="eyebrow mono">GUIDANCE &amp; PERFORMANCE</div>
+            <h2 class="section-title">Từ hỗn loạn sang lộ trình 3 bước.</h2>
           </div>
           <p class="section-desc">
-            Không còn cảnh vừa làm vừa lo sợ thuật toán bỏ rơi. Mọi bước từ lọc video, chọn góc viral đến tối ưu tìm kiếm đều có số liệu và bạn giữ quyền duyệt cuối cùng.
+            Trả lại 14 giờ/tuần cho công việc cốt lõi.
           </p>
         </div>
 
         <div class="workflow-grid">
           <div class="panel">
-            <span class="mono" style="color: var(--accent);">PERFORMANCE · THỜI GIAN ĐƯỢC TRẢ LẠI / TUẦN</span>
-            <ol class="step-list">
-              <li>
-                <span class="mono">-86%</span>
-                <div>
-                  <strong>Nghiên cứu video: 7 giờ → 1 giờ/tuần</strong>
-                  <span>Không còn lướt feed giải trí; chỉ xem đúng hook và nhịp dựng hợp brand.</span>
-                  <div class="perf-bar" aria-hidden="true"><div class="perf-bar-fill" style="width:86%"></div></div>
-                </div>
-              </li>
-              <li>
-                <span class="mono">-75%</span>
-                <div>
-                  <strong>Nghĩ ý tưởng viral: 6 giờ → 1.5 giờ/tuần</strong>
-                  <span>Thoát cảnh ngồi nhìn màn hình trắng 1–2 tiếng mỗi sáng.</span>
-                  <div class="perf-bar" aria-hidden="true"><div class="perf-bar-fill" style="width:75%"></div></div>
-                </div>
-              </li>
-              <li>
-                <span class="mono">-88%</span>
-                <div>
-                  <strong>Tối ưu brand content: 4 giờ → 0.5 giờ/tuần</strong>
-                  <span>Chấm dứt tình trạng bài đăng rời rạc, thiếu từ khóa để khách tìm thấy.</span>
-                  <div class="perf-bar" aria-hidden="true"><div class="perf-bar-fill" style="width:88%"></div></div>
-                </div>
-              </li>
-              <li>
-                <span class="mono">-82%</span>
-                <div>
-                  <strong>Tổng cộng: 17 giờ → 3 giờ/tuần (Tiết kiệm 14 giờ)</strong>
-                  <span>Dành lại 14 giờ/tuần cho sản phẩm, khách hàng và cuộc sống thật của bạn.</span>
-                  <div class="perf-bar" aria-hidden="true"><div class="perf-bar-fill" style="width:82%"></div></div>
-                </div>
-              </li>
-            </ol>
+            <span class="mono" style="color: var(--accent);">SƠ ĐỒ DẪN DẮT (GUIDANCE FLOW)</span>
+            <svg viewBox="0 0 480 230" style="width:100%;height:auto;margin-top:16px;" role="img" aria-label="Sơ đồ 3 bước: Lọc Video chuẩn brand, Đề xuất góc Viral, Tối ưu tìm kiếm để tiết kiệm 14 giờ mỗi tuần">
+              <rect x="10" y="16" width="136" height="92" rx="6" fill="#f3efe6" stroke="#b8b1a1"/>
+              <text x="24" y="40" font-family="JetBrains Mono, monospace" font-size="10" fill="#c94a29">01 · FOCUS</text>
+              <text x="24" y="64" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#1a1c19">Lọc Video</text>
+              <text x="24" y="84" font-family="Plus Jakarta Sans, sans-serif" font-size="12" fill="#62665e">7h → 1h / tuần</text>
+
+              <line x1="146" y1="62" x2="168" y2="62" stroke="#c94a29" stroke-width="2"/>
+              <polygon points="166,57 174,62 166,67" fill="#c94a29"/>
+
+              <rect x="174" y="16" width="136" height="92" rx="6" fill="#f3efe6" stroke="#b8b1a1"/>
+              <text x="188" y="40" font-family="JetBrains Mono, monospace" font-size="10" fill="#c94a29">02 · GUIDANCE</text>
+              <text x="188" y="64" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#1a1c19">Góc Viral</text>
+              <text x="188" y="84" font-family="Plus Jakarta Sans, sans-serif" font-size="12" fill="#62665e">6h → 1.5h / tuần</text>
+
+              <line x1="310" y1="62" x2="332" y2="62" stroke="#c94a29" stroke-width="2"/>
+              <polygon points="330,57 338,62 330,67" fill="#c94a29"/>
+
+              <rect x="338" y="16" width="132" height="92" rx="6" fill="#f3efe6" stroke="#b8b1a1"/>
+              <text x="352" y="40" font-family="JetBrains Mono, monospace" font-size="10" fill="#c94a29">03 · INBOUND</text>
+              <text x="352" y="64" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#1a1c19">Tối ưu Brand</text>
+              <text x="352" y="84" font-family="Plus Jakarta Sans, sans-serif" font-size="12" fill="#62665e">4h → 0.5h / tuần</text>
+
+              <!-- Outcome Banner -->
+              <path d="M240 108 L240 138" stroke="#c94a29" stroke-width="2"/>
+              <polygon points="235,136 240,144 245,136" fill="#c94a29"/>
+              <rect x="10" y="146" width="460" height="68" rx="6" fill="#1a1c19"/>
+              <text x="240" y="176" text-anchor="middle" font-family="Instrument Serif, Georgia, serif" font-size="24" fill="#fffdf8">14 giờ được trả lại mỗi tuần (-82%)</text>
+              <text x="240" y="198" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#c94a29">KHÔNG XAO NHÃNG · KHÔNG BẾ TẮC · CÓ KHÁCH TÌM ĐẾN</text>
+            </svg>
           </div>
 
           <div class="panel">
-            <span class="mono" style="color: var(--accent);">CẢM XÚC &amp; HIỆU SUẤT THỰC TẾ</span>
-            <table class="ba-table">
-              <thead>
-                <tr>
-                  <th>Khía cạnh</th>
-                  <th>Thói quen cũ (17h/tuần)</th>
-                  <th>Với AIBRANDING (3h/tuần)</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Sự tập trung</td>
-                  <td>Dễ bị cuốn vào bẫy dopamine, tự trách vì mất cả buổi tối</td>
-                  <td class="ba-after">Nghiên cứu không cần lướt feed, đầu óc nhẹ và tập trung</td>
-                </tr>
-                <tr>
-                  <td>Nhịp đăng bài</td>
-                  <td>Phụ thuộc tâm trạng, cạn năng lượng là ngưng cả tuần</td>
-                  <td class="ba-after">Có sẵn góc viral mỗi ngày, giữ nhịp đều không áp lực</td>
-                </tr>
-                <tr>
-                  <td>Khách tìm đến</td>
-                  <td>Hụt hẫng vì có view nhưng không ai inbox hỏi dịch vụ</td>
-                  <td class="ba-after">Rõ định vị &amp; từ khóa ngách, biến người xem thành khách chủ động</td>
-                </tr>
-              </tbody>
-            </table>
+            <span class="mono" style="color: var(--accent);">BIỂU ĐỒ HIỆU SUẤT (GIỜ / TUẦN)</span>
+            <svg viewBox="0 0 480 230" style="width:100%;height:auto;margin-top:16px;" role="img" aria-label="Biểu đồ cột nhóm so sánh thời gian làm thủ công và dùng AIBRANDING theo 3 trụ cột">
+              <!-- Legend -->
+              <rect x="20" y="10" width="12" height="12" rx="2" fill="#1a1c19"/>
+              <text x="38" y="20" font-family="Plus Jakarta Sans, sans-serif" font-size="11" fill="#62665e">Thói quen cũ</text>
+              <rect x="135" y="10" width="12" height="12" rx="2" fill="#c94a29"/>
+              <text x="153" y="20" font-family="Plus Jakarta Sans, sans-serif" font-size="11" fill="#1a1c19" font-weight="600">AIBRANDING</text>
+
+              <!-- Horizontal bars (45px per hour) -->
+              <!-- Row 1: 7h vs 1h -->
+              <text x="20" y="54" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="600" fill="#1a1c19">Nghiên cứu video</text>
+              <rect x="20" y="62" width="315" height="16" rx="3" fill="#1a1c19"/>
+              <text x="342" y="74" font-family="JetBrains Mono, monospace" font-size="11" fill="#62665e">7h</text>
+              <rect x="20" y="82" width="45" height="16" rx="3" fill="#c94a29"/>
+              <text x="72" y="94" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#c94a29">1h (-86%)</text>
+
+              <!-- Row 2: 6h vs 1.5h -->
+              <text x="20" y="122" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="600" fill="#1a1c19">Nghĩ ý tưởng viral</text>
+              <rect x="20" y="130" width="270" height="16" rx="3" fill="#1a1c19"/>
+              <text x="297" y="142" font-family="JetBrains Mono, monospace" font-size="11" fill="#62665e">6h</text>
+              <rect x="20" y="150" width="68" height="16" rx="3" fill="#c94a29"/>
+              <text x="95" y="162" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#c94a29">1.5h (-75%)</text>
+
+              <!-- Row 3: 4h vs 0.5h -->
+              <text x="20" y="190" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="600" fill="#1a1c19">Tối ưu tìm kiếm</text>
+              <rect x="20" y="198" width="180" height="16" rx="3" fill="#1a1c19"/>
+              <text x="207" y="210" font-family="JetBrains Mono, monospace" font-size="11" fill="#62665e">4h</text>
+              <rect x="20" y="218" width="24" height="16" rx="3" fill="#c94a29"/>
+              <text x="51" y="230" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#c94a29">0.5h (-88%)</text>
+            </svg>
           </div>
         </div>
       </div>

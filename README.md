@@ -1,9 +1,5 @@
-# aibranding-stage
+# aibranding
 
-Performance-stage landing page for **Trợ lý AI Xây dựng nhân hiệu** (AI Personal Branding Assistant).
+Landing page for **Trợ lý AI Xây dựng nhân hiệu** (AI Personal Branding Assistant).
 
-## Preview
-
-```bash
-node ../../.agents/skills/web-design/references/preview.js .
-```
+- Live: https://nghuyenthevinh2000.github.io/aibranding/

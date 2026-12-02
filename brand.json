@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "slug": "aibranding-stage",
+  "slug": "aibranding",
   "name": "AIBRANDING",
   "title": "Trợ lý AI Xây dựng nhân hiệu",
   "one_liner": "Trả lại 16.5 giờ mỗi tuần để biến content chiến thắng thành của bạn — không còn xao nhãng xem giải trí, bế tắc nghĩ content mỗi ngày, hay chậm trễ khi edit video.",
   "status": "active",
   "languages": ["vi"],
   "links": {
-    "website": "https://nghuyenthevinh2000.github.io/aibranding-stage/",
-    "repo": "https://github.com/nghuyenthevinh2000/aibranding-stage"
+    "website": "https://nghuyenthevinh2000.github.io/aibranding/",
+    "repo": "https://github.com/nghuyenthevinh2000/aibranding"
   },
   "themes": {
     "core": ["focus", "guidance", "performance"],

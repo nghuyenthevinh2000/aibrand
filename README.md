@@ -1,8 +1,8 @@
-# aibranding
+# aibrand
 
 Landing page and full-stack app for **Trợ lý AI Xây dựng nhân hiệu** (AI Personal Branding Assistant).
 
-- Live: https://nghuyenthevinh2000.github.io/aibranding/
+- Live: https://nghuyenthevinh2000.github.io/aibrand/
 
 ## Architecture
 

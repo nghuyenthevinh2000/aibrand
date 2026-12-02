@@ -115,14 +115,21 @@ class TestMCPServerProtocol(unittest.TestCase):
 class TestAnalysisTools(unittest.TestCase):
     def test_brand_hashtags_tool(self) -> None:
         srv = build_server()
-        fake_mod = types.ModuleType("backend.brand_assistant")
-        fake_mod.run_brand_assistant_hashtags = lambda keywords, language="vi": {
-            "keywords": keywords,
+        fake_user_profile = types.ModuleType("backend.user_profile")
+        fake_user_profile.normalize_brand_keywords = lambda kws, limit=3: list(kws)[:limit]
+        fake_mod = types.ModuleType("tools.loop.viral_analyzer.hashtag_research")
+        fake_mod.run_hashtag_research = lambda keywords, run_dir=None, limit=12, glasser_fn=None: {
+            "keywords": list(keywords),
             "hashtag_list": ["#skincare"],
             "hashtags": [{"hashtag": "#skincare", "tiktok_views": 1000}],
-            "reply": "ok",
         }
-        with patch.dict(sys.modules, {"backend.brand_assistant": fake_mod}):
+        with patch.dict(
+            sys.modules,
+            {
+                "backend.user_profile": fake_user_profile,
+                "tools.loop.viral_analyzer.hashtag_research": fake_mod,
+            },
+        ):
             resp = srv.handle_message(
                 {
                     "jsonrpc": "2.0",
@@ -137,6 +144,7 @@ class TestAnalysisTools(unittest.TestCase):
         self.assertFalse(resp["result"]["isError"])
         data = json.loads(resp["result"]["content"][0]["text"])
         self.assertEqual(data["hashtag_list"], ["#skincare"])
+        self.assertIn("#skincare", data["reply"])
 
     def test_analyze_channels_and_bad_url_error(self) -> None:
         srv = build_server()
@@ -652,37 +660,6 @@ class TestMCPOAuth(unittest.TestCase):
         )
         self.assertEqual(http_status, 200)
         self.assertEqual(json.loads(http_resp["result"]["content"][0]["text"]), {"user_id": "alice"})
-
-    def test_user_client_and_client_credentials(self) -> None:
-        store = OAuthStore()
-        self.assertIsNone(store.get_user_client("alice"))
-
-        creds1 = store.issue_user_client("alice")
-        self.assertTrue(creds1["client_id"].startswith("aib_cid_"))
-        self.assertTrue(creds1["client_secret"].startswith("aib_csec_"))
-        self.assertEqual(store.get_user_client("alice")["client_id"], creds1["client_id"])
-
-        status, tok = store.exchange_token(
-            {
-                "grant_type": "client_credentials",
-                "client_id": creds1["client_id"],
-                "client_secret": creds1["client_secret"],
-            }
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(store.resolve_access_token(tok["access_token"]), "alice")
-
-        # Rotate invalidates old client_id / secret
-        creds2 = store.issue_user_client("alice")
-        self.assertNotEqual(creds2["client_id"], creds1["client_id"])
-        status, _ = store.exchange_token(
-            {
-                "grant_type": "client_credentials",
-                "client_id": creds1["client_id"],
-                "client_secret": creds1["client_secret"],
-            }
-        )
-        self.assertEqual(status, 400)
 
     def test_cimd_client_discovery_and_pkce_flow(self) -> None:
         store = OAuthStore()

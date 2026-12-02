@@ -67,7 +67,7 @@ def authorization_server_metadata(origin: str) -> Dict[str, Any]:
         "token_endpoint": f"{base}/oauth/token",
         "registration_endpoint": f"{base}/oauth/register",
         "response_types_supported": ["code"],
-        "grant_types_supported": ["authorization_code", "refresh_token", "client_credentials"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": sorted(_ALLOWED_AUTH_METHODS),
         "scopes_supported": ["mcp:tools"],
@@ -225,72 +225,6 @@ class OAuthStore:
         }
         self._clients[client_url] = record
         return record
-
-    def get_user_client(self, user_id: str) -> Optional[Dict[str, Any]]:
-        uid = str(user_id or "").strip()
-        if not uid:
-            return None
-        try:
-            from backend.db import ro
-
-            with ro() as conn:
-                row = conn.execute(
-                    "SELECT client_id, client_name, created_at FROM oauth_clients WHERE owner_user_id = %s ORDER BY created_at DESC LIMIT 1",
-                    (uid,),
-                ).fetchone()
-                if row:
-                    return {"client_id": row[0], "client_name": row[1], "created_at": row[2]}
-                return None
-        except Exception:
-            for rec in self._clients.values():
-                if rec.get("owner_user_id") == uid:
-                    return {
-                        "client_id": rec["client_id"],
-                        "client_name": rec["client_name"],
-                        "created_at": rec["created_at"],
-                    }
-            return None
-
-    def issue_user_client(self, user_id: str, client_name: str = "AIBrand") -> Dict[str, Any]:
-        uid = str(user_id or "").strip()
-        if not uid:
-            raise ValueError("user_id is required.")
-        client_id = f"aib_cid_{secrets.token_urlsafe(16)}"
-        client_secret = f"aib_csec_{secrets.token_urlsafe(32)}"
-        secret_hash = _sha256_hex(client_secret)
-        created_at = _now_iso()
-        record = {
-            "client_id": client_id,
-            "client_secret_hash": secret_hash,
-            "client_name": client_name,
-            "redirect_uris": ["*"],
-            "token_endpoint_auth_method": "client_secret_post",
-            "owner_user_id": uid,
-            "created_at": created_at,
-        }
-        for old_id in [cid for cid, rec in self._clients.items() if rec.get("owner_user_id") == uid]:
-            self._clients.pop(old_id, None)
-        self._clients[client_id] = record
-        try:
-            from backend.db import tx
-
-            with tx() as conn:
-                conn.execute("DELETE FROM oauth_clients WHERE owner_user_id = %s", (uid,))
-                conn.execute(
-                    """
-                    INSERT INTO oauth_clients (client_id, client_secret_hash, client_name, redirect_uris_json, token_endpoint_auth_method, owner_user_id, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    (client_id, secret_hash, client_name, json.dumps(["*"]), "client_secret_post", uid, created_at),
-                )
-        except Exception:
-            pass
-        return {
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "client_name": client_name,
-            "created_at": created_at,
-        }
 
     def validate_authorize_request(
         self,
@@ -498,13 +432,6 @@ class OAuthStore:
             if not tok_rec or tok_rec["client_id"] != client_id:
                 return _oauth_err("invalid_grant", "Invalid or expired refresh_token.")
             return 200, self._mint_tokens(client_id, tok_rec["user_id"], tok_rec["scope"])
-
-        if grant_type == "client_credentials":
-            owner_uid = client.get("owner_user_id")
-            if not client["client_secret_hash"] or not owner_uid:
-                return _oauth_err("unauthorized_client", "Client is not authorized for client_credentials.")
-            scope = str(params.get("scope") or "mcp:tools").strip() or "mcp:tools"
-            return 200, self._mint_tokens(client_id, owner_uid, scope)
 
         return _oauth_err("unsupported_grant_type", f"Unsupported grant_type: {grant_type}")
 

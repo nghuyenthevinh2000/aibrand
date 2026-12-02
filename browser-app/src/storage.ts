@@ -2,7 +2,6 @@ export const STORAGE_KEYS = {
   activeJobId: 'aibrand-active-job-id',
   brandProfile: 'aibrand-brand-profile',
   actorProfile: 'aibrand-actor-profile',
-  brandAssistantChat: 'aibrand-assistant-chat',
   videoEditDraft: 'aibrand-video-edit-draft',
   videoFlashTranscript: 'aibrand-video-flash-transcript',
   profileBrandCollapsed: 'aibrand-profile-brand-collapsed',

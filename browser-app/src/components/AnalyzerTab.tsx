@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 
 import { JobResult } from '../analysis/JobResult';
 import { cleanTopicTitle, formatTime, TERMINAL } from '../analysis/format';
@@ -8,10 +8,6 @@ import { useLocale } from '../locales';
 import { BrandAssistant } from './BrandAssistant';
 
 type AnalyzerTabProps = {
-  keyword: string;
-  onKeywordChange: (value: string) => void;
-  onSearchKeyword: (keyword: string) => void;
-  onSearchKeywords?: (keywords: string[]) => void;
   blocked: boolean;
   error: string | null;
   starting: boolean;
@@ -30,6 +26,9 @@ type AnalyzerTabProps = {
   onAnalyzeVideo?: (topic: Topic) => void;
   onGoToLibrary: () => void;
   forceView?: 'chat' | 'history' | null;
+  mcpUrl?: string;
+  onOpenMcpOAuth?: () => void;
+  mcpClientLoading?: boolean;
 };
 
 type ResultsSectionProps = {
@@ -210,8 +209,6 @@ const ResultsSection: React.FC<ResultsSectionProps> = ({
 };
 
 export const AnalyzerTab: React.FC<AnalyzerTabProps> = ({
-  onSearchKeyword,
-  onSearchKeywords,
   blocked,
   error,
   starting,
@@ -230,62 +227,28 @@ export const AnalyzerTab: React.FC<AnalyzerTabProps> = ({
   onAnalyzeVideo,
   onGoToLibrary,
   forceView = null,
+  mcpUrl,
+  onOpenMcpOAuth,
+  mcpClientLoading = false,
 }) => {
   const { t } = useLocale();
   const m = t.analyzer;
   const [activeView, setActiveView] = useState<'chat' | 'history'>(() => (jobId || starting ? 'history' : 'chat'));
   const showHistory =
     forceView === 'chat' ? false : forceView === 'history' || activeView === 'history' || starting || Boolean(jobId);
-  const [highlightResults, setHighlightResults] = useState(false);
-  const highlightTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (highlightTimerRef.current !== null) {
-        window.clearTimeout(highlightTimerRef.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!highlightResults || starting || (jobId && !job)) return;
-    document.getElementById('results-analysis')?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
-  }, [highlightResults, starting, jobId, job]);
-
-  const focusBrandResults = () => {
-    setActiveView('history');
-    setHighlightResults(true);
-    if (highlightTimerRef.current !== null) {
-      window.clearTimeout(highlightTimerRef.current);
-    }
-    highlightTimerRef.current = window.setTimeout(() => {
-      setHighlightResults(false);
-      highlightTimerRef.current = null;
-    }, 2200);
-  };
 
   return (
     <>
       <BrandAssistant
-        onSearchKeyword={(kw) => {
-          focusBrandResults();
-          onSearchKeyword(kw);
-        }}
-        onSearchKeywords={
-          onSearchKeywords
-            ? (kws) => {
-                focusBrandResults();
-                onSearchKeywords(kws);
-              }
-            : undefined
-        }
-        blocked={blocked}
         showHistory={showHistory}
         onSelectHistory={() => setActiveView('history')}
         onSelectChat={() => {
           setActiveView('chat');
           if (jobId) onSelectJob(null);
         }}
+        mcpUrl={mcpUrl}
+        onOpenMcpOAuth={onOpenMcpOAuth}
+        mcpClientLoading={mcpClientLoading}
       />
 
       {showHistory && (
@@ -324,7 +287,6 @@ export const AnalyzerTab: React.FC<AnalyzerTabProps> = ({
                 onAddCreator={onAddCreator}
                 onAnalyzeCreators={onAnalyzeCreators}
                 onAnalyzeVideo={onAnalyzeVideo}
-                highlighted={highlightResults}
               />
             </>
           )}

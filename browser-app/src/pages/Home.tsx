@@ -1,8 +1,6 @@
 import { IonContent, IonFooter, IonHeader, IonIcon, IonPage, IonToast } from '@ionic/react';
 import {
   analyticsOutline,
-  checkmarkOutline,
-  copyOutline,
   libraryOutline,
   notificationsOutline,
   personCircleOutline,
@@ -23,7 +21,6 @@ import {
 } from '../analysis/format';
 import type { Job, JobKind, JobSummary, Topic } from '../analysis/types';
 import { apiFetch, apiJson } from '../api';
-import { setAssistantMode, setBrandAssistantUser } from '../brandAssistantStore';
 import { BRAND_PROFILE_KEY, cacheBrandProfile } from '../brandProfile';
 import { AnalyzerTab } from '../components/AnalyzerTab';
 import { AuthModal } from '../components/AuthModal';
@@ -313,7 +310,6 @@ const Home: React.FC = () => {
   // Library (backend is the source of truth)
   const [topics, setTopics] = useState<TopicItem[]>([]);
   const [search, setSearch] = useState('');
-  const [keyword, setKeyword] = useState('');
   const [sheetUrl, setSheetUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -467,7 +463,6 @@ const Home: React.FC = () => {
     const s = t.tour.steps;
     const showChat = () => {
       setTourView('chat');
-      setAssistantMode('brand_setup');
       setJobId(null);
       setJob(null);
     };
@@ -508,7 +503,7 @@ const Home: React.FC = () => {
       },
       {
         tab: 'analyzer',
-        target: '#brand-assistant .brand-chat-form',
+        target: '#brand-assistant .mcp-guide-links',
         title: s.brandChatTitle,
         text: s.brandChatText,
         onEnter: showChat,
@@ -655,26 +650,11 @@ const Home: React.FC = () => {
   };
 
   useEffect(() => {
-    setBrandAssistantUser(user?.uid ?? null);
-  }, [user?.uid]);
-
-  useEffect(() => {
     if (!user || tab !== 'profile') return;
     let cancelled = false;
     apiJson<{ ok: boolean; balance: number }>('/api/credits')
       .then((res) => {
         if (!cancelled && res.ok && typeof res.balance === 'number') setVideoBalance(res.balance);
-      })
-      .catch(() => {});
-    apiJson<{ ok: boolean; mcp_url: string; client: { client_id: string } | null }>('/api/user/mcp-oauth-client')
-      .then((res) => {
-        if (!cancelled && res.ok && res.client) {
-          setMcpClient((prev) => ({
-            client_id: res.client!.client_id,
-            client_secret: prev?.client_id === res.client!.client_id ? prev.client_secret : undefined,
-            mcp_url: res.mcp_url,
-          }));
-        }
       })
       .catch(() => {});
     return () => {
@@ -695,12 +675,8 @@ const Home: React.FC = () => {
   const [fbName, setFbName] = useState<string | null | undefined>(undefined);
   const [linkCode, setLinkCode] = useState<{ command: string; page_id: string } | null>(null);
   const [generatingLinkCode, setGeneratingLinkCode] = useState(false);
-  const [mcpClient, setMcpClient] = useState<{ client_id: string; client_secret?: string; mcp_url?: string } | null>(null);
-  const [mcpClientLoading, setMcpClientLoading] = useState(false);
-  const [mcpCopiedField, setMcpCopiedField] = useState<'url' | 'id' | 'secret' | null>(null);
-  const [mcpModalOpen, setMcpModalOpen] = useState(false);
   const [mcpOAuthApproving, setMcpOAuthApproving] = useState(false);
-  const mcpOAuthReq = (() => {
+  const mcpOAuthReq = useMemo(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get('mcp_oauth') !== '1') return null;
     const client_id = q.get('client_id') || '';
@@ -716,15 +692,12 @@ const Home: React.FC = () => {
       state: q.get('state') || '',
       scope: q.get('scope') || 'mcp:tools',
     };
-  })();
+  }, []);
   const [reopenNotificationsAfterLink, setReopenNotificationsAfterLink] = useState(false);
 
   function resetUserSessionState() {
     setTourDismissed(false);
     setVideoBalance(null);
-    setMcpClient(null);
-    setMcpCopiedField(null);
-    setMcpModalOpen(false);
     setTopics([]);
     setTopicsCollapsed(false);
     setSavedReels([]);
@@ -749,7 +722,6 @@ const Home: React.FC = () => {
     removeKey(STORAGE_KEYS.activeJobId);
     removeKey(BRAND_PROFILE_KEY);
     cacheBrandProfile(null);
-    setBrandAssistantUser(null);
   }
 
   const fetchSavedReels = async () => {
@@ -780,33 +752,6 @@ const Home: React.FC = () => {
       setNotice({ type: 'error', text: errorText(err) });
     } finally {
       setGeneratingLinkCode(false);
-    }
-  };
-
-  const handleIssueMcpClient = async () => {
-    setMcpClientLoading(true);
-    setMcpCopiedField(null);
-    try {
-      const res = await apiJson<{ ok: boolean; client_id: string; client_secret: string; mcp_url: string }>(
-        '/api/user/mcp-oauth-client',
-        { method: 'POST' },
-      );
-      setMcpClient({ client_id: res.client_id, client_secret: res.client_secret, mcp_url: res.mcp_url });
-      setMcpModalOpen(true);
-    } catch (err) {
-      setNotice({ type: 'error', text: errorText(err) });
-    } finally {
-      setMcpClientLoading(false);
-    }
-  };
-
-  const handleCopyMcpField = async (field: 'url' | 'id' | 'secret', value: string) => {
-    try {
-      await navigator.clipboard?.writeText(value);
-      setMcpCopiedField(field);
-      window.setTimeout(() => setMcpCopiedField(null), 2000);
-    } catch {
-      /* clipboard may be unavailable in insecure contexts */
     }
   };
 
@@ -894,16 +839,16 @@ const Home: React.FC = () => {
     setJobId(id);
     if (id && tourDemoJobs[id]) {
       setJob(tourDemoJobs[id]);
-      window.history.replaceState(null, '', `?tab=${tab}`);
+      if (!mcpOAuthReq) window.history.replaceState(null, '', `?tab=${tab}`);
       return;
     }
     if (id) {
       writeString(STORAGE_KEYS.activeJobId, id);
-      window.history.replaceState(null, '', `?tab=${tab}&job_id=${id}`);
+      if (!mcpOAuthReq) window.history.replaceState(null, '', `?tab=${tab}&job_id=${id}`);
     } else {
       removeKey(STORAGE_KEYS.activeJobId);
       setJob(null);
-      window.history.replaceState(null, '', `?tab=${tab}`);
+      if (!mcpOAuthReq) window.history.replaceState(null, '', `?tab=${tab}`);
     }
   }
 
@@ -1451,21 +1396,6 @@ const Home: React.FC = () => {
                       </dd>
                     </>
                   )}
-                  <dt>{t.profile.mcpOAuthLabel}</dt>
-                  <dd>
-                    <button
-                      type="button"
-                      className="link-fb-btn"
-                      onClick={handleIssueMcpClient}
-                      disabled={mcpClientLoading}
-                    >
-                      {mcpClientLoading
-                        ? t.profile.mcpOAuthLoading
-                        : mcpClient
-                          ? t.profile.mcpOAuthRotateBtn
-                          : t.profile.mcpOAuthCreateBtn}
-                    </button>
-                  </dd>
                 </dl>
                 <button
                   type="button"
@@ -2048,15 +1978,6 @@ const Home: React.FC = () => {
             </>
           ) : (
             <AnalyzerTab
-              keyword={keyword}
-              onKeywordChange={setKeyword}
-              onSearchKeyword={(kw) => run([{ name: kw, slug: kw, targets: [{ name: kw, url: kw }] }], kw, 'keyword')}
-              onSearchKeywords={(kws) => {
-                const list = kws.map((k) => k.trim()).filter(Boolean);
-                if (!list.length) return;
-                const label = list[0];
-                run([{ name: label, slug: label, targets: list.map((k) => ({ name: k, url: k })) }], label, 'keyword');
-              }}
               blocked={blocked}
               error={error}
               starting={starting}
@@ -2226,111 +2147,6 @@ const Home: React.FC = () => {
               >
                 {t.library.openMessenger}
               </a>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {mcpModalOpen && mcpClient && (
-        <div
-          className="payment-backdrop"
-          onClick={() => {
-            setMcpModalOpen(false);
-            setMcpClient((prev) => (prev ? { ...prev, client_secret: undefined } : null));
-          }}
-        >
-          <div
-            className="payment-sheet"
-            role="dialog"
-            aria-label={t.profile.mcpOAuthLabel}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="payment-sheet-head">
-              <div className="payment-sheet-title">
-                <span className="payment-cart-icon">🔑</span>
-                <h3>{t.profile.mcpOAuthLabel}</h3>
-              </div>
-              <button
-                type="button"
-                className="payment-close-btn"
-                aria-label={t.common.close}
-                onClick={() => {
-                  setMcpModalOpen(false);
-                  setMcpClient((prev) => (prev ? { ...prev, client_secret: undefined } : null));
-                }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {mcpClient.client_secret && <p className="muted payment-subtext">{t.profile.mcpOAuthSecretHint}</p>}
-
-            <dl className="details" style={{ marginBottom: '1rem' }}>
-              <dt>MCP URL</dt>
-              <dd style={{ display: 'flex', flexWrap: 'nowrap', gap: '0.45rem', alignItems: 'center', minWidth: 0 }}>
-                <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {mcpClient.mcp_url || `${window.location.origin}/mcp`}
-                </code>
-                <button
-                  type="button"
-                  className="link-fb-btn"
-                  aria-label={mcpCopiedField === 'url' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
-                  title={mcpCopiedField === 'url' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
-                  style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0.35rem' }}
-                  onClick={() => handleCopyMcpField('url', mcpClient.mcp_url || `${window.location.origin}/mcp`)}
-                >
-                  <IonIcon icon={mcpCopiedField === 'url' ? checkmarkOutline : copyOutline} aria-hidden="true" />
-                </button>
-              </dd>
-              <dt>{t.profile.mcpOAuthClientId}</dt>
-              <dd style={{ display: 'flex', flexWrap: 'nowrap', gap: '0.45rem', alignItems: 'center', minWidth: 0 }}>
-                <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {mcpClient.client_id}
-                </code>
-                <button
-                  type="button"
-                  className="link-fb-btn"
-                  aria-label={mcpCopiedField === 'id' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
-                  title={mcpCopiedField === 'id' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
-                  style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0.35rem' }}
-                  onClick={() => handleCopyMcpField('id', mcpClient.client_id)}
-                >
-                  <IonIcon icon={mcpCopiedField === 'id' ? checkmarkOutline : copyOutline} aria-hidden="true" />
-                </button>
-              </dd>
-              {mcpClient.client_secret && (
-                <>
-                  <dt>{t.profile.mcpOAuthClientSecret}</dt>
-                  <dd style={{ display: 'flex', flexWrap: 'nowrap', gap: '0.45rem', alignItems: 'center', minWidth: 0 }}>
-                    <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {mcpClient.client_secret}
-                    </code>
-                    <button
-                      type="button"
-                      className="link-fb-btn"
-                      aria-label={mcpCopiedField === 'secret' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
-                      title={mcpCopiedField === 'secret' ? t.profile.mcpOAuthCopied : t.profile.mcpOAuthCopy}
-                      style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0.35rem' }}
-                      onClick={() => handleCopyMcpField('secret', mcpClient.client_secret!)}
-                    >
-                      <IonIcon icon={mcpCopiedField === 'secret' ? checkmarkOutline : copyOutline} aria-hidden="true" />
-                    </button>
-                  </dd>
-                </>
-              )}
-            </dl>
-
-            <div className="payment-sheet-buttons">
-              <button
-                type="button"
-                className="primary"
-                onClick={() => {
-                  setMcpModalOpen(false);
-                  setMcpClient((prev) => (prev ? { ...prev, client_secret: undefined } : null));
-                }}
-              >
-                {t.common.close}
-              </button>
             </div>
           </div>
         </div>

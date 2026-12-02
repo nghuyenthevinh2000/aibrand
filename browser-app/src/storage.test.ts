@@ -1,18 +1,10 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import {
-  getAssistantInput,
-  getBrandAssistantSnapshot,
-  resetBrandAssistantStore,
-  setAssistantInput,
-  setAssistantMode,
-  setBrandAssistantUser,
-} from './brandAssistantStore';
+
 import { readJson, removeKey, scopedKey, STORAGE_KEYS, writeJson } from './storage';
 
 describe('storage registry & helpers', () => {
   beforeEach(() => {
     localStorage.clear();
-    resetBrandAssistantStore();
   });
 
   test('STORAGE_KEYS has no duplicate key strings', () => {
@@ -21,7 +13,7 @@ describe('storage registry & helpers', () => {
   });
 
   test('readJson supports versioned envelopes, legacy JSON, and corrupt/version-mismatch fallback', () => {
-    expect(scopedKey(STORAGE_KEYS.brandAssistantChat, 'u1')).toBe('aibrand-assistant-chat:u1');
+    expect(scopedKey(STORAGE_KEYS.videoEditDraft, 'u1')).toBe('aibrand-video-edit-draft:u1');
     expect(scopedKey(STORAGE_KEYS.tourDone, 'u1', '-')).toBe('aibrand-tour-done-u1');
 
     writeJson(STORAGE_KEYS.videoEditDraft, { prompt: 'hello' }, { userId: 'u1', version: 1 });
@@ -42,13 +34,5 @@ describe('storage registry & helpers', () => {
 
     removeKey(STORAGE_KEYS.videoEditDraft, 'u1');
     expect(localStorage.getItem('aibrand-video-edit-draft:u1')).toBeNull();
-  });
-
-  test('brandAssistantStore preserves draft input across mode/tab/null-user transitions', () => {
-    setAssistantInput('brand_setup', 'unsent draft');
-    setAssistantMode('brand_setup');
-    setBrandAssistantUser(null);
-    expect(getAssistantInput('brand_setup')).toBe('unsent draft');
-    expect(getBrandAssistantSnapshot().inputs.brand_setup).toBe('unsent draft');
   });
 });

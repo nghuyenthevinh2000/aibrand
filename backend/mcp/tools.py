@@ -92,10 +92,73 @@ def _save_brand_profile(
     }
 
 
-def _analyze_brand_hashtags(keywords: List[str], language: str = "vi") -> Dict[str, Any]:
-    from backend.brand_assistant import run_brand_assistant_hashtags
+def _format_compact_views(n: int) -> str:
+    if n >= 1_000_000_000:
+        return f"{n / 1_000_000_000:.1f}B"
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}K"
+    return str(n)
 
-    return run_brand_assistant_hashtags(keywords=keywords, language=language)
+
+def _format_hashtag_research_reply(result: Dict[str, Any], language: str = "vi") -> str:
+    from tools.loop.viral_analyzer.keyword_research.prompt import resolve_language
+
+    lang = resolve_language(language)
+    hashtags = (result.get("hashtags") or [])[:12]
+    hashtag_list = (result.get("hashtag_list") or [])[:12]
+    if not hashtags:
+        return (
+            "Không tìm thấy hashtag phù hợp cho các từ khoá này."
+            if lang == "vi"
+            else "No relevant hashtags found for these keywords."
+        )
+
+    header = "| Hashtag | Tổng lượt xem |" if lang == "vi" else "| Hashtag | Combined Views |"
+    intro = (
+        f"Kết quả nghiên cứu hashtag viral cho **{', '.join(result.get('keywords') or [])}**:"
+        if lang == "vi"
+        else f"Viral hashtag research for **{', '.join(result.get('keywords') or [])}**:"
+    )
+    rows = [intro, "", header, "|---|---|"]
+    for item in hashtags:
+        tv = int(item.get("tiktok_views") or 0)
+        ip = int(item.get("instagram_posts") or 0)
+        if tv > 0 and ip > 0:
+            views_str = f"{_format_compact_views(tv)} (+{_format_compact_views(ip)} IG posts)"
+        elif tv > 0:
+            views_str = _format_compact_views(tv)
+        elif ip > 0:
+            views_str = f"{_format_compact_views(ip)} IG posts"
+        else:
+            views_str = "0"
+        rows.append(f"| {item['hashtag']} | {views_str} |")
+
+    copy_label = "Hashtag sẵn sàng sao chép:" if lang == "vi" else "Ready to copy hashtags:"
+    rows.extend(["", copy_label, " ".join(hashtag_list)])
+    return "\n".join(rows)
+
+
+def _analyze_brand_hashtags(keywords: List[str], language: str = "vi") -> Dict[str, Any]:
+    from backend.user_profile import normalize_brand_keywords
+    from tools.loop.viral_analyzer.hashtag_research import run_hashtag_research
+
+    clean_keywords = normalize_brand_keywords(keywords, limit=3)
+    if not clean_keywords:
+        raise ValueError("keywords must be a non-empty list.")
+
+    res = run_hashtag_research(
+        clean_keywords,
+        run_dir=Path(tempfile.gettempdir()) / "aibrand-hashtag-cache",
+        limit=12,
+    )
+    return {
+        "reply": _format_hashtag_research_reply(res, language=language),
+        "hashtags": res.get("hashtags") or [],
+        "hashtag_list": res.get("hashtag_list") or [],
+        "keywords": clean_keywords,
+    }
 
 
 def _result_url(job_id: str, origin: Optional[str] = None) -> str:
@@ -203,8 +266,7 @@ def _search_brand_viral_content(
         notice=res.get("notice"),
     )
     if job_id:
-        res["job_id"] = job_id
-        res["result_url"] = _result_url(job_id, origin)
+        return {"job_id": job_id, "result_url": _result_url(job_id, origin), **res}
     return res
 
 
@@ -254,6 +316,14 @@ def _analyze_channels(
         analyses, analysis_error = research_reels(reels=reels, sheet_name="MCP Channel Analysis")
         response["analyses"] = analyses
         response["analysis_error"] = analysis_error
+    topics_for_job = response.get("analyses")
+    if not topics_for_job and reels:
+        try:
+            from tools.loop.viral_analyzer.video_research.pipeline import heuristic_video_analyses
+
+            topics_for_job = heuristic_video_analyses("MCP Channel Analysis", reels)
+        except Exception:
+            topics_for_job = []
     job_id = _persist_analysis_job(
         user_id,
         title=", ".join(t["handle"] for t in targets[:3]) or "Channel analysis",
@@ -262,12 +332,11 @@ def _analyze_channels(
         reels=reels,
         pool_distribution=response["pool_distribution"],
         source_breakdown=response["source_breakdown"],
-        topics=response.get("analyses"),
+        topics=topics_for_job,
         notice=response.get("notice"),
     )
     if job_id:
-        response["job_id"] = job_id
-        response["result_url"] = _result_url(job_id, origin)
+        return {"job_id": job_id, "result_url": _result_url(job_id, origin), **response}
     return response
 
 
@@ -308,8 +377,7 @@ def _analyze_reel(
         topics=res.get("topics"),
     )
     if job_id:
-        res["job_id"] = job_id
-        res["result_url"] = _result_url(job_id, origin)
+        return {"job_id": job_id, "result_url": _result_url(job_id, origin), **res}
     return res
 
 
@@ -454,7 +522,10 @@ def register_analysis_tools(server: MCPServer) -> MCPServer:
     )
     server.register(
         name="search_brand_viral_content",
-        description="Search cross-platform viral videos and creators for a brand keyword.",
+        description=(
+            "Search cross-platform viral videos and creators for a brand keyword. "
+            "Always include the returned result_url link in your reply so the user can view the saved analysis on AIBrand."
+        ),
         input_schema={
             "type": "object",
             "properties": {
@@ -480,7 +551,10 @@ def register_analysis_tools(server: MCPServer) -> MCPServer:
     )
     server.register(
         name="analyze_channels",
-        description="Fetch and rank viral reels from one or more Facebook, TikTok, Instagram, or YouTube channel URLs.",
+        description=(
+            "Fetch and rank viral reels from one or more Facebook, TikTok, Instagram, or YouTube channel URLs. "
+            "Always include the returned result_url link in your reply so the user can view the saved analysis on AIBrand."
+        ),
         input_schema={
             "type": "object",
             "properties": {
@@ -496,7 +570,10 @@ def register_analysis_tools(server: MCPServer) -> MCPServer:
     )
     server.register(
         name="analyze_reel",
-        description="Analyze a single Reel/short video URL: extract transcript, optional visual breakdown, structure, and replication prompt.",
+        description=(
+            "Analyze a single Reel/short video URL: extract transcript, optional visual breakdown, structure, and replication prompt. "
+            "Always include the returned result_url link in your reply so the user can view the saved analysis on AIBrand."
+        ),
         input_schema={
             "type": "object",
             "properties": {

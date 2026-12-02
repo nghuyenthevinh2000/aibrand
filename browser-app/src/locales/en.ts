@@ -83,15 +83,6 @@ export const en: LocaleMessages = {
     linkFbFallbackError: 'Error linking Facebook account.',
     fbAuthFallbackError: 'Facebook authentication error.',
     videoBalance: 'AI Balance',
-    mcpOAuthLabel: 'MCP OAuth',
-    mcpOAuthCreateBtn: 'Generate Client ID & Secret',
-    mcpOAuthRotateBtn: 'Rotate Secret',
-    mcpOAuthLoading: 'Generating…',
-    mcpOAuthClientId: 'Client ID',
-    mcpOAuthClientSecret: 'Client Secret',
-    mcpOAuthCopy: 'Copy',
-    mcpOAuthCopied: '✓ Copied',
-    mcpOAuthSecretHint: 'Save this secret now — it is only shown once.',
     tourDoneChecked: '✓ Tour completed',
     tourDoneUnchecked: 'Mark tour as read',
     signOut: 'Sign out',
@@ -329,35 +320,32 @@ export const en: LocaleMessages = {
     historyFilteredEmpty: 'No matching runs.',
     goToLibraryBtn: 'Choose a topic in Library to run',
     brandAssistant: {
-      title: 'Brand Assistant',
-      resetBtn: 'Reset',
+      tabLabel: 'Connect MCP',
       historyTab: 'Analysis History',
-      modes: {
-        brand_setup: {
-          label: 'Build Brand',
-          subtitle:
-            'Chat to determine a quick first version of your brand profile, over-time refine the positioning of your brand to fit with target customers.',
-          welcome:
-            'Hi! I will ask a few quick questions to help shape version 1 of your brand profile and on-brand keywords. What content, product, or service are you building?',
-          welcomeExisting: (summary: string) =>
-            `I see your current brand profile:\n${summary}\n\nWhat would you like to revise or refine based on recent feedback?`,
-          placeholder: 'Describe your niche, offer, or answer the question…',
+      title: 'Connect AIBrand MCP',
+      subtitle:
+        'Brand Assistant is now available via MCP. Connect your AIBrand account directly to Gemini, ChatGPT, or Claude to research channels, hashtags, and brand profiles.',
+      mcpUrlLabel: 'MCP Server URL',
+      copyUrlBtn: 'Copy',
+      copiedToast: 'Copied',
+      oauthBtn: 'Get OAuth Client ID & Secret',
+      oauthLoading: 'Creating...',
+      clientsHeading: 'Connect on your AI assistant',
+      openLinkBtn: 'Open',
+      clients: {
+        gemini: {
+          name: 'Gemini',
+          desc: 'Open Gemini Connectors, add a custom MCP connector, and paste the MCP Server URL.',
+        },
+        chatgpt: {
+          name: 'ChatGPT',
+          desc: 'Open ChatGPT Connectors/Plugins, add an MCP server with the URL above, and sign in via OAuth.',
+        },
+        claude: {
+          name: 'Claude',
+          desc: 'Open Claude Connectors/Plugins, add a custom integration with the MCP Server URL, and authorize.',
         },
       },
-      sendBtn: 'Send',
-      thinking: 'Asking assistant...',
-      draftTitle: 'Brand Draft',
-      saveToBrandBtn: 'Save to brand profile',
-      savedToBrandBtn: '✓ Saved to brand profile',
-      keywordsHeading: 'Suggested keywords:',
-      exploreKeywordTitle: (kw: string) => `Explore "${kw}"`,
-      searchKeywordsBtn: (_count: number) => 'Research competitor brands',
-      hashtagResearchBtn: 'Viral hashtag research',
-      hashtagPrompt: (kws: string[]) => `Viral hashtag research: ${kws.join(', ')}`,
-      copyHashtagsBtn: 'Copy hashtags',
-      copyMsgBtn: 'Copy message',
-      copiedToast: 'Copied',
-      errorFallback: 'Unable to reach assistant.',
     },
   },
   analysis: {
@@ -609,14 +597,14 @@ export const en: LocaleMessages = {
       savedReelsTitle: 'Saved Reels',
       savedReelsText:
         'Paste Reel links to save by topic, view Reels synced from Messenger (linked in Profile), and click ▶ to analyze any individual video.',
-      analyzerTitle: 'Analyze & Brand Assistant',
+      analyzerTitle: 'Analyze & Connect MCP',
       analyzerText:
-        'Shape your brand profile with the assistant, discover competitor channels by keyword, and browse analysis history.',
+        'Connect AIBrand MCP to Gemini, ChatGPT, or Claude to run brand and channel research, and browse analysis history.',
       brandModesTitle: '2 Modes in Analyze',
-      brandModesText: 'Switch between Build Brand (shape your brand profile) and Analysis History.',
-      brandChatTitle: 'Chat with Assistant',
+      brandModesText: 'Switch between Connect MCP (setup links for your AI assistant) and Analysis History.',
+      brandChatTitle: 'Connect Your AI Assistant',
       brandChatText:
-        'Answer questions to draft and save your brand profile, then search the 3 suggested keywords to find and analyze creator channels.',
+        'Copy your MCP Server URL or open Gemini, ChatGPT, or Claude connectors to link your AIBrand tools.',
       analysisKindsTitle: '3 Analysis Modes',
       analysisKindsText:
         'Filter history across 3 modes: Brand (discover competitor channels by keyword), Channel (scan recent videos from channels), and Reel (deep-dive analysis of a single video).',

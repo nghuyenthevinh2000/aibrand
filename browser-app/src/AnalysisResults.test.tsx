@@ -980,9 +980,6 @@ describe('Analysis results rendering', () => {
 
     const { rerender } = render(
       <AnalyzerTab
-        keyword=""
-        onKeywordChange={vi.fn()}
-        onSearchKeyword={vi.fn()}
         blocked={false}
         error={null}
         starting={false}
@@ -1005,9 +1002,6 @@ describe('Analysis results rendering', () => {
 
     rerender(
       <AnalyzerTab
-        keyword=""
-        onKeywordChange={vi.fn()}
-        onSearchKeyword={vi.fn()}
         blocked={false}
         error={null}
         starting={false}
@@ -1088,9 +1082,6 @@ describe('Analysis results rendering', () => {
 
     render(
       <AnalyzerTab
-        keyword=""
-        onKeywordChange={vi.fn()}
-        onSearchKeyword={vi.fn()}
         blocked={false}
         error={null}
         starting={false}

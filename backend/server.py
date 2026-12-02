@@ -40,15 +40,7 @@ sys.path.insert(0, str(WORKSPACE))
 
 from backend import blobs  # noqa: E402
 from backend.telemetry import profiling  # noqa: E402
-from backend.acp import ACPError  # noqa: E402
-from backend.brand_assistant import (  # noqa: E402
-    get_brand_assistant_chat_job,
-    run_brand_assistant_chat,
-    run_brand_assistant_hashtags,
-    start_brand_assistant_chat_job,
-)
 from backend.db import ro, tx  # noqa: E402
-from backend.errors import handle_acp_error  # noqa: E402
 from backend.handler import run_worker  # noqa: E402
 from backend.media import MEDIA_STORE  # noqa: E402
 from backend.credits import CREDIT_STORE, RATE_PER_SEC_MICRO, get_rate_per_sec_micro  # noqa: E402
@@ -479,38 +471,6 @@ class Handler(BaseHTTPRequestHandler):
             prof = USER_PROFILE_STORE.get_profile(user_id)
             _json(self, 200, {"ok": True, "profile": prof})
             return
-        if parsed.path == "/api/user/mcp-oauth-client":
-            user_id = self._user_id()
-            if not user_id:
-                _json(self, 401, {"error": "Yêu cầu đăng nhập."})
-                return
-            _json(
-                self,
-                200,
-                {
-                    "ok": True,
-                    "mcp_url": f"{_public_origin(self)}/mcp",
-                    "client": OAUTH_STORE.get_user_client(user_id),
-                },
-            )
-            return
-        if parsed.path == "/api/brand-assistant/chat":
-            user_id = self._user_id()
-            if not user_id:
-                _json(self, 401, {"error": "Yêu cầu đăng nhập."})
-                return
-            job_id = (parse_qs(parsed.query).get("job_id") or [""])[0].strip()
-            job = get_brand_assistant_chat_job(job_id, user_id) if job_id else None
-            if not job:
-                _json(self, 404, {"error": "Không tìm thấy phiên chat."})
-                return
-            if job["status"] == "running":
-                _json(self, 200, {"ok": True, "status": "running", "job_id": job_id})
-            elif job["status"] == "done":
-                _json(self, 200, {"ok": True, "status": "done", **job["result"]})
-            else:
-                _json(self, int(job.get("http_status") or 500), {"error": job.get("error") or "Chat failed."})
-            return
         if parsed.path == "/api/notifications":
             user_id = self._user_id()
             if not user_id:
@@ -824,14 +784,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             else:
                 _json(self, status, resp)
-            return
-        if parsed.path == "/api/user/mcp-oauth-client":
-            user_id = self._user_id()
-            if not user_id:
-                _json(self, 401, {"error": "Yêu cầu đăng nhập."})
-                return
-            creds = OAUTH_STORE.issue_user_client(user_id)
-            _json(self, 200, {"ok": True, "mcp_url": f"{_public_origin(self)}/mcp", **creds})
             return
         if parsed.path == "/api/facebook/link-code":
             user_id = self._user_id()
@@ -1177,70 +1129,6 @@ class Handler(BaseHTTPRequestHandler):
                 _json(self, 200, {"ok": True, "profile": prof})
             except Exception as exc:
                 _json(self, 400, {"error": str(exc)})
-            return
-        if parsed.path == "/api/brand-assistant/chat":
-            user_id = self._user_id()
-            if not user_id:
-                _json(self, 401, {"error": "Yêu cầu đăng nhập."})
-                return
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
-                stored = USER_PROFILE_STORE.get_profile(user_id)
-                stored_brand = stored.get("brand") or {}
-                body_brand = body.get("brand")
-                merged_brand = {**stored_brand, **body_brand} if isinstance(body_brand, dict) else stored_brand
-                language = body.get("language") or stored.get("language") or "vi"
-                mode = str(body.get("mode") or "").strip()
-                if body.get("async"):
-                    job_id = start_brand_assistant_chat_job(
-                        mode=mode,
-                        messages=body.get("messages"),
-                        brand_profile=merged_brand,
-                        language=language,
-                        user_id=user_id,
-                    )
-                    _json(self, 202, {"ok": True, "job_id": job_id, "status": "running"})
-                    return
-                result = run_brand_assistant_chat(
-                    mode=mode,
-                    messages=body.get("messages"),
-                    brand_profile=merged_brand,
-                    language=language,
-                    user_id=user_id,
-                )
-                _json(self, 200, {"ok": True, **result})
-            except ValueError as exc:
-                _json(self, 400, {"error": str(exc)})
-            except ACPError as exc:
-                _json(self, 502, {"error": handle_acp_error(exc).message})
-            except Exception as exc:
-                _json(self, 500, {"error": str(exc)})
-            return
-        if parsed.path == "/api/brand-assistant/hashtags":
-            user_id = self._user_id()
-            if not user_id:
-                _json(self, 401, {"error": "Yêu cầu đăng nhập."})
-                return
-            try:
-                from backend.telemetry import cost_control
-
-                length = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
-                stored = USER_PROFILE_STORE.get_profile(user_id)
-                language = body.get("language") or stored.get("language") or "vi"
-                # ponytail: sync call; add async job polling if timeout becomes an issue
-                with cost_control.cost_scope(user_id=user_id, action="hashtag_search"):
-                    result = run_brand_assistant_hashtags(
-                        keywords=body.get("keywords"),
-                        language=language,
-                        user_id=user_id,
-                    )
-                _json(self, 200, {"ok": True, **result})
-            except ValueError as exc:
-                _json(self, 400, {"error": str(exc)})
-            except Exception as exc:
-                _json(self, 500, {"error": str(exc)})
             return
         if parsed.path == "/api/videos":
             user_id = self._user_id()

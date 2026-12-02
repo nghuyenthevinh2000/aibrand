@@ -10,7 +10,6 @@ export type BrandProfile = {
 
 export const BRAND_PROFILE_KEY = 'aibrand_brand_profile';
 export const BRAND_UPDATED_EVENT = 'aibrand-brand-updated';
-export const BRAND_ASSISTANT_STORAGE_KEY = 'aibrand-brand-assistant-v1';
 
 const EMPTY_BRAND: BrandProfile = {
   identity: '',

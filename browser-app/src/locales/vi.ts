@@ -82,15 +82,6 @@ export const vi = {
     linkFbFallbackError: 'Lỗi khi liên kết tài khoản Facebook.',
     fbAuthFallbackError: 'Lỗi khi xác thực Facebook.',
     videoBalance: 'Số dư AI',
-    mcpOAuthLabel: 'MCP OAuth',
-    mcpOAuthCreateBtn: 'Tạo Client ID & Secret',
-    mcpOAuthRotateBtn: 'Tạo lại Secret',
-    mcpOAuthLoading: 'Đang tạo…',
-    mcpOAuthClientId: 'Client ID',
-    mcpOAuthClientSecret: 'Client Secret',
-    mcpOAuthCopy: 'Sao chép',
-    mcpOAuthCopied: '✓ Đã sao chép',
-    mcpOAuthSecretHint: 'Lưu secret ngay — chỉ hiển thị một lần.',
     tourDoneChecked: '✓ Đã rõ hướng dẫn',
     tourDoneUnchecked: 'Đã rõ hướng dẫn',
     signOut: 'Đăng xuất',
@@ -332,35 +323,32 @@ export const vi = {
     historyFilteredEmpty: 'Không có lần chạy phù hợp.',
     goToLibraryBtn: 'Chọn chủ đề trong Thư viện để chạy',
     brandAssistant: {
-      title: 'Trợ lý Brand',
-      resetBtn: 'Làm lại',
+      tabLabel: 'Kết nối MCP',
       historyTab: 'Lịch sử phân tích',
-      modes: {
-        brand_setup: {
-          label: 'Xây Brand',
-          subtitle:
-            'Chat để định hình nhanh phiên bản đầu tiên của brand, dần dần cải thiện định vị của brand cho khớp với tệp khách hàng.',
-          welcome:
-            'Chào bạn! Mình sẽ hỏi vài câu ngắn để giúp bạn chốt nhanh phiên bản đầu của Nhân hiệu và từ khoá đúng brand. Bạn đang làm nội dung hoặc bán sản phẩm/dịch vụ gì?',
-          welcomeExisting: (summary: string): string =>
-            `Mình thấy bạn đã có hồ sơ brand hiện tại:\n${summary}\n\nBạn muốn chỉnh sửa hoặc làm rõ điểm nào dựa trên phản hồi gần đây?`,
-          placeholder: 'Mô tả lĩnh vực, sản phẩm hoặc trả lời câu hỏi…',
+      title: 'Kết nối AIBrand MCP',
+      subtitle:
+        'Trợ lý Brand hiện hoạt động qua MCP. Kết nối trực tiếp tài khoản AIBrand với Gemini, ChatGPT hoặc Claude để nghiên cứu kênh, hashtag và hồ sơ nhân hiệu.',
+      mcpUrlLabel: 'URL máy chủ MCP',
+      copyUrlBtn: 'Sao chép',
+      copiedToast: 'Đã sao chép',
+      oauthBtn: 'Lấy OAuth Client ID & Secret',
+      oauthLoading: 'Đang tạo...',
+      clientsHeading: 'Kết nối trên trợ lý AI của bạn',
+      openLinkBtn: 'Mở',
+      clients: {
+        gemini: {
+          name: 'Gemini',
+          desc: 'Mở Gemini Connectors, thêm MCP connector tuỳ chỉnh và dán URL máy chủ MCP.',
+        },
+        chatgpt: {
+          name: 'ChatGPT',
+          desc: 'Mở ChatGPT Connectors/Plugins, thêm MCP server với URL trên và đăng nhập qua OAuth.',
+        },
+        claude: {
+          name: 'Claude',
+          desc: 'Mở Claude Connectors/Plugins, thêm tích hợp tuỳ chỉnh với URL máy chủ MCP và cấp quyền.',
         },
       },
-      sendBtn: 'Gửi',
-      thinking: 'Đang hỏi trợ lý...',
-      draftTitle: 'Bản nháp Brand',
-      saveToBrandBtn: 'Lưu vào brand profile',
-      savedToBrandBtn: '✓ Đã lưu vào brand profile',
-      keywordsHeading: 'Từ khoá gợi ý:',
-      exploreKeywordTitle: (kw: string): string => `Khám phá "${kw}"`,
-      searchKeywordsBtn: (_count: number): string => 'Nghiên cứu Brand đối thủ',
-      hashtagResearchBtn: 'Nghiên cứu hashtag viral',
-      hashtagPrompt: (kws: string[]): string => `Nghiên cứu hashtag viral: ${kws.join(', ')}`,
-      copyHashtagsBtn: 'Sao chép hashtag',
-      copyMsgBtn: 'Sao chép tin nhắn',
-      copiedToast: 'Đã sao chép',
-      errorFallback: 'Không thể kết nối trợ lý.',
     },
   },
   analysis: {
@@ -611,13 +599,14 @@ export const vi = {
       savedReelsTitle: 'Reel đã lưu',
       savedReelsText:
         'Dán link Reel để lưu theo chủ đề, xem Reel đồng bộ từ Messenger (liên kết ở mục Hồ sơ) và bấm ▶ để phân tích chi tiết từng video.',
-      analyzerTitle: 'Phân tích & Trợ lý Brand',
-      analyzerText: 'Định hình nhân hiệu với trợ lý, tìm kênh đối thủ theo từ khoá và theo dõi lịch sử phân tích.',
+      analyzerTitle: 'Phân tích & Kết nối MCP',
+      analyzerText:
+        'Kết nối AIBrand MCP với Gemini, ChatGPT hoặc Claude để nghiên cứu nhân hiệu, kênh đối thủ và xem lịch sử phân tích.',
       brandModesTitle: '2 chế độ trong Phân tích',
-      brandModesText: 'Chuyển giữa Xây Brand (định hình nhân hiệu) và Lịch sử phân tích.',
-      brandChatTitle: 'Trò chuyện với trợ lý',
+      brandModesText: 'Chuyển giữa Kết nối MCP (hướng dẫn liên kết trợ lý AI) và Lịch sử phân tích.',
+      brandChatTitle: 'Kết nối trợ lý AI của bạn',
       brandChatText:
-        'Trả lời câu hỏi để lưu bản nháp nhân hiệu vào hồ sơ, rồi tìm kênh đối thủ theo 3 từ khoá gợi ý để lưu hoặc phân tích ngay.',
+        'Sao chép URL máy chủ MCP hoặc mở trang kết nối của Gemini, ChatGPT, Claude để liên kết công cụ AIBrand.',
       analysisKindsTitle: '3 chế độ phân tích',
       analysisKindsText:
         'Lọc lịch sử theo 3 chế độ: Brand (tìm kênh đối thủ theo từ khoá), Kênh (quét video nổi bật của các kênh) và Reel (phân tích chi tiết từng video).',

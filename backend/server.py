@@ -745,16 +745,16 @@ class Handler(BaseHTTPRequestHandler):
                     code_challenge=code_challenge,
                     code_challenge_method=code_challenge_method,
                 )
+                code = OAUTH_STORE.create_authorization_code(
+                    client_id=client_id,
+                    user_id=user_id,
+                    redirect_uri=redirect_uri,
+                    code_challenge=code_challenge,
+                    scope=scope,
+                )
             except ValueError as exc:
                 _json(self, 400, {"error": "invalid_request", "error_description": str(exc)})
                 return
-            code = OAUTH_STORE.create_authorization_code(
-                client_id=client_id,
-                user_id=user_id,
-                redirect_uri=redirect_uri,
-                code_challenge=code_challenge,
-                scope=scope,
-            )
             q: Dict[str, str] = {"code": code}
             if state:
                 q["state"] = state

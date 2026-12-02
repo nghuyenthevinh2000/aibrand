@@ -286,6 +286,24 @@ class TestAnalysisTools(unittest.TestCase):
             "topics": [{"title": "Demo"}],
         }
 
+        fake_profile_pipeline = types.ModuleType("tools.loop.viral_analyzer.profile_research.pipeline")
+        fake_profile_pipeline.run_profile_research = lambda targets, run_dir, options: {
+            "reels": [{"url": "https://www.tiktok.com/@brand/video/123", "views": 5000}],
+            "pool_distribution": {"1": 1},
+            "source_breakdown": {"ok": [targets[0]["handle"]]},
+            "notice": None,
+            "error": None,
+        }
+
+        fake_keyword_pipeline = types.ModuleType("tools.loop.viral_analyzer.keyword_research.pipeline")
+        fake_keyword_pipeline.run_viral_video_search = lambda keyword, run_dir, options, queries=None: {
+            "queries": [{"kind": "original", "text": keyword}],
+            "reels": [{"url": "https://www.tiktok.com/@brand/video/456", "views": 9000}],
+            "creators": [{"handle": "brand"}],
+            "source_breakdown": {"tiktok": 1},
+            "notice": None,
+        }
+
         with patch.dict(
             sys.modules,
             {
@@ -293,6 +311,8 @@ class TestAnalysisTools(unittest.TestCase):
                 "backend.db": fake_db,
                 "backend.store": fake_store,
                 "tools.loop.viral_analyzer.video_research.pipeline": fake_video_pipeline,
+                "tools.loop.viral_analyzer.profile_research.pipeline": fake_profile_pipeline,
+                "tools.loop.viral_analyzer.keyword_research.pipeline": fake_keyword_pipeline,
             },
         ):
             status, resp = srv.handle_http_body(
@@ -359,6 +379,7 @@ class TestAnalysisTools(unittest.TestCase):
                 ).encode("utf-8"),
                 auth_header="Bearer alice-tok",
                 auth_resolver=resolver,
+                origin="https://aibrand.zen-labs.link",
             )
             self.assertEqual(status, 200)
             self.assertFalse(resp["result"]["isError"])
@@ -367,6 +388,62 @@ class TestAnalysisTools(unittest.TestCase):
             self.assertEqual(recorded["job"]["job_kind"], "reel")
             self.assertEqual(recorded["job"]["status"], "completed")
             self.assertEqual(an_out["job_id"], recorded["job"]["id"])
+            self.assertEqual(
+                an_out["result_url"],
+                f"https://aibrand.zen-labs.link/?tab=analyzer&job_id={recorded['job']['id']}",
+            )
+
+            status, resp = srv.handle_http_body(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 34,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "analyze_channels",
+                            "arguments": {"urls": ["https://www.tiktok.com/@brand"]},
+                        },
+                    }
+                ).encode("utf-8"),
+                auth_header="Bearer alice-tok",
+                auth_resolver=resolver,
+                origin="https://aibrand.zen-labs.link",
+            )
+            self.assertEqual(status, 200)
+            self.assertFalse(resp["result"]["isError"])
+            ch_out = json.loads(resp["result"]["content"][0]["text"])
+            self.assertEqual(recorded["job"]["user_id"], "alice")
+            self.assertEqual(recorded["job"]["job_kind"], "profile")
+            self.assertEqual(
+                ch_out["result_url"],
+                f"https://aibrand.zen-labs.link/?tab=analyzer&job_id={ch_out['job_id']}",
+            )
+
+            status, resp = srv.handle_http_body(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 35,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "search_brand_viral_content",
+                            "arguments": {"keyword": "skincare"},
+                        },
+                    }
+                ).encode("utf-8"),
+                auth_header="Bearer alice-tok",
+                auth_resolver=resolver,
+                origin="https://aibrand.zen-labs.link",
+            )
+            self.assertEqual(status, 200)
+            self.assertFalse(resp["result"]["isError"])
+            kw_out = json.loads(resp["result"]["content"][0]["text"])
+            self.assertEqual(recorded["job"]["user_id"], "alice")
+            self.assertEqual(recorded["job"]["job_kind"], "keyword")
+            self.assertEqual(
+                kw_out["result_url"],
+                f"https://aibrand.zen-labs.link/?tab=analyzer&job_id={kw_out['job_id']}",
+            )
 
 
 class TestMCPHttpTransport(unittest.TestCase):
@@ -446,6 +523,7 @@ class TestMCPOAuth(unittest.TestCase):
         self.assertEqual(asm["token_endpoint"], "https://aibrand.zen-labs.link/oauth/token")
         self.assertEqual(asm["registration_endpoint"], "https://aibrand.zen-labs.link/oauth/register")
         self.assertEqual(asm["code_challenge_methods_supported"], ["S256"])
+        self.assertTrue(asm["client_id_metadata_document_supported"])
 
     def test_pkce_auth_code_and_refresh_rotation(self) -> None:
         store = OAuthStore()
@@ -605,6 +683,109 @@ class TestMCPOAuth(unittest.TestCase):
             }
         )
         self.assertEqual(status, 400)
+
+    def test_cimd_client_discovery_and_pkce_flow(self) -> None:
+        store = OAuthStore()
+        cimd_url = "https://chatgpt.com/connector_platform_oauth_metadata.json"
+        cimd_doc = json.dumps(
+            {
+                "client_id": cimd_url,
+                "client_name": "ChatGPT",
+                "redirect_uris": ["https://chatgpt.com/connector_platform_oauth_redirect"],
+                "token_endpoint_auth_method": "none",
+            }
+        ).encode("utf-8")
+
+        class _FakeResp:
+            def read(self, _n: int = -1) -> bytes:
+                return cimd_doc
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        verifier = "cimd-pkce-verifier-0123456789abcdef"
+        challenge = _pkce_s256(verifier)
+        with patch("urllib.request.urlopen", return_value=_FakeResp()):
+            client = store.validate_authorize_request(
+                client_id=cimd_url,
+                redirect_uri="https://chatgpt.com/connector_platform_oauth_redirect",
+                response_type="code",
+                code_challenge=challenge,
+                code_challenge_method="S256",
+            )
+        self.assertEqual(client["client_name"], "ChatGPT")
+
+        code = store.create_authorization_code(
+            client_id=cimd_url,
+            user_id="alice",
+            redirect_uri="https://chatgpt.com/connector_platform_oauth_redirect",
+            code_challenge=challenge,
+        )
+        status, tok = store.exchange_token(
+            {
+                "grant_type": "authorization_code",
+                "client_id": cimd_url,
+                "code": code,
+                "redirect_uri": "https://chatgpt.com/connector_platform_oauth_redirect",
+                "code_verifier": verifier,
+            }
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(store.resolve_access_token(tok["access_token"]), "alice")
+
+        # SSRF guard: localhost/private URLs are rejected without fetching
+        self.assertIsNone(store.get_client("https://127.0.0.1/client.json"))
+
+        # 1:1 enforcement: another AIBrand user cannot bind the same ChatGPT CIMD client_id
+        with self.assertRaises(ValueError):
+            store.create_authorization_code(
+                client_id=cimd_url,
+                user_id="bob",
+                redirect_uri="https://chatgpt.com/connector_platform_oauth_redirect",
+                code_challenge=challenge,
+            )
+
+        # 1:1 enforcement: same AIBrand user cannot bind a second ChatGPT CIMD client_id
+        cimd_url_2 = "https://chatgpt.com/oauth/other_conn/client.json"
+        store._clients[cimd_url_2] = {
+            "client_id": cimd_url_2,
+            "client_secret_hash": None,
+            "client_name": "ChatGPT",
+            "redirect_uris": ["https://chatgpt.com/connector/oauth/other_conn"],
+            "token_endpoint_auth_method": "none",
+            "owner_user_id": None,
+            "created_at": "2026-12-02T00:00:00+00:00",
+        }
+        with self.assertRaises(ValueError):
+            store.create_authorization_code(
+                client_id=cimd_url_2,
+                user_id="alice",
+                redirect_uri="https://chatgpt.com/connector/oauth/other_conn",
+                code_challenge=challenge,
+            )
+
+        # Re-authorizing the same (client_id, user_id) succeeds and rotates the token
+        code_reauth = store.create_authorization_code(
+            client_id=cimd_url,
+            user_id="alice",
+            redirect_uri="https://chatgpt.com/connector_platform_oauth_redirect",
+            code_challenge=challenge,
+        )
+        status, tok_reauth = store.exchange_token(
+            {
+                "grant_type": "authorization_code",
+                "client_id": cimd_url,
+                "code": code_reauth,
+                "redirect_uri": "https://chatgpt.com/connector_platform_oauth_redirect",
+                "code_verifier": verifier,
+            }
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNone(store.resolve_access_token(tok["access_token"]))
+        self.assertEqual(store.resolve_access_token(tok_reauth["access_token"]), "alice")
 
 
 class TestStdioSubprocess(unittest.TestCase):

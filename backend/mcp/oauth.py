@@ -6,11 +6,13 @@ import base64
 from datetime import datetime, timezone
 import hashlib
 import hmac
+import ipaddress
 import json
 import secrets
 import time
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
+import urllib.request
 
 ACCESS_TOKEN_TTL_SEC = 3600
 REFRESH_TOKEN_TTL_SEC = 30 * 24 * 3600
@@ -69,6 +71,7 @@ def authorization_server_metadata(origin: str) -> Dict[str, Any]:
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": sorted(_ALLOWED_AUTH_METHODS),
         "scopes_supported": ["mcp:tools"],
+        "client_id_metadata_document_supported": True,
     }
 
 
@@ -165,7 +168,63 @@ class OAuthStore:
                     }
         except Exception:
             pass
-        return self._clients.get(cid)
+        cached = self._clients.get(cid)
+        if cached:
+            return cached
+        if cid.startswith("https://"):
+            return self._fetch_cimd_client(cid)
+        return None
+
+    def _fetch_cimd_client(self, client_url: str) -> Optional[Dict[str, Any]]:
+        parsed = urlparse(client_url)
+        host = (parsed.hostname or "").strip().lower()
+        if parsed.scheme != "https" or not host or not parsed.path or parsed.path == "/":
+            return None
+        if host in {"localhost", "127.0.0.1", "::1"}:
+            return None
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+                return None
+        except ValueError:
+            pass
+
+        req = urllib.request.Request(
+            client_url,
+            headers={"Accept": "application/json", "User-Agent": "AIBrand-MCP-OAuth/1.0"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                raw = resp.read(65536)
+            doc = json.loads(raw.decode("utf-8"))
+        except Exception:
+            return None
+
+        if not isinstance(doc, dict) or doc.get("client_id") != client_url:
+            return None
+        raw_uris = doc.get("redirect_uris")
+        if not isinstance(raw_uris, list) or not raw_uris:
+            return None
+        redirect_uris = [str(u).strip() for u in raw_uris]
+        if any(not _valid_redirect_uri(u) for u in redirect_uris):
+            return None
+
+        client_name = str(doc.get("client_name") or host or "MCP Client").strip()[:120] or "MCP Client"
+        auth_method = str(doc.get("token_endpoint_auth_method") or "none").strip()
+        if auth_method not in _ALLOWED_AUTH_METHODS:
+            auth_method = "none"
+
+        record = {
+            "client_id": client_url,
+            "client_secret_hash": None,
+            "client_name": client_name,
+            "redirect_uris": redirect_uris,
+            "token_endpoint_auth_method": auth_method,
+            "owner_user_id": None,
+            "created_at": _now_iso(),
+        }
+        self._clients[client_url] = record
+        return record
 
     def get_user_client(self, user_id: str) -> Optional[Dict[str, Any]]:
         uid = str(user_id or "").strip()
@@ -255,6 +314,58 @@ class OAuthStore:
             raise ValueError("redirect_uri does not match registered client.")
         return client
 
+    def check_one_to_one_binding(self, client_id: str, user_id: str) -> None:
+        """Enforce 1:1 binding between a ChatGPT/CIMD client_id and an AIBrand user_id."""
+        client = self.get_client(client_id)
+        if client and client.get("owner_user_id") and client["owner_user_id"] != user_id:
+            raise ValueError("This OAuth client belongs to another AIBrand account.")
+        if not client_id.startswith("https://"):
+            return
+
+        now = time.time()
+        other_uid: Optional[str] = None
+        other_chatgpt_cid: Optional[str] = None
+        try:
+            from backend.db import ro
+
+            with ro() as conn:
+                row = conn.execute(
+                    "SELECT user_id FROM oauth_tokens "
+                    "WHERE client_id = %s AND user_id <> %s AND revoked = FALSE AND refresh_expires_at > %s LIMIT 1",
+                    (client_id, user_id, now),
+                ).fetchone()
+                if row:
+                    other_uid = row[0]
+                if not other_uid and client_id.startswith("https://chatgpt.com/"):
+                    row2 = conn.execute(
+                        "SELECT client_id FROM oauth_tokens "
+                        "WHERE user_id = %s AND client_id LIKE 'https://chatgpt.com/%%' AND client_id <> %s "
+                        "AND revoked = FALSE AND refresh_expires_at > %s LIMIT 1",
+                        (user_id, client_id, now),
+                    ).fetchone()
+                    if row2:
+                        other_chatgpt_cid = row2[0]
+        except Exception:
+            for rec in self._tokens.values():
+                if rec["revoked"] or rec["refresh_expires_at"] <= now:
+                    continue
+                if rec["client_id"] == client_id and rec["user_id"] != user_id:
+                    other_uid = rec["user_id"]
+                    break
+                if (
+                    client_id.startswith("https://chatgpt.com/")
+                    and rec["user_id"] == user_id
+                    and rec["client_id"].startswith("https://chatgpt.com/")
+                    and rec["client_id"] != client_id
+                ):
+                    other_chatgpt_cid = rec["client_id"]
+                    break
+
+        if other_uid:
+            raise ValueError("This ChatGPT/MCP connection is already linked to another AIBrand account.")
+        if other_chatgpt_cid:
+            raise ValueError("Your AIBrand account is already linked to another ChatGPT account.")
+
     def create_authorization_code(
         self,
         client_id: str,
@@ -263,6 +374,7 @@ class OAuthStore:
         code_challenge: str,
         scope: str = "mcp:tools",
     ) -> str:
+        self.check_one_to_one_binding(client_id, user_id)
         raw_code = f"aib_code_{secrets.token_urlsafe(24)}"
         code_hash = _sha256_hex(raw_code)
         expires_at = time.time() + AUTH_CODE_TTL_SEC
@@ -301,6 +413,9 @@ class OAuthStore:
         refresh_exp = now + REFRESH_TOKEN_TTL_SEC
         created_at = _now_iso()
 
+        for rec in self._tokens.values():
+            if rec["client_id"] == client_id and rec["user_id"] == user_id and not rec["revoked"]:
+                rec["revoked"] = True
         self._tokens[access_hash] = {
             "access_token_hash": access_hash,
             "refresh_token_hash": refresh_hash,
@@ -316,6 +431,10 @@ class OAuthStore:
             from backend.db import tx
 
             with tx() as conn:
+                conn.execute(
+                    "UPDATE oauth_tokens SET revoked = TRUE WHERE client_id = %s AND user_id = %s AND revoked = FALSE",
+                    (client_id, user_id),
+                )
                 conn.execute(
                     """
                     INSERT INTO oauth_tokens (access_token_hash, refresh_token_hash, client_id, user_id, scope, access_expires_at, refresh_expires_at, revoked, created_at)

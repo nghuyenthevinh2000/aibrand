@@ -98,6 +98,11 @@ def _analyze_brand_hashtags(keywords: List[str], language: str = "vi") -> Dict[s
     return run_brand_assistant_hashtags(keywords=keywords, language=language)
 
 
+def _result_url(job_id: str, origin: Optional[str] = None) -> str:
+    base = (origin or os.environ.get("APP_PUBLIC_URL") or "https://aibrand.zen-labs.link").rstrip("/")
+    return f"{base}/?tab=analyzer&job_id={job_id}"
+
+
 def _persist_analysis_job(
     user_id: Optional[str],
     title: str,
@@ -106,6 +111,9 @@ def _persist_analysis_job(
     reels: Optional[List[Dict[str, Any]]] = None,
     targets: Optional[List[Dict[str, Any]]] = None,
     pool_distribution: Optional[Dict[str, Any]] = None,
+    source_breakdown: Optional[Dict[str, Any]] = None,
+    queries: Optional[List[Any]] = None,
+    creators: Optional[List[Dict[str, Any]]] = None,
     notice: Optional[str] = None,
 ) -> Optional[str]:
     if not user_id:
@@ -123,6 +131,26 @@ def _persist_analysis_job(
         ]
         ts = now_iso()
         job_id = uuid.uuid4().hex[:12]
+        sheet: Dict[str, Any] = {
+            "name": clean_title,
+            "slug": slug,
+            "status": "completed",
+            "targets": len(target_list),
+            "target_list": target_list,
+            "reels": len(reels or []),
+            "pool_distribution": pool_distribution or {},
+            "topics": topics or [],
+            "error": None,
+            "notice": notice,
+            "started_at": ts,
+            "finished_at": ts,
+        }
+        if source_breakdown:
+            sheet["source_breakdown"] = source_breakdown
+        if queries:
+            sheet["queries"] = queries
+        if creators:
+            sheet["creators"] = creators
         job = {
             "id": job_id,
             "job_kind": kind,
@@ -136,22 +164,7 @@ def _persist_analysis_job(
             "finished_at": ts,
             "current_sheet": None,
             "cancel_requested": False,
-            "sheets": [
-                {
-                    "name": clean_title,
-                    "slug": slug,
-                    "status": "completed",
-                    "targets": len(target_list),
-                    "target_list": target_list,
-                    "reels": len(reels or []),
-                    "pool_distribution": pool_distribution or {},
-                    "topics": topics or [],
-                    "error": None,
-                    "notice": notice,
-                    "started_at": ts,
-                    "finished_at": ts,
-                }
-            ],
+            "sheets": [sheet],
         }
         store = JobStore()
         store.put(job)
@@ -166,6 +179,7 @@ def _search_brand_viral_content(
     queries: Optional[List[str]] = None,
     language: str = "vi",
     user_id: Optional[str] = None,
+    origin: Optional[str] = None,
 ) -> Dict[str, Any]:
     from tools.loop.viral_analyzer.keyword_research.pipeline import run_viral_video_search
 
@@ -183,10 +197,14 @@ def _search_brand_viral_content(
         title=clean_keyword or "Keyword search",
         job_kind="keyword",
         reels=res.get("reels"),
+        source_breakdown=res.get("source_breakdown"),
+        queries=res.get("queries"),
+        creators=res.get("creators"),
         notice=res.get("notice"),
     )
     if job_id:
         res["job_id"] = job_id
+        res["result_url"] = _result_url(job_id, origin)
     return res
 
 
@@ -203,6 +221,7 @@ def _analyze_channels(
     transcribe: bool = False,
     analyze_structure: bool = False,
     user_id: Optional[str] = None,
+    origin: Optional[str] = None,
 ) -> Dict[str, Any]:
     if not isinstance(urls, list) or not urls:
         raise ValueError("urls must be a non-empty list of channel URLs.")
@@ -242,11 +261,13 @@ def _analyze_channels(
         targets=targets,
         reels=reels,
         pool_distribution=response["pool_distribution"],
+        source_breakdown=response["source_breakdown"],
         topics=response.get("analyses"),
         notice=response.get("notice"),
     )
     if job_id:
         response["job_id"] = job_id
+        response["result_url"] = _result_url(job_id, origin)
     return response
 
 
@@ -257,6 +278,7 @@ def _analyze_reel(
     include_visuals: bool = False,
     agent_id: Optional[str] = None,
     user_id: Optional[str] = None,
+    origin: Optional[str] = None,
 ) -> Dict[str, Any]:
     clean_url = str(reel_url or "").strip()
     if not clean_url:
@@ -287,6 +309,7 @@ def _analyze_reel(
     )
     if job_id:
         res["job_id"] = job_id
+        res["result_url"] = _result_url(job_id, origin)
     return res
 
 

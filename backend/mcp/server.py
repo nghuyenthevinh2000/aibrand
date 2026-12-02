@@ -118,8 +118,11 @@ class MCPServer:
 
             tool = self._tools[name]
             call_args = dict(arguments)
-            if user_id is not None and "user_id" in inspect.signature(tool.handler).parameters:
+            sig_params = inspect.signature(tool.handler).parameters
+            if user_id is not None and "user_id" in sig_params:
                 call_args["user_id"] = user_id
+            if origin is not None and "origin" in sig_params:
+                call_args["origin"] = origin
             try:
                 with contextlib.redirect_stdout(sys.stderr):
                     result = tool.handler(**call_args)

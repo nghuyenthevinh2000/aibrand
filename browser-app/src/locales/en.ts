@@ -467,6 +467,11 @@ export const en: LocaleMessages = {
       swipeAuthPrompt: (count: number) =>
         `Sign up or log in to save ${count} liked creators to your permanent account.`,
       swipeAuthBtn: 'Sign up / Log in to save',
+      swipeLimitBadge: (shown: number, total: number) => `${shown} free · Log in for all ${total}`,
+      swipeLockedHeading: (shown: number, total: number) => `Viewed ${shown} of ${total} channels`,
+      swipeLockedPrompt: (total: number) =>
+        `Log in to see all ${total} channels and save your favorites.`,
+      swipeLockedBtn: 'Log in to see all',
     },
     hashtagResult: {
       heading: 'Hashtags',

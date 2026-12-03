@@ -141,9 +141,16 @@
 .sheet.mode-keyword .creator-swipe-status {
   width: 100%;
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
   font-size: var(--text-xs);
   font-weight: 600;
+}
+
+.sheet.mode-keyword .swipe-limit-btn {
+  font-size: var(--text-xs);
+  padding: 2px 8px;
 }
 
 .sheet.mode-keyword .creator-swipe-stage {

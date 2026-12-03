@@ -217,9 +217,12 @@ function saveSwipeState(storageKey: string, state: SwipeState): void {
   }
 }
 
+const GUEST_CHANNEL_LIMIT = 30;
+
 const CreatorSwipeDeck: React.FC<{
   creators: DiscoveredCreator[];
   totalCreators?: number;
+  creatorsLimited?: boolean;
   sheet: Sheet;
   blocked: boolean;
   isRunning: boolean;
@@ -227,7 +230,7 @@ const CreatorSwipeDeck: React.FC<{
   onOpenAuth?: () => void;
   onAddCreator?: (creator: { name: string; url: string; platform?: string }) => void;
   onAnalyzeCreators?: (creators: { name: string; url: string; platform?: string }[], sheetName: string) => void;
-}> = ({ creators, totalCreators, sheet, blocked, isRunning, isAuthenticated = false, onOpenAuth, onAddCreator, onAnalyzeCreators }) => {
+}> = ({ creators, totalCreators, creatorsLimited = false, sheet, blocked, isRunning, isAuthenticated = false, onOpenAuth, onAddCreator, onAnalyzeCreators }) => {
   const { t } = useLocale();
   const km = t.analysis.keywordResult;
   const storageKey = `aibrand_swipe_deck_${sheet.slug || sheet.name}`;
@@ -401,7 +404,7 @@ const CreatorSwipeDeck: React.FC<{
     }
     return (
       <div className="creator-swipe-done">
-        <strong>{km.swipeDoneHeading}</strong>
+        <strong>{creatorsLimited ? km.swipeLockedHeading(creators.length, displayTotal) : km.swipeDoneHeading}</strong>
         <p className="muted">{km.swipeDoneSummary(likedCreators.length, creators.length)}</p>
         {likedCreators.length > 0 && (
           <div className="creator-swipe-liked-pills">
@@ -412,12 +415,12 @@ const CreatorSwipeDeck: React.FC<{
             ))}
           </div>
         )}
-        {!isAuthenticated && likedCreators.length > 0 && (
+        {!isAuthenticated && (creatorsLimited || likedCreators.length > 0) && (
           <div className="alert warn creator-swipe-auth-prompt">
-            <span>{km.swipeAuthPrompt(likedCreators.length)}</span>
+            <span>{creatorsLimited ? km.swipeLockedPrompt(displayTotal) : km.swipeAuthPrompt(likedCreators.length)}</span>
             {onOpenAuth && (
               <button type="button" className="primary small" onClick={onOpenAuth}>
-                {km.swipeAuthBtn}
+                {creatorsLimited ? km.swipeLockedBtn : km.swipeAuthBtn}
               </button>
             )}
           </div>
@@ -457,6 +460,11 @@ const CreatorSwipeDeck: React.FC<{
           {currentIndex + 1} / {displayTotal}
           {isRunning && creators.length < displayTotal ? ` (${creators.length} ready)` : isRunning ? '+' : ''}
         </span>
+        {creatorsLimited && onOpenAuth && (
+          <button type="button" className="ghost small swipe-limit-btn" onClick={onOpenAuth}>
+            {km.swipeLimitBadge(creators.length, displayTotal)}
+          </button>
+        )}
       </div>
 
       <div className="creator-swipe-stage">
@@ -573,8 +581,16 @@ export const KeywordJobSheet: React.FC<KeywordJobSheetProps> = ({
   const queries = sheet.queries ?? [];
   const creators = sheet.creators ?? [];
   const relevantCreators = creators.filter((c) => (c.relevance || '').toLowerCase() !== 'off_topic');
+  const visibleCreators = !isAuthenticated ? relevantCreators.slice(0, GUEST_CHANNEL_LIMIT) : relevantCreators;
+  const creatorsLimited =
+    !isAuthenticated &&
+    Boolean(
+      sheet.creators_limited ||
+        relevantCreators.length > GUEST_CHANNEL_LIMIT ||
+        (sheet.total_creators && sheet.total_creators > visibleCreators.length),
+    );
   const counts: Record<string, number> = {};
-  relevantCreators.forEach((c) => {
+  visibleCreators.forEach((c) => {
     const p = c.platform || 'facebook';
     counts[p] = (counts[p] || 0) + 1;
   });
@@ -599,8 +615,8 @@ export const KeywordJobSheet: React.FC<KeywordJobSheetProps> = ({
 
   const filteredCreators =
     selectedPlatforms.size > 0
-      ? relevantCreators.filter((c) => selectedPlatforms.has(c.platform || 'facebook'))
-      : relevantCreators;
+      ? visibleCreators.filter((c) => selectedPlatforms.has(c.platform || 'facebook'))
+      : visibleCreators;
 
   const deckKey = `${sheet.slug}:${Array.from(selectedPlatforms).sort().join(',')}`;
 
@@ -674,6 +690,7 @@ export const KeywordJobSheet: React.FC<KeywordJobSheetProps> = ({
               key={deckKey}
               creators={filteredCreators}
               totalCreators={sheet.total_creators}
+              creatorsLimited={creatorsLimited}
               sheet={sheet}
               blocked={blocked}
               isRunning={sheet.status === 'running'}

@@ -81,6 +81,21 @@ def _default_dist_dir() -> Path:
 
 DIST_DIR = _default_dist_dir()
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+GUEST_KEYWORD_CHANNEL_LIMIT = 30
+
+
+def _limit_guest_keyword_job(job: Dict[str, Any]) -> None:
+    """Cap keyword research channels to GUEST_KEYWORD_CHANNEL_LIMIT for logged-out users."""
+    for sheet in job.get("sheets") or []:
+        creators = sheet.get("creators")
+        if not isinstance(creators, list):
+            continue
+        relevant = [c for c in creators if (c.get("relevance") or "").lower() != "off_topic"]
+        total = max(int(sheet.get("total_creators") or 0), len(relevant))
+        if total > GUEST_KEYWORD_CHANNEL_LIMIT or len(relevant) > GUEST_KEYWORD_CHANNEL_LIMIT:
+            sheet["creators"] = relevant[:GUEST_KEYWORD_CHANNEL_LIMIT]
+            sheet["total_creators"] = total
+            sheet["creators_limited"] = True
 if os.name == "nt":
     LOG_PATH = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "AIBrand" / "logs" / "aibrand.log"
 elif sys.platform == "darwin":
@@ -370,11 +385,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         match = re.fullmatch(r"/api/jobs/([a-f0-9]+)", parsed.path)
         if match:
-            user_id = self._user_id() or f"guest:{self._client_id()}"
-            job = STORE.snapshot(match.group(1), user_id=user_id)
+            auth_user_id = self._user_id()
+            guest_user_id = f"guest:{self._client_id()}"
+            job = STORE.snapshot(match.group(1), user_id=auth_user_id or guest_user_id)
+            if not job and auth_user_id:
+                guest_job = STORE.snapshot(match.group(1), user_id=guest_user_id)
+                if guest_job:
+                    STORE.claim_guest_job(match.group(1), guest_user_id, auth_user_id)
+                    job = guest_job
             if not job:
                 _json(self, 404, {"error": "Không tìm thấy job phân tích hoặc bạn không có quyền truy cập."})
                 return
+            if not auth_user_id and job.get("job_kind") == "keyword":
+                _limit_guest_keyword_job(job)
             _json(self, 200, job)
             return
         match = re.fullmatch(r"/api/jobs/([a-f0-9]+)/export", parsed.path)

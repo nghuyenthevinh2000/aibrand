@@ -83,6 +83,16 @@ class JobStore:
         with tx() as conn:
             conn.execute("UPDATE jobs SET user_id = %s WHERE user_id IS NULL OR user_id = 'default'", (user_id,))
 
+    def claim_guest_job(self, job_id: str, guest_user_id: str, user_id: str) -> None:
+        """Transfer ownership of a guest job to an authenticated user."""
+        if not guest_user_id or not user_id or guest_user_id == user_id:
+            return
+        with tx() as conn:
+            conn.execute(
+                "UPDATE jobs SET user_id = %s WHERE id = %s AND user_id = %s",
+                (user_id, job_id, guest_user_id),
+            )
+
     def claim(self, max_per_client: int = 5) -> Optional[Dict[str, Any]]:
         """Atomically take the oldest queued job whose user/client is under its running limit, and mark it running."""
         with tx() as conn:

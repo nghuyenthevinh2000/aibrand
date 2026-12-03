@@ -1797,4 +1797,83 @@ describe('Analysis results rendering', () => {
       expect(document.querySelector('#library-brand-scout')).toBeInTheDocument();
     });
   });
+
+  test('logged-out brand research caps output at 30 channels and requires login to see all', async () => {
+    delete (globalThis as Record<string, unknown>).__E2E_TEST_USER__;
+    const { auth } = await import('./firebase');
+    Object.defineProperty(auth, 'currentUser', { get: () => null, configurable: true });
+    localStorage.removeItem('aibrand_swipe_deck_guest-coffee');
+
+    const creators = Array.from({ length: 35 }, (_, i) => ({
+      name: `Coffee Channel ${i + 1}`,
+      handle: `coffee${i + 1}`,
+      url: `https://www.youtube.com/@coffee${i + 1}`,
+      platform: 'youtube',
+      followers: 10000 + i,
+      video_count: 1,
+      top_views: 50000 - i,
+      why_relevant: 'Specialty coffee content.',
+      top_videos: [],
+    }));
+
+    const keywordJob = {
+      id: 'job_guest_limit_30',
+      status: 'completed',
+      job_kind: 'keyword',
+      created_at: '2026-12-03T10:00:00Z',
+      filename: 'guest-coffee',
+      sheets: [
+        {
+          name: 'guest-coffee',
+          slug: 'guest-coffee',
+          status: 'completed',
+          reels: 35,
+          queries: [{ kind: 'original', text: 'coffee' }],
+          creators: creators.slice(0, 30),
+          total_creators: 35,
+          creators_limited: true,
+          topics: [],
+          logs: [],
+        },
+      ],
+      logs: [],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/jobs/job_guest_limit_30') {
+        return new Response(JSON.stringify(keywordJob), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true, jobs: [], topics: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/?tab=analyzer&job_id=job_guest_limit_30']}>
+        <Home />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('35 kênh')).toBeInTheDocument();
+    expect(screen.getByText('1 / 35')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Miễn phí 30 · Đăng nhập xem 35' })).toBeInTheDocument();
+
+    for (let i = 0; i < 30; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Bỏ qua' }));
+    }
+
+    await waitFor(() => {
+      expect(screen.getByText('Đã xem 30/35 kênh')).toBeInTheDocument();
+      expect(screen.getByText('Đăng nhập để xem tất cả 35 kênh và lưu các kênh yêu thích.')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập để xem tất cả' }));
+    expect(await screen.findByRole('heading', { name: 'Đăng nhập tài khoản' })).toBeInTheDocument();
+  });
 });

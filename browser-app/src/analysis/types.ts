@@ -77,6 +77,7 @@ export type Sheet = {
   queries?: KeywordQuery[];
   creators?: DiscoveredCreator[];
   total_creators?: number;
+  creators_limited?: boolean;
   hashtags?: HashtagItem[];
   hashtag_list?: string[];
   topics: Topic[];

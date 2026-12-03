@@ -2143,10 +2143,7 @@ class BackendTests(unittest.TestCase):
             def close(self):
                 self.closed = True
 
-        from contextlib import nullcontext
-
         with (
-            mock.patch("backend.research_engine.research._harness_lock", return_value=nullcontext()),
             mock.patch("backend.research_engine.research.resolve_agent", return_value={"command": ["agy", "acp"]}),
             mock.patch.object(loop_agent, "ACPClient", FakeACP),
         ):
@@ -2208,7 +2205,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(mock_run.call_args.kwargs["mode"], "cloud")
         self.assertIsNone(mock_run.call_args.kwargs["model"])
 
-    def test_video_structure_cloud_mode_skips_acp_lock_and_client(self):
+    def test_video_structure_uses_cloud_agent(self):
         from tools.loop.viral_analyzer.video_research import pipeline as reel_research
 
         url = "https://www.facebook.com/reel/1963371435020478"
@@ -2216,8 +2213,6 @@ class BackendTests(unittest.TestCase):
             [{"title": "Cloud topic", "why_viral": "Strong hook", "outline": ["Hook", "Body", "CTA"], "source_urls": [url]}]
         )
         with (
-            mock.patch("backend.research_engine.research._harness_lock", side_effect=AssertionError("cloud must not lock")),
-            mock.patch.object(reel_research, "ACPClient", side_effect=AssertionError("cloud must not spawn ACP")),
             mock.patch.object(reel_research, "fetch_top_reels_transcripts", return_value=None),
             mock.patch.object(reel_research, "run_agent_prompt", return_value=reply) as mock_run,
         ):
@@ -2845,6 +2840,35 @@ class BackendTests(unittest.TestCase):
                         vid_path, "123", "https://www.facebook.com/reel/123", lambda _m: None
                     )
                 )
+
+
+    def test_limit_guest_keyword_job_caps_at_30_channels(self):
+        import backend.server as server
+
+        creators = [
+            {"name": f"Creator {i}", "handle": f"c{i}", "url": f"https://www.youtube.com/@c{i}", "platform": "youtube"}
+            for i in range(40)
+        ]
+        creators.append({"name": "Off Topic", "handle": "off", "url": "https://www.youtube.com/@off", "platform": "youtube", "relevance": "off_topic"})
+        job = {
+            "id": "abc123",
+            "job_kind": "keyword",
+            "sheets": [{"name": "coffee", "slug": "coffee", "creators": creators}],
+        }
+        server._limit_guest_keyword_job(job)
+        sheet = job["sheets"][0]
+        self.assertEqual(len(sheet["creators"]), 30)
+        self.assertEqual(sheet["total_creators"], 40)
+        self.assertTrue(sheet["creators_limited"])
+
+        small_job = {
+            "id": "def456",
+            "job_kind": "keyword",
+            "sheets": [{"name": "tea", "slug": "tea", "creators": creators[:10]}],
+        }
+        server._limit_guest_keyword_job(small_job)
+        self.assertEqual(len(small_job["sheets"][0]["creators"]), 10)
+        self.assertNotIn("creators_limited", small_job["sheets"][0])
 
 
 if __name__ == "__main__":

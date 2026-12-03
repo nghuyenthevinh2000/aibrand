@@ -471,6 +471,11 @@ export const vi = {
       swipeAuthPrompt: (count: number): string =>
         `Đăng ký hoặc đăng nhập để lưu ${count} creator đã thích vào tài khoản của bạn.`,
       swipeAuthBtn: 'Đăng ký / Đăng nhập để lưu',
+      swipeLimitBadge: (shown: number, total: number): string => `Miễn phí ${shown} · Đăng nhập xem ${total}`,
+      swipeLockedHeading: (shown: number, total: number): string => `Đã xem ${shown}/${total} kênh`,
+      swipeLockedPrompt: (total: number): string =>
+        `Đăng nhập để xem tất cả ${total} kênh và lưu các kênh yêu thích.`,
+      swipeLockedBtn: 'Đăng nhập để xem tất cả',
     },
     hashtagResult: {
       heading: 'Hashtag',

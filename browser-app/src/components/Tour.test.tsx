@@ -190,18 +190,18 @@ describe('Tour', () => {
         expect(screen.getByText(`${step}/21`)).toBeInTheDocument();
         expect(container.querySelector('.tour-spot')).not.toBeNull();
       });
-      if (step === 4) {
+      if (step === 3) {
         expect(document.querySelector('#results-analysis > div.source-breakdown')).not.toBeNull();
       }
-      if (step === 6) {
+      if (step === 5) {
         expect(document.querySelector('#results-analysis .keyword-meta')).not.toBeNull();
         expect(document.querySelector('#results-analysis .keyword-subpanel-head')).not.toBeNull();
       }
-      if (step === 7) {
+      if (step === 6) {
         expect(document.querySelector('#results-analysis > .sheet')).not.toBeNull();
         expect(document.querySelector('#results-analysis .reel-card-foot .topic-run-btn')).not.toBeNull();
       }
-      if (step === 8) {
+      if (step === 7) {
         expect(document.querySelector('#results-analysis .reel-analysis-details')).not.toBeNull();
         expect(document.querySelector('#results-analysis .reel-player-box')).not.toBeNull();
       }

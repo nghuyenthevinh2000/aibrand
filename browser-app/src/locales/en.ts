@@ -118,6 +118,9 @@ export const en: LocaleMessages = {
     keywordsLabel: 'On-brand Keywords',
     keywordsHint: 'Keywords representing your brand (comma-separated), used for aligned content research.',
     keywordsPlaceholder: 'E.g., minimalist skincare, science-backed routine, 5-min glow',
+    likedBrandsLabel: 'Liked Brand Channels',
+    likedBrandsHint: 'Channels you swiped right on as references in your Brand Profile.',
+    removeLikedBrandAria: (name: string) => `Remove ${name} from liked brands`,
     questions: [
       {
         key: 'identity',
@@ -321,6 +324,12 @@ export const en: LocaleMessages = {
     historyFilteredEmpty: 'No matching runs.',
     goToLibraryBtn: 'Choose a topic in Library to run',
     brandAssistant: {
+      scoutTab: 'Brand Scout',
+      scoutPrompt: 'What brand you want to focus?',
+      scoutPlaceholder: 'E.g. minimalist skincare, specialty coffee, AI for creators…',
+      scoutSubmit: 'Brand Scout',
+      scoutLoading: 'Scouting…',
+      scoutError: 'Could not reach Brand Scout.',
       tabLabel: 'Connect Assistant',
       historyTab: 'Analysis History',
       title: 'Connect Assistant',
@@ -435,6 +444,24 @@ export const en: LocaleMessages = {
       addCreatorTitle: 'Add creator to Library',
       analyzeCreatorsAria: 'Analyze creators',
       analyzeCreatorsTitle: 'Analyze creators & videos',
+      swipeViewLabel: 'Swipe',
+      listViewLabel: 'List',
+      swipeLikeStamp: 'LIKE',
+      swipeSkipStamp: 'SKIP',
+      swipeSkipBtn: 'Skip',
+      swipeUndoBtn: 'Undo',
+      swipeLikeBtn: 'Like',
+      swipeHint: 'Swipe left to skip · Swipe right to save to Brand Profile',
+      swipeSavedToast: (name: string) => `Saved ${name} to Brand Profile`,
+      swipeDoneHeading: 'All caught up!',
+      swipeStreamingHeading: 'Analyzing more channels…',
+      swipeStreamingSummary: (liked: number, loaded: number) =>
+        `Saved ${liked} liked channels from ${loaded} loaded so far. More channels will appear automatically.`,
+      swipeDoneSummary: (liked: number, total: number) =>
+        `Saved ${liked}/${total} liked channels to your Brand Profile.`,
+      swipeAnalyzeLikedBtn: (count: number) => `Analyze ${count} liked channels`,
+      swipeResetBtn: 'Swipe again',
+      swipeTopVideoFallback: 'Top video',
     },
     hashtagResult: {
       heading: 'Hashtags',
@@ -624,7 +651,7 @@ export const en: LocaleMessages = {
       analyzerText:
         'Connect AIBrand MCP to Gemini, ChatGPT, or Claude to run brand and channel research, and browse analysis history.',
       brandModesTitle: '2 Modes in Analyze',
-      brandModesText: 'Switch between Connect MCP (setup links for your AI assistant) and Analysis History.',
+      brandModesText: 'Switch between Brand Scout and Analysis History.',
       brandChatTitle: 'Connect Your AI Assistant',
       brandChatText:
         'Copy your MCP Server URL or open Gemini, ChatGPT, or Claude connectors to link your AIBrand tools.',

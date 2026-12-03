@@ -102,7 +102,8 @@ export const vi = {
   },
   mcpOAuth: {
     title: 'Cấp quyền kết nối MCP',
-    subtitle: 'Một ứng dụng MCP bên ngoài đang yêu cầu quyền sử dụng các công cụ phân tích brand, kênh và reel của bạn.',
+    subtitle:
+      'Một ứng dụng MCP bên ngoài đang yêu cầu quyền sử dụng các công cụ phân tích brand, kênh và reel của bạn.',
     clientLabel: 'Ứng dụng',
     redirectLabel: 'Redirect URI',
     scopeLabel: 'Phạm vi',
@@ -117,6 +118,9 @@ export const vi = {
     keywordsLabel: 'Từ khoá đúng brand',
     keywordsHint: 'Các từ khoá đại diện cho nhân hiệu (cách nhau bởi dấu phẩy), dùng để tìm nội dung đúng định hướng.',
     keywordsPlaceholder: 'VD: skincare tối giản, chăm da khoa học, routine 5 phút',
+    likedBrandsLabel: 'Kênh Brand đã thích',
+    likedBrandsHint: 'Các kênh bạn đã quẹt phải chọn làm tham chiếu cho Brand Profile.',
+    removeLikedBrandAria: (name: string): string => `Xoá ${name} khỏi Brand đã thích`,
     questions: [
       {
         key: 'identity' as const,
@@ -324,6 +328,12 @@ export const vi = {
     historyFilteredEmpty: 'Không có lần chạy phù hợp.',
     goToLibraryBtn: 'Chọn chủ đề trong Thư viện để chạy',
     brandAssistant: {
+      scoutTab: 'Brand Scout',
+      scoutPrompt: 'Bạn muốn tập trung vào brand nào?',
+      scoutPlaceholder: 'VD: skincare tối giản, cà phê đặc sản, AI cho creator…',
+      scoutSubmit: 'Brand Scout',
+      scoutLoading: 'Đang phân tích…',
+      scoutError: 'Không thể kết nối Brand Scout.',
       tabLabel: 'Tích hợp Trợ lý',
       historyTab: 'Lịch sử phân tích',
       title: 'Tích hợp Trợ lý',
@@ -438,6 +448,24 @@ export const vi = {
       addCreatorTitle: 'Thêm kênh vào Thư viện',
       analyzeCreatorsAria: 'Phân tích các kênh',
       analyzeCreatorsTitle: 'Phân tích creator & video',
+      swipeViewLabel: 'Quẹt chọn',
+      listViewLabel: 'Danh sách',
+      swipeLikeStamp: 'THÍCH',
+      swipeSkipStamp: 'BỎ QUA',
+      swipeSkipBtn: 'Bỏ qua',
+      swipeUndoBtn: 'Hoàn tác',
+      swipeLikeBtn: 'Thích',
+      swipeHint: 'Quẹt trái để bỏ qua · Quẹt phải để lưu vào Brand Profile',
+      swipeSavedToast: (name: string): string => `Đã lưu ${name} vào Brand Profile`,
+      swipeDoneHeading: 'Đã duyệt xong danh sách!',
+      swipeStreamingHeading: 'Đang phân tích thêm kênh…',
+      swipeStreamingSummary: (liked: number, loaded: number): string =>
+        `Đã lưu ${liked} kênh từ ${loaded} kênh đã tải. Các kênh tiếp theo sẽ tự động xuất hiện.`,
+      swipeDoneSummary: (liked: number, total: number): string =>
+        `Đã lưu ${liked}/${total} kênh yêu thích vào Brand Profile.`,
+      swipeAnalyzeLikedBtn: (count: number): string => `Phân tích ${count} kênh đã thích`,
+      swipeResetBtn: 'Quẹt lại từ đầu',
+      swipeTopVideoFallback: 'Video nổi bật',
     },
     hashtagResult: {
       heading: 'Hashtag',
@@ -626,7 +654,7 @@ export const vi = {
       analyzerText:
         'Kết nối AIBrand MCP với Gemini, ChatGPT hoặc Claude để nghiên cứu nhân hiệu, kênh đối thủ và xem lịch sử phân tích.',
       brandModesTitle: '2 chế độ trong Phân tích',
-      brandModesText: 'Chuyển giữa Kết nối MCP (hướng dẫn liên kết trợ lý AI) và Lịch sử phân tích.',
+      brandModesText: 'Chuyển giữa Brand Scout và Lịch sử phân tích.',
       brandChatTitle: 'Kết nối trợ lý AI của bạn',
       brandChatText:
         'Sao chép URL máy chủ MCP hoặc mở trang kết nối của Gemini, ChatGPT, Claude để liên kết công cụ AIBrand.',

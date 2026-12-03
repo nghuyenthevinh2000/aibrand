@@ -8,7 +8,7 @@ import { ReelHistoryCard } from '../analysis/modes/ReelHistoryMode';
 import type { Job, JobKind, JobSummary, Topic } from '../analysis/types';
 import { useLocale } from '../locales';
 
-import { BrandAssistant } from './BrandAssistant';
+import { BrandAssistant, type AnalyzerViewMode } from './BrandAssistant';
 
 type AnalyzerTabProps = {
   blocked: boolean;
@@ -25,13 +25,11 @@ type AnalyzerTabProps = {
   onCopyTopic: (topic: Topic, sheetName: string, key: string) => void;
   onCopyEdit?: (topic: Topic, sheetName: string, key: string) => void;
   onAddCreator: (creator: { name: string; url: string; platform?: string }) => void;
+  onRunBrandAnalysis?: (focus: string, keywords: string[]) => void;
   onAnalyzeCreators?: (creators: { name: string; url: string; platform?: string }[], sheetName: string) => void;
   onAnalyzeVideo?: (topic: Topic) => void;
   onGoToLibrary: () => void;
-  forceView?: 'chat' | 'history' | null;
-  mcpUrl?: string;
-  onOpenMcpOAuth?: () => void;
-  mcpClientLoading?: boolean;
+  forceView?: 'scout' | 'history' | null;
 };
 
 type ResultsSectionProps = {
@@ -51,6 +49,7 @@ type ResultsSectionProps = {
   onCopyTopic: (topic: Topic, sheetName: string, key: string) => void;
   onCopyEdit?: (topic: Topic, sheetName: string, key: string) => void;
   onAddCreator: (creator: { name: string; url: string; platform?: string }) => void;
+  onRunBrandAnalysis?: (focus: string, keywords: string[]) => void;
   onAnalyzeCreators?: (creators: { name: string; url: string; platform?: string }[], sheetName: string) => void;
   onAnalyzeVideo?: (topic: Topic) => void;
   highlighted?: boolean;
@@ -204,35 +203,45 @@ export const AnalyzerTab: React.FC<AnalyzerTabProps> = ({
   onCopyTopic,
   onCopyEdit,
   onAddCreator,
+  onRunBrandAnalysis,
   onAnalyzeCreators,
   onAnalyzeVideo,
   onGoToLibrary,
   forceView = null,
-  mcpUrl,
-  onOpenMcpOAuth,
-  mcpClientLoading = false,
 }) => {
   const { t } = useLocale();
   const m = t.analyzer;
-  const [activeView, setActiveView] = useState<'chat' | 'history'>(() => (jobId || starting ? 'history' : 'chat'));
-  const showHistory =
-    forceView === 'chat' ? false : forceView === 'history' || activeView === 'history' || starting || Boolean(jobId);
+  const [activeView, setActiveView] = useState<AnalyzerViewMode>(() => (jobId || starting ? 'history' : 'scout'));
+  const isKeywordJob = (job?.job_kind ?? 'profile') === 'keyword';
+  const effectiveView: AnalyzerViewMode =
+    forceView === 'scout'
+      ? 'scout'
+      : forceView === 'history'
+        ? 'history'
+        : activeView === 'scout' && (starting || !jobId || !job || isKeywordJob)
+          ? 'scout'
+          : starting || Boolean(jobId)
+            ? 'history'
+            : activeView;
+  const showResults =
+    effectiveView === 'history' ||
+    (effectiveView === 'scout' && (starting || Boolean(jobId && (!job || isKeywordJob))));
 
   return (
     <>
       <BrandAssistant
-        showHistory={showHistory}
-        onSelectHistory={() => setActiveView('history')}
-        onSelectChat={() => {
-          setActiveView('chat');
-          if (jobId) onSelectJob(null);
+        activeView={effectiveView}
+        showHistory={effectiveView === 'history'}
+        blocked={blocked}
+        onSelectScout={() => {
+          setActiveView('scout');
+          if (jobId && job?.job_kind !== 'keyword') onSelectJob(null);
         }}
-        mcpUrl={mcpUrl}
-        onOpenMcpOAuth={onOpenMcpOAuth}
-        mcpClientLoading={mcpClientLoading}
+        onSelectHistory={() => setActiveView('history')}
+        onRunBrandAnalysis={onRunBrandAnalysis}
       />
 
-      {showHistory && (
+      {showResults && (
         <div id="results" style={{ display: 'contents' }}>
           {error && <div className="alert error">{error}</div>}
           {starting ? (

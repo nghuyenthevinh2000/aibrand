@@ -24,6 +24,7 @@ import { apiFetch, apiJson } from '../api';
 import { BRAND_PROFILE_KEY, cacheBrandProfile } from '../brandProfile';
 import { AnalyzerTab } from '../components/AnalyzerTab';
 import { AuthModal } from '../components/AuthModal';
+import { McpGuideCard } from '../components/BrandAssistant';
 import { BrandPanel } from '../components/BrandPanel';
 import { DailyNotificationsPanel } from '../components/DailyNotificationsPanel';
 import { MediaPanel } from '../components/MediaPanel';
@@ -422,9 +423,10 @@ const Home: React.FC = () => {
   const [authReady, setAuthReady] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
+  const [showMcpGuide, setShowMcpGuide] = useState(false);
   // Seen-flag is per account: tour always shows unless the user marks "Đã rõ hướng dẫn" in Profile.
   const [tourDismissed, setTourDismissed] = useState(false);
-  const [tourView, setTourView] = useState<'chat' | 'history' | null>(null);
+  const [tourView, setTourView] = useState<'scout' | 'history' | null>(null);
   const [, setTourSync] = useState(0);
   const [videoBalance, setVideoBalance] = useState<number | null>(null);
 
@@ -461,8 +463,8 @@ const Home: React.FC = () => {
     : history;
   const tourSteps = useMemo<TourStep[]>(() => {
     const s = t.tour.steps;
-    const showChat = () => {
-      setTourView('chat');
+    const showScout = () => {
+      setTourView('scout');
       setJobId(null);
       setJob(null);
     };
@@ -492,21 +494,14 @@ const Home: React.FC = () => {
         target: '.tabbar-btn:nth-child(1)',
         title: s.analyzerTitle,
         text: s.analyzerText,
-        onEnter: showChat,
+        onEnter: showScout,
       },
       {
         tab: 'analyzer',
         target: '#brand-assistant .brand-mode-tabs',
         title: s.brandModesTitle,
         text: s.brandModesText,
-        onEnter: showChat,
-      },
-      {
-        tab: 'analyzer',
-        target: '#brand-assistant .mcp-guide-links',
-        title: s.brandChatTitle,
-        text: s.brandChatText,
-        onEnter: showChat,
+        onEnter: showScout,
       },
       {
         tab: 'analyzer',
@@ -556,7 +551,7 @@ const Home: React.FC = () => {
         target: '.tabbar-btn:nth-child(2)',
         title: s.libraryTitle,
         text: s.libraryText,
-        onEnter: showChat,
+        onEnter: showScout,
       },
       {
         tab: 'library',
@@ -604,6 +599,12 @@ const Home: React.FC = () => {
         target: 'section.panel.profile',
         title: s.accountTitle,
         text: s.accountText,
+      },
+      {
+        tab: 'profile',
+        target: 'section.panel.profile .mcp-guide-btn',
+        title: s.brandChatTitle,
+        text: s.brandChatText,
       },
       {
         tab: 'profile',
@@ -1010,8 +1011,53 @@ const Home: React.FC = () => {
     };
   }, []);
 
+  const [libraryScoutFocus, setLibraryScoutFocus] = useState('');
+  const [libraryScouting, setLibraryScouting] = useState(false);
+
+  const runBrandAnalysisFromKeywords = (focus: string, keywords: string[]) => {
+    const seen = new Set<string>();
+    const allQueries = [focus, ...keywords]
+      .map((k) => k.trim())
+      .filter((k) => {
+        if (!k) return false;
+        const low = k.toLowerCase();
+        if (seen.has(low)) return false;
+        seen.add(low);
+        return true;
+      });
+    const targets = allQueries.map((q) => ({ name: q, url: q }));
+    if (!targets.length) return;
+    run([{ name: focus, slug: focus, targets }], focus, 'keyword');
+  };
+
+  async function handleLibraryScoutSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const focus = libraryScoutFocus.trim();
+    if (!focus || libraryScouting || blocked) return;
+    setLibraryScouting(true);
+    setError(null);
+    try {
+      const res = await apiJson<{ ok: boolean; focus?: string; keywords?: string[]; error?: string }>(
+        '/api/brand-scout',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ focus, language: locale }),
+        },
+      );
+      const keywords = Array.isArray(res.keywords) ? res.keywords.filter(Boolean) : [];
+      if (!res.ok) throw new Error(res.error || t.analyzer.brandAssistant.scoutError);
+      setLibraryScoutFocus('');
+      runBrandAnalysisFromKeywords(res.focus || focus, keywords);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setLibraryScouting(false);
+    }
+  }
+
   useEffect(() => {
-    if (!jobId || !user) return;
+    if (!jobId || !authReady) return;
     if (tourDemoJobs[jobId]) {
       setJob(tourDemoJobs[jobId]);
       return;
@@ -1030,8 +1076,10 @@ const Home: React.FC = () => {
         stopped = true;
         const status = (err as { status?: number })?.status;
         if (query.get('job_id') === jobId && (status === 401 || status === 403 || status === 404)) {
-          resetUserSessionState();
-          void signOut(auth);
+          if (user) {
+            resetUserSessionState();
+            void signOut(auth);
+          }
           setShowAuthModal(true);
           return;
         }
@@ -1045,7 +1093,7 @@ const Home: React.FC = () => {
       window.clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId, user?.uid]);
+  }, [jobId, authReady, user?.uid]);
 
   const running = job ? !TERMINAL.has(job.status) : false;
   const hasRunningInHistory = useMemo(() => history.some((j) => !TERMINAL.has(j.status)), [history]);
@@ -1111,7 +1159,7 @@ const Home: React.FC = () => {
     kind: JobKind = 'profile',
     opts?: { background?: boolean; label?: string },
   ) {
-    if (!user) {
+    if (!user && kind !== 'keyword') {
       setShowAuthModal(true);
       return;
     }
@@ -1304,8 +1352,8 @@ const Home: React.FC = () => {
             <div className="empty">
               <p className="muted">{t.authGate.checking}</p>
             </div>
-          ) : !user ? (
-            <section className="panel" id={tab === 'analyzer' ? 'results' : undefined}>
+          ) : !user && tab !== 'analyzer' ? (
+            <section className="panel">
               <div className="empty">
                 <span className="gate-icon">🔒</span>
                 <h2>{t.authGate.title}</h2>
@@ -1359,7 +1407,7 @@ const Home: React.FC = () => {
                 </button>
               </div>
             </section>
-          ) : tab === 'profile' ? (
+          ) : tab === 'profile' && user ? (
             <>
               <section className="panel profile">
                 <div className="profile-head">
@@ -1397,6 +1445,13 @@ const Home: React.FC = () => {
                     </>
                   )}
                 </dl>
+                <button
+                  type="button"
+                  className="ghost profile-btn mcp-guide-btn"
+                  onClick={() => setShowMcpGuide(true)}
+                >
+                  {t.analyzer.brandAssistant.tabLabel}
+                </button>
                 <button
                   type="button"
                   className={`${tourDone ? 'primary' : 'ghost'} profile-btn`}
@@ -1595,6 +1650,31 @@ const Home: React.FC = () => {
             />
           ) : tab === 'library' ? (
             <>
+              <section className="panel" id="library-brand-scout">
+                <h2>{t.analyzer.brandAssistant.scoutTab}</h2>
+                <p className="muted count" style={{ marginBottom: 'var(--space-2)' }}>
+                  {t.analyzer.brandAssistant.scoutPrompt}
+                </p>
+                <form className="row" onSubmit={handleLibraryScoutSubmit}>
+                  <input
+                    type="text"
+                    className="text-input"
+                    placeholder={t.analyzer.brandAssistant.scoutPlaceholder}
+                    aria-label={t.analyzer.brandAssistant.scoutPrompt}
+                    value={libraryScoutFocus}
+                    onChange={(e) => setLibraryScoutFocus(e.target.value)}
+                    disabled={libraryScouting}
+                  />
+                  <button
+                    type="submit"
+                    className="primary small"
+                    disabled={blocked || libraryScouting || !libraryScoutFocus.trim()}
+                  >
+                    {libraryScouting ? t.analyzer.brandAssistant.scoutLoading : t.analyzer.brandAssistant.scoutSubmit}
+                  </button>
+                </form>
+              </section>
+
               <section className="panel" id="import">
                 <h2>{t.library.importTitle}</h2>
                 <button className="picker" type="button" onClick={() => fileRef.current?.click()} disabled={busy}>
@@ -1992,6 +2072,7 @@ const Home: React.FC = () => {
               onCopyTopic={handleCopyTopic}
               onCopyEdit={handleCopyEdit}
               onAddCreator={handleAddCreator}
+              onRunBrandAnalysis={runBrandAnalysisFromKeywords}
               onAnalyzeCreators={(creators, sheetName) => {
                 const targets = creators.map((c) => ({ name: c.name, url: c.url }));
                 if (!targets.length) return;
@@ -2177,6 +2258,33 @@ const Home: React.FC = () => {
                 {t.common.close}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showMcpGuide && (
+        <div className="payment-backdrop" onClick={() => setShowMcpGuide(false)}>
+          <div
+            className="payment-sheet mcp-guide-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.analyzer.brandAssistant.title}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="payment-sheet-head">
+              <div className="payment-sheet-title">
+                <h3>{t.analyzer.brandAssistant.title}</h3>
+              </div>
+              <button
+                type="button"
+                className="payment-close-btn"
+                aria-label={t.common.close}
+                onClick={() => setShowMcpGuide(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <McpGuideCard hideTitle />
           </div>
         </div>
       )}

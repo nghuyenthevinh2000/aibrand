@@ -304,7 +304,7 @@ def _search_brand_viral_content(
 
 
 def _list_saved_channels(user_id: str = "default", query: Optional[str] = None) -> Dict[str, Any]:
-    from backend.profiles import PROFILE_STORE
+    from backend.social_profiles import PROFILE_STORE
 
     return {"topics": PROFILE_STORE.list_topics(user_id=user_id, query=query)}
 
@@ -497,7 +497,7 @@ def _save_library_channels(
     if not isinstance(channels, list) or not channels:
         raise ValueError("channels must be a non-empty list.")
 
-    from backend.profiles import PROFILE_STORE
+    from backend.social_profiles import PROFILE_STORE
 
     topic = PROFILE_STORE.upsert_topic(name=clean_topic, targets=channels, user_id=user_id)
     return {"ok": True, "user_id": user_id, "topic": topic}

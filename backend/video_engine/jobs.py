@@ -18,7 +18,7 @@ from backend.telemetry import profiling
 from backend.credits import CREDIT_STORE, RATE_PER_SEC_MICRO, get_rate_per_sec_micro
 from backend.db import ro, tx
 from backend.media import MEDIA_STORE
-from backend.profiles import now_iso
+from tools.common.clock import now_iso
 from backend.video_engine.edit import edit_video, extract_reference_url, plan_edit_video
 from backend.video_engine.generate import generate_video, get_video_duration
 from backend.video_engine.templates import (

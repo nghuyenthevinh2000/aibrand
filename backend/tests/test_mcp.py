@@ -327,7 +327,7 @@ class TestAnalysisTools(unittest.TestCase):
                 recorded["topic_call"] = (name, targets, user_id)
                 return {"name": name, "slug": "skincare", "targets": targets or []}
 
-        fake_profiles = types.ModuleType("backend.profiles")
+        fake_profiles = types.ModuleType("backend.social_profiles")
         fake_profiles.PROFILE_STORE = _FakeProfileStore()
 
         class _FakeConn:
@@ -383,7 +383,7 @@ class TestAnalysisTools(unittest.TestCase):
         with patch.dict(
             sys.modules,
             {
-                "backend.profiles": fake_profiles,
+                "backend.social_profiles": fake_profiles,
                 "backend.db": fake_db,
                 "backend.store": fake_store,
                 "tools.loop.viral_analyzer.video_research.pipeline": fake_video_pipeline,

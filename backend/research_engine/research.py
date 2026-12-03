@@ -26,7 +26,7 @@ from backend.errors import (
     handle_acp_error,
     handle_glasser_error,
 )
-from backend.profiles import (
+from backend.social_profiles import (
     _normalize_target,
     clean_name,
     facebook_handle,

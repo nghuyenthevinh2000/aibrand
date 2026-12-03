@@ -7,7 +7,7 @@ import uuid
 
 from backend import blobs
 from backend.db import ro, tx
-from backend.profiles import now_iso
+from tools.common.clock import now_iso
 
 ALLOWED_MIMES = {
     "image/jpeg": ".jpg",

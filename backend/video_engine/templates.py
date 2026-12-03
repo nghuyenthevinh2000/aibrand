@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 import uuid
 
 from backend.db import ro, tx
-from backend.profiles import now_iso
+from tools.common.clock import now_iso
 
 WORKSPACE = Path(__file__).resolve().parents[2]
 TEMPLATES_DIR = WORKSPACE / ".agents/skills/video-editing/scripts/video_engine/templates"

@@ -263,7 +263,7 @@ def _setup_test_env(dsn: Optional[str] = None) -> str:
 
 def _seed_db_fixtures(user_id: str = DEFAULT_PROF_USER_ID) -> Dict[str, Any]:
     from backend.credits import CREDIT_STORE
-    from backend.profiles import PROFILE_STORE
+    from backend.social_profiles import PROFILE_STORE
     from backend.store import JobStore, now_iso
 
     store = JobStore()
@@ -315,7 +315,7 @@ def _seed_db_fixtures(user_id: str = DEFAULT_PROF_USER_ID) -> Dict[str, Any]:
 def run_db_context(iterations: int, collector: MetricsCollector) -> List[str]:
     from backend.credits import CREDIT_STORE
     from backend.db import ro
-    from backend.profiles import PROFILE_STORE
+    from backend.social_profiles import PROFILE_STORE
     from backend.store import JobStore
 
     fx = _seed_db_fixtures()

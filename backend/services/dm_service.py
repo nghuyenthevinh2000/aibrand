@@ -38,7 +38,7 @@ from tools.facebook_agent.dm_crawl.crawler import (
 )
 from tools.common.clock import now_iso
 from backend.db import init_schema, tx, ro
-from backend.profiles import SocialProfileStore
+from backend.social_profiles import SocialProfileStore
 
 logger = logging.getLogger("dm_service")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")

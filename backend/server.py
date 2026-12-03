@@ -52,7 +52,7 @@ from backend.video_engine.templates import (  # noqa: E402
 )
 from backend.video_engine import get_video_duration  # noqa: E402
 import uuid
-from backend.profiles import PROFILE_STORE, detect_platform, now_iso  # noqa: E402
+from backend.social_profiles import PROFILE_STORE, detect_platform, now_iso  # noqa: E402
 from backend.mcp import (  # noqa: E402
     OAUTH_STORE,
     authorization_server_metadata,
@@ -1171,7 +1171,7 @@ class Handler(BaseHTTPRequestHandler):
                     _json(self, 200, cached_scout[1])
                     return
                 from backend.agent import chat_completion as qwen_chat_completion
-                from backend.profiles import is_social_url
+                from backend.social_profiles import is_social_url
 
                 resolved_focus = focus
                 qwen_input = focus

@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 import uuid
 
 from backend.db import ro, tx
-from backend.profiles import PROFILE_STORE
+from backend.social_profiles import PROFILE_STORE
 from backend.research_engine.research import configured_agent, create_job
 from backend.services.dm_service import get_credentials, send_messenger_reply
 from backend.store import now_iso

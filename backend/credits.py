@@ -7,7 +7,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 from backend.db import ro, tx
-from backend.profiles import now_iso
+from tools.common.clock import now_iso
 from backend.video_engine import _load_env, get_video_duration
 
 

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import openpyxl
 
-from backend.profiles import (
+from backend.social_profiles import (
     SocialProfileStore,
     facebook_handle,
     is_facebook_url,
@@ -1955,7 +1955,7 @@ class BackendTests(unittest.TestCase):
     def test_temp_user_saves_and_claims_on_login(self):
         import io
         from backend import server
-        from backend.profiles import PROFILE_STORE
+        from backend.social_profiles import PROFILE_STORE
         from backend.user_profile import USER_PROFILE_STORE
 
         class FakeHandler(server.Handler):
@@ -2332,7 +2332,7 @@ class BackendTests(unittest.TestCase):
         import io
         from contextlib import contextmanager
         from backend import server
-        from backend.profiles import detect_platform, social_handle
+        from backend.social_profiles import detect_platform, social_handle
 
         self.assertEqual(detect_platform("https://www.youtube.com/@drericberg"), "youtube")
         self.assertEqual(social_handle("https://www.youtube.com/@drericberg"), ("drericberg", "https://www.youtube.com/@drericberg"))
@@ -2381,7 +2381,7 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(any("INSERT INTO saved_reels" in sql for sql, _ in executed))
 
     def test_multi_platform_url_helpers_and_workbook(self):
-        from backend.profiles import _normalize_target, is_social_url
+        from backend.social_profiles import _normalize_target, is_social_url
         from tools.loop.viral_analyzer.video_research.pipeline import (
             canonicalize_reel_url,
             extract_video_id,
@@ -2648,7 +2648,7 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(snap["sheets"][0]["topics"][0]["platform"], "youtube")
 
     def test_facebook_share_resolution_validation_and_not_found_notice(self):
-        from backend.profiles import SocialProfileStore
+        from backend.social_profiles import SocialProfileStore
         from tools.loop.viral_analyzer import platforms
         from tools.loop.viral_analyzer.profile_research.pipeline import run_profile_research
 

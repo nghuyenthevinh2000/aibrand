@@ -74,7 +74,7 @@ def run_critical_path_benchmark(
     executes quickly while preserving exact serial/parallel stage ratios and concurrency behavior.
     """
     from backend import server
-    from backend.profiles import PROFILE_STORE
+    from backend.social_profiles import PROFILE_STORE
     from backend.user_profile import USER_PROFILE_STORE
     from tools.loop.viral_analyzer import cache, runtime
     from tools.loop.viral_analyzer.keyword_research import pipeline as kw_pipeline

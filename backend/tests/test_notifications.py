@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from backend import notifications
-from backend.profiles import PROFILE_STORE
+from backend.social_profiles import PROFILE_STORE
 from backend.services.dm_service import link_psid_to_user
 
 

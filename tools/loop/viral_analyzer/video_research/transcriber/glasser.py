@@ -34,6 +34,13 @@ def fetch_reel_transcript(
     """Fetch transcript for a supported video URL via Glasser ScrapeCreators with DB cache."""
     if not reel_url:
         return None
+    if platforms._is_short_redirect_url(reel_url) or not platforms.resolve_transcript_endpoint(reel_url):
+        prev_vid = platforms.extract_video_id(reel_url)
+        canon = platforms.canonicalize_reel_url(reel_url, resolve_redirects=True)
+        if canon and canon[0] != reel_url:
+            reel_url = canon[0]
+            if not video_id or (prev_vid and video_id == prev_vid):
+                video_id = platforms.extract_video_id(reel_url)
     resolved = platforms.resolve_transcript_endpoint(reel_url)
     if not resolved:
         return None

@@ -2009,6 +2009,127 @@ class BackendTests(unittest.TestCase):
                 with self.assertRaises(ValueError, msg=bad_url):
                     store.add_profile("Sở thích", bad_url, "Test", user_id="u_test")
 
+    def test_short_url_resolution_html_canonical_and_query_ignore(self):
+        from tools.loop.viral_analyzer import platforms
+
+        self.assertFalse(
+            platforms._is_short_redirect_url(
+                "https://www.facebook.com/reel/1531981332114998?share_url=https%3A%2F%2Fwww.facebook.com%2Fshare%2Fv%2F1JovfM3WvC%2F"
+            )
+        )
+        self.assertTrue(platforms._is_short_redirect_url("https://www.facebook.com/share/v/1JovfM3WvC/"))
+
+        class _FakeResp:
+            def __init__(self, headers, body=b""):
+                self.headers = headers
+                self._body = body
+
+            def read(self, _n=-1):
+                return self._body
+
+        class _FakeOpener:
+            def __init__(self, responses):
+                self._responses = list(responses)
+
+            def open(self, req, timeout=8.0):
+                return self._responses.pop(0)
+
+        html_body = b'<html><head><meta property="og:url" content="https://www.facebook.com/reel/1531981332114998/"/></head></html>'
+        with mock.patch("urllib.request.build_opener", return_value=_FakeOpener([_FakeResp({}, html_body)])):
+            self.assertEqual(
+                platforms.resolve_short_url("https://www.facebook.com/share/v/1JovfM3WvC/"),
+                "https://www.facebook.com/reel/1531981332114998/",
+            )
+
+        l_php_resp = _FakeResp({"Location": "https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.facebook.com%2Freel%2F999888777"})
+        with mock.patch("urllib.request.build_opener", return_value=_FakeOpener([l_php_resp])):
+            self.assertEqual(
+                platforms.resolve_short_url("https://www.facebook.com/share/v/1AbCdEf/"),
+                "https://www.facebook.com/reel/999888777",
+            )
+
+    def test_fetch_reel_transcript_resolves_short_url(self):
+        from tools.loop.viral_analyzer import platforms
+        from tools.loop.viral_analyzer.video_research.transcriber import glasser
+
+        seen = {}
+
+        def _fake_glasser(provider, endpoint, version, payload, idempotency_key, out_file, timeout=35.0, sub_action=None):
+            seen["payload"] = payload
+            seen["endpoint"] = endpoint
+            Path(out_file).write_text(json.dumps({"transcript": "Hello from short link"}), encoding="utf-8")
+            return {"ok": True, "http_status": 200, "not_found": False}
+
+        with mock.patch.object(
+            platforms,
+            "resolve_short_url",
+            return_value="https://www.facebook.com/reel/1531981332114998",
+        ), mock.patch.object(glasser, "get_cached_transcript", return_value=None), mock.patch.object(
+            glasser, "save_cached_transcript"
+        ), mock.patch(
+            "backend.telemetry.cost_control.run_glasser_tracked", side_effect=_fake_glasser
+        ):
+            tr = glasser.fetch_reel_transcript("https://www.facebook.com/share/v/1JovfM3WvC/")
+        self.assertEqual(tr, "Hello from short link")
+        self.assertEqual(seen["payload"]["url"], "https://www.facebook.com/reel/1531981332114998")
+        self.assertEqual(seen["endpoint"], "/v1/facebook/post/transcript")
+
+    def test_transcribe_local_fallback_uses_cloud_asr_without_local_fallback(self):
+        from tools.loop.viral_analyzer.video_research import pipeline as reel_research
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            vid_path = Path(tmpdir) / "clip.mp4"
+            vid_path.write_bytes(b"mp4")
+            (Path(tmpdir) / "clip_chunk_000.wav").write_bytes(b"wav0")
+            (Path(tmpdir) / "clip_chunk_001.wav").write_bytes(b"wav1")
+
+            class _FakeCloud:
+                def is_configured(self):
+                    return True
+
+                def transcribe_audio(self, p):
+                    return {"transcript": f"cloud:{p.name}"}
+
+            with mock.patch(
+                "tools.loop.viral_analyzer.video_research.transcriber.transcriber.extract_audio_ffmpeg",
+                return_value=True,
+            ), mock.patch.object(
+                reel_research.subprocess, "run", return_value=mock.Mock(returncode=0)
+            ), mock.patch(
+                "tools.loop.viral_analyzer.video_research.transcriber.cloud.CloudTranscriber",
+                return_value=_FakeCloud(),
+            ), mock.patch(
+                "tools.loop.viral_analyzer.cache.save_cached_transcript"
+            ) as mock_save:
+                out = reel_research._transcribe_local_fallback(
+                    vid_path, "123", "https://www.facebook.com/reel/123", lambda _m: None
+                )
+            self.assertEqual(out, "cloud:clip_chunk_000.wav cloud:clip_chunk_001.wav")
+            mock_save.assert_called_once_with(
+                "123", "cloud:clip_chunk_000.wav cloud:clip_chunk_001.wav",
+                url="https://www.facebook.com/reel/123", platform="facebook",
+            )
+
+            # When CloudTranscriber is unconfigured or fails, never fall back to local CPU ASR
+            (Path(tmpdir) / "clip_chunk_000.wav").write_bytes(b"wav0")
+
+            class _FakeUnconfiguredCloud:
+                def is_configured(self):
+                    return False
+
+            with mock.patch(
+                "tools.loop.viral_analyzer.video_research.transcriber.cloud.CloudTranscriber",
+                return_value=_FakeUnconfiguredCloud(),
+            ), mock.patch(
+                "tools.loop.viral_analyzer.video_research.transcriber.local.UnifiedTranscriber",
+                side_effect=AssertionError("local ASR must not be invoked"),
+            ):
+                self.assertIsNone(
+                    reel_research._transcribe_local_fallback(
+                        vid_path, "123", "https://www.facebook.com/reel/123", lambda _m: None
+                    )
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

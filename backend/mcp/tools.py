@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 import re
@@ -11,6 +12,7 @@ import uuid
 
 from backend.mcp.server import MCPServer
 
+logger = logging.getLogger(__name__)
 WORKSPACE = Path(__file__).resolve().parents[2]
 _SUPPORTED_PLATFORMS = {"facebook", "tiktok", "instagram", "youtube"}
 
@@ -417,7 +419,12 @@ def _get_reel_transcript(reel_url: str) -> Dict[str, Any]:
     if not clean_input:
         raise ValueError("reel_url is required.")
 
-    from tools.loop.viral_analyzer.platforms import canonicalize_reel_url, detect_platform, extract_video_id
+    from tools.loop.viral_analyzer.platforms import (
+        _is_short_redirect_url,
+        canonicalize_reel_url,
+        detect_platform,
+        extract_video_id,
+    )
     from tools.loop.viral_analyzer.video_research.transcriber import fetch_reel_transcript
 
     canon_res = canonicalize_reel_url(clean_input)
@@ -429,12 +436,29 @@ def _get_reel_transcript(reel_url: str) -> Dict[str, Any]:
         platform = detected if detected != "web" else "facebook"
     vid = extract_video_id(clean_url)
     transcript = fetch_reel_transcript(clean_url, video_id=vid)
-    return {
+    unresolved_short = _is_short_redirect_url(clean_url)
+    if not transcript and not unresolved_short:
+        from tools.loop.viral_analyzer.video_research.collect import _download_reel_video
+        from tools.loop.viral_analyzer.video_research.pipeline import _transcribe_local_fallback
+
+        video_path = _download_reel_video(clean_url, vid, logger.info)
+        if video_path:
+            try:
+                transcript = _transcribe_local_fallback(video_path, vid, clean_url, logger.info)
+            finally:
+                try:
+                    video_path.unlink()
+                except OSError:
+                    pass
+    out: Dict[str, Any] = {
         "reel_url": clean_url,
         "video_id": vid,
         "platform": platform,
         "transcript": transcript or "",
     }
+    if unresolved_short:
+        out["warning"] = "Could not resolve short link to a canonical video URL."
+    return out
 
 
 def _save_library_channels(

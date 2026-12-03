@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import subprocess
+import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.acp import ACPClient, ACPError
@@ -430,29 +433,24 @@ def analyze_video_visuals(
             pass
 
 
-_LOCAL_TRANSCRIBER: Any = None
-
-
-def _get_local_transcriber() -> Any:
-    global _LOCAL_TRANSCRIBER
-    if _LOCAL_TRANSCRIBER is None:
-        from tools.loop.viral_analyzer.video_research.transcriber.local import UnifiedTranscriber
-        _LOCAL_TRANSCRIBER = UnifiedTranscriber()
-    return _LOCAL_TRANSCRIBER
-
-
 def _transcribe_local_fallback(
     video_path: Path,
     vid: Optional[str],
     clean_url: str,
     log: Callable[[str], None],
 ) -> Optional[str]:
-    """Run local ASR on an already-downloaded reel video when Glasser transcript is unavailable."""
+    """Run Cloud ASR on an already-downloaded reel video when Glasser transcript is unavailable."""
     audio_path = video_path.with_suffix(".wav")
     chunk_paths: List[Path] = []
     try:
         from tools.loop.viral_analyzer.cache import save_cached_transcript
+        from tools.loop.viral_analyzer.video_research.transcriber.cloud import CloudTranscriber
         from tools.loop.viral_analyzer.video_research.transcriber.transcriber import extract_audio_ffmpeg, ffmpeg_bin
+
+        cloud = CloudTranscriber()
+        if not cloud.is_configured():
+            log("Cloud ASR chưa được cấu hình; bỏ qua transcript ASR.")
+            return None
 
         if not extract_audio_ffmpeg(video_path, audio_path, max_duration_sec=300):
             return None
@@ -473,23 +471,25 @@ def _transcribe_local_fallback(
         chunk_paths = sorted(video_path.parent.glob(f"{video_path.stem}_chunk_*.wav"))
         targets = chunk_paths if (proc.returncode == 0 and chunk_paths) else [audio_path]
 
-        transcriber = _get_local_transcriber()
-        parts: List[str] = []
-        for idx, part_path in enumerate(targets, 1):
-            log(f"Đang chạy transcript local đoạn {idx}/{len(targets)}...")
-            result = transcriber.transcribe_audio(part_path)
-            chunk_text = str(result.get("transcript") or result.get("text") or "").strip()
-            if chunk_text:
-                parts.append(chunk_text)
+        log(f"Đang chạy cloud ASR cho {len(targets)} đoạn...")
+
+        def _run_cloud(part_path: Path) -> str:
+            res = cloud.transcribe_audio(part_path)
+            return str(res.get("transcript") or res.get("text") or "").strip()
+
+        with ThreadPoolExecutor(max_workers=min(4, len(targets))) as executor:
+            parts = [t for t in executor.map(_run_cloud, targets) if t]
 
         text = " ".join(parts).strip()
         if text:
-            log(f"Đã trích xuất transcript local ({len(text)} ký tự).")
+            log(f"Đã trích xuất transcript ASR ({len(text)} ký tự).")
             if vid:
-                save_cached_transcript(vid, text, url=clean_url)
+                detected = detect_platform(clean_url)
+                platform = detected if detected != "web" else "facebook"
+                save_cached_transcript(vid, text, url=clean_url, platform=platform)
             return text
     except Exception as exc:
-        log(f"Không thể chạy transcript local: {exc}")
+        log(f"Cloud ASR thất bại ({type(exc).__name__}: {exc})")
     finally:
         for p in [audio_path, *chunk_paths]:
             if p.exists():
@@ -585,6 +585,16 @@ def research_single_reel(
                 else:
                     _log(f"Chưa phân tích được hình ảnh; giữ video tạm để kiểm tra: {video_path}")
         else:
+            if not transcript:
+                video_path = _download_reel_video(clean_url, vid, _log)
+                if video_path:
+                    try:
+                        transcript = _transcribe_local_fallback(video_path, vid, clean_url, _log)
+                    finally:
+                        try:
+                            video_path.unlink()
+                        except OSError:
+                            pass
             _log("Không có harness để phân tích hình ảnh video; bỏ qua.")
 
     eff_author_handle = _resolve_reel_author(clean_url, vid, author_handle=author_handle)

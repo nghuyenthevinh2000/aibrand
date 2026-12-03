@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import patch
@@ -247,6 +248,66 @@ class TestAnalysisTools(unittest.TestCase):
             self.assertFalse(an_resp["result"]["isError"])
             an_data = json.loads(an_resp["result"]["content"][0]["text"])
             self.assertTrue(an_data["ok"])
+
+    def test_get_reel_transcript_asr_fallback_and_unresolved_short_link_warning(self) -> None:
+        srv = build_server()
+        fake_transcriber = types.ModuleType("tools.loop.viral_analyzer.video_research.transcriber")
+        fake_transcriber.fetch_reel_transcript = lambda url, video_id=None: None
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            vid_file = Path(tmpdir) / "reel.mp4"
+            vid_file.write_bytes(b"mp4")
+            fake_collect = types.ModuleType("tools.loop.viral_analyzer.video_research.collect")
+            fake_collect._download_reel_video = lambda url, vid, log: vid_file
+            fake_pipeline = types.ModuleType("tools.loop.viral_analyzer.video_research.pipeline")
+            fake_pipeline._transcribe_local_fallback = lambda vp, vid, url, log: "Cloud ASR fallback text"
+
+            with patch.dict(
+                sys.modules,
+                {
+                    "tools.loop.viral_analyzer.video_research.transcriber": fake_transcriber,
+                    "tools.loop.viral_analyzer.video_research.collect": fake_collect,
+                    "tools.loop.viral_analyzer.video_research.pipeline": fake_pipeline,
+                },
+            ):
+                resp = srv.handle_message(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 240,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "get_reel_transcript",
+                            "arguments": {"reel_url": "https://www.facebook.com/reel/1531981332114998"},
+                        },
+                    }
+                )
+            self.assertFalse(resp["result"]["isError"], resp)
+            data = json.loads(resp["result"]["content"][0]["text"])
+            self.assertEqual(data["transcript"], "Cloud ASR fallback text")
+            self.assertNotIn("warning", data)
+            self.assertFalse(vid_file.exists())
+
+        with patch.dict(
+            sys.modules,
+            {"tools.loop.viral_analyzer.video_research.transcriber": fake_transcriber},
+        ), patch(
+            "tools.loop.viral_analyzer.platforms.resolve_short_url",
+            side_effect=lambda u: u,
+        ):
+            resp_warn = srv.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 241,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "get_reel_transcript",
+                        "arguments": {"reel_url": "https://www.facebook.com/share/v/1JovfM3WvC/"},
+                    },
+                }
+            )
+        self.assertFalse(resp_warn["result"]["isError"], resp_warn)
+        warn_data = json.loads(resp_warn["result"]["content"][0]["text"])
+        self.assertIn("warning", warn_data)
 
     def test_save_tools_enforce_authenticated_user_id(self) -> None:
         srv = build_server()

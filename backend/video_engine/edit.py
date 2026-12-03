@@ -748,11 +748,11 @@ def _transcribe_client_audio(
     audio_format: str = "wav",
     speech_segments: Optional[list[dict]] = None,
 ) -> Optional[dict]:
-    """Transcribe client-extracted audio via cloud OpenAI-compatible ASR or local UnifiedTranscriber."""
+    """Transcribe client-extracted audio via cloud OpenAI-compatible ASR (or explicit local)."""
     global _LOCAL_TRANSCRIBER
     if not audio_bytes:
         return None
-    engine = os.environ.get("VIDEO_ASR_ENGINE", "auto").strip().lower()
+    engine = os.environ.get("VIDEO_ASR_ENGINE", "cloud").strip().lower()
     if engine not in ("auto", "cloud", "local"):
         return None
 
@@ -769,21 +769,21 @@ def _transcribe_client_audio(
         res: Optional[dict] = None
         if engine in ("auto", "cloud"):
             cloud = CloudTranscriber()
-            if cloud.is_configured():
-                try:
-                    res = cloud.transcribe_audio(tmp_path)
-                except Exception as exc:
-                    _log.warning("Cloud ASR failed (%s): %s", type(exc).__name__, exc)
-                    if engine == "cloud":
-                        return None
-            elif engine == "cloud":
+            if not cloud.is_configured():
                 return None
-
-        if res is None:
+            try:
+                res = cloud.transcribe_audio(tmp_path)
+            except Exception as exc:
+                _log.warning("Cloud ASR failed (%s): %s", type(exc).__name__, exc)
+                return None
+        elif engine == "local":
             with _ASR_LOCK:
                 if _LOCAL_TRANSCRIBER is None:
                     _LOCAL_TRANSCRIBER = UnifiedTranscriber()
                 res = _LOCAL_TRANSCRIBER.transcribe_audio(tmp_path)
+
+        if res is None:
+            return None
 
         text = (res.get("transcript") or "").strip()
         segments = res.get("segments") or []

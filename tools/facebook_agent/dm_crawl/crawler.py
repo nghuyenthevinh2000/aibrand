@@ -252,20 +252,20 @@ def main():
                 if k not in os.environ or not os.environ[k]:
                     os.environ[k] = v
 
-    default_token = os.getenv('PAGE_ACCESS_TOKEN') or os.getenv('FB_PAGE_ACCESS_TOKEN')
+    default_token = os.getenv('FACEBOOK_ACCESS_TOKEN')
     parser = JsonArgumentParser(
         prog='crawler',
         description='Fetch Facebook Page DMs and extract shared Reels via Graph API.'
     )
     parser.add_argument('--page', default='giupmehocai', help='Facebook Page username or numeric ID (default: giupmehocai)')
-    parser.add_argument('--token', default=default_token, help='Page Access Token (default: env PAGE_ACCESS_TOKEN)')
+    parser.add_argument('--token', default=default_token, help='Page Access Token (default: env FACEBOOK_ACCESS_TOKEN)')
     parser.add_argument('--limit', type=int, default=25, help='Maximum conversations to query (default: 25)')
     parser.add_argument('--output', help='Save output JSON to a file')
 
     args = parser.parse_args()
 
     if not args.token:
-        emit_error('missing_token', 'Provide a Page Access Token via --token or set PAGE_ACCESS_TOKEN in dm_crawl/.env')
+        emit_error('missing_token', 'Provide a Page Access Token via --token or set FACEBOOK_ACCESS_TOKEN in dm_crawl/.env')
         return 2
 
     try:

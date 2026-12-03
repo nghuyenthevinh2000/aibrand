@@ -379,12 +379,10 @@ def generate_video(
 
         project = (
             os.environ.get("AGENT_PLATFORM_PROJECT")
-            or os.environ.get("GOOGLE_CLOUD_PROJECT")
             or "gen-lang-client-0582170752"
         )
         location = (
             os.environ.get("AGENT_PLATFORM_LOCATION")
-            or os.environ.get("GOOGLE_CLOUD_LOCATION")
             or "global"
         )
 

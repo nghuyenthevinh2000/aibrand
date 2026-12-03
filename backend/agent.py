@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, Optional
 from tools.loop.agent import cloud as cloud_agent
 from tools.loop.agent.agent import resolve_agent_mode, run_agent_prompt
 
-BACKEND_AGENT_MODE = resolve_agent_mode(os.environ.get("BACKEND_AGENT_MODE") or "cloud")
+BACKEND_AGENT_MODE = resolve_agent_mode(os.environ.get("AGENT_MODE") or "cloud")
 
 
 def get_backend_agent_mode() -> str:

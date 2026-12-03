@@ -93,7 +93,7 @@ type VideoTabProps = {
   onDurationChange?: (value: number) => void;
 };
 
-export const DEFAULT_VIDEO_DURATION = Number(import.meta.env.VITE_VIDEO_GENERATION_DURATION) || 15;
+export const DEFAULT_VIDEO_DURATION = 15; // placeholder; server value arrives via /api/videos/estimate
 
 export function videoFileUrl(job: VideoJob): string {
   const uidParam = job.user_id ? `?uid=${encodeURIComponent(job.user_id)}` : '';
@@ -472,6 +472,7 @@ export function VideoTab({
         cost_micro?: number;
         cost_usd?: number;
         rate_per_sec_micro?: number;
+        duration_sec?: number;
         balance?: number;
       }>('/api/videos/estimate', {
         method: 'POST',
@@ -481,6 +482,7 @@ export function VideoTab({
         if (typeof est.cost_micro === 'number') setCostMicro(est.cost_micro);
         if (typeof est.cost_usd === 'number') setCostUsd(est.cost_usd);
         if (typeof est.rate_per_sec_micro === 'number') setRatePerSecMicro(est.rate_per_sec_micro);
+        if (typeof est.duration_sec === 'number') setDuration(est.duration_sec);
         return;
       }
     } catch {

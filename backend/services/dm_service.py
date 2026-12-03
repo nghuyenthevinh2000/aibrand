@@ -36,15 +36,12 @@ from tools.facebook_agent.dm_crawl.crawler import (
     extract_reels_from_text,
     _resolve_page_token,
 )
+from tools.common.clock import now_iso
 from backend.db import init_schema, tx, ro
 from backend.profiles import SocialProfileStore
 
 logger = logging.getLogger("dm_service")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def get_credentials() -> tuple[str, str]:
@@ -61,7 +58,7 @@ def get_credentials() -> tuple[str, str]:
                     os.environ[k] = v
 
     page_id = os.environ.get("PAGE_ID", "1216806404853891")
-    token = os.environ.get("PAGE_ACCESS_TOKEN") or os.environ.get("FACEBOOK_ACCESS_TOKEN", "")
+    token = os.environ.get("FACEBOOK_ACCESS_TOKEN", "")
 
     # Resolve Page Access Token if it is a user token
     resolved = _resolve_page_token(page_id, token, "v27.0")

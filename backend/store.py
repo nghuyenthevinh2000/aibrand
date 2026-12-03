@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
 from pathlib import Path
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+from tools.common.clock import now_iso
 from backend.db import ro, tx
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 class JobStore:

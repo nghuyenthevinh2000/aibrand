@@ -122,8 +122,6 @@ def resolve_profile_dir(data_dir: Optional[Union[str, Path]] = None) -> Path:
     else:
         raw_dir = (
             os.environ.get('STEALTHFOX_PROFILE_DIR')
-            or os.environ.get('CHROME_USER_DATA_DIR')
-            or os.environ.get('USER_DATA_DIR')
             or DEFAULT_PROFILE_DIR
         )
     return Path(os.path.expandvars(os.path.expanduser(raw_dir))).resolve()
@@ -203,7 +201,6 @@ def get_config(
     raw_backend = (
         backend
         or os.environ.get('BROWSER_BACKEND')
-        or os.environ.get('BROWSER_TYPE')
         or DEFAULT_BACKEND
     ).lower()
     if raw_backend in ('stealth', 'invisible_playwright', 'invisible-playwright', 'invisible_playwright_mcp'):

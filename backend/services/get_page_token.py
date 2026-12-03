@@ -165,7 +165,7 @@ def save_token_to_env(token: str, page_id: str, env_path: Union[Path, str] = ENV
     has_page = False
     new_lines = []
     for line in lines:
-        if line.startswith("FACEBOOK_ACCESS_TOKEN=") or line.startswith("PAGE_ACCESS_TOKEN="):
+        if line.startswith("FACEBOOK_ACCESS_TOKEN="):
             new_lines.append(f"FACEBOOK_ACCESS_TOKEN={token}")
             has_token = True
         elif line.startswith("PAGE_ID="):
@@ -261,7 +261,7 @@ def load_default_env_files():
 
 def main():
     load_default_env_files()
-    default_token = os.environ.get("FACEBOOK_ACCESS_TOKEN") or os.environ.get("PAGE_ACCESS_TOKEN")
+    default_token = os.environ.get("FACEBOOK_ACCESS_TOKEN")
 
     parser = argparse.ArgumentParser(
         description="Exchange Facebook User/Page Token for an Extended / Permanent Page Access Token"
@@ -282,12 +282,12 @@ def main():
     )
     parser.add_argument(
         "--app-id",
-        default=os.environ.get("FACEBOOK_APP_ID") or os.environ.get("APP_ID"),
+        default=os.environ.get("FACEBOOK_APP_ID"),
         help="Facebook App ID (optional, for 60-day user token exchange)",
     )
     parser.add_argument(
         "--app-secret",
-        default=os.environ.get("FACEBOOK_APP_SECRET") or os.environ.get("APP_SECRET"),
+        default=os.environ.get("FACEBOOK_APP_SECRET"),
         help="Facebook App Secret (optional, for 60-day user token exchange)",
     )
     parser.add_argument(

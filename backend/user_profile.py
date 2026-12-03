@@ -6,11 +6,9 @@ from datetime import datetime, timedelta, timezone
 import json
 from typing import Any, Dict, List, Optional
 
+from tools.common.clock import now_iso
 from backend.db import ro, tx
 
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 DEFAULT_PROFILE: Dict[str, Any] = {
     "gender": "male",

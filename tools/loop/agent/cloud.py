@@ -13,8 +13,7 @@ _ENV_KEYS = (
     "QWEN_API_KEY",
     "QWEN_OPENAI_COMPATIBLE_ENDPOINT",
     "QWEN_CHAT_MODEL",
-    "ASR_API_KEY",
-    "ASR_OPENAI_COMPATIBLE_ENDPOINT",
+    "ASR_MODEL",
 )
 
 
@@ -58,9 +57,10 @@ def load_qwen_chat_config(env_files: Optional[List[Path]] = None) -> Dict[str, s
         except Exception:
             continue
     return {
-        "QWEN_API_KEY": cfg["QWEN_API_KEY"] or cfg["ASR_API_KEY"],
-        "QWEN_OPENAI_COMPATIBLE_ENDPOINT": cfg["QWEN_OPENAI_COMPATIBLE_ENDPOINT"] or cfg["ASR_OPENAI_COMPATIBLE_ENDPOINT"],
+        "QWEN_API_KEY": cfg["QWEN_API_KEY"],
+        "QWEN_OPENAI_COMPATIBLE_ENDPOINT": cfg["QWEN_OPENAI_COMPATIBLE_ENDPOINT"],
         "QWEN_CHAT_MODEL": cfg["QWEN_CHAT_MODEL"],
+        "ASR_MODEL": cfg["ASR_MODEL"],
     }
 
 

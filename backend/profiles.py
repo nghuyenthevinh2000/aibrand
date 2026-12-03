@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 import openpyxl
 
+from tools.common.clock import now_iso
 from tools.facebook_agent.dm_crawl.crawler import canonicalize_reel_url
 from tools.loop.viral_analyzer.platforms import (
     FACEBOOK_RESERVED_SEGMENTS,
@@ -47,10 +48,6 @@ elif getattr(sys, "frozen", False):
     RUNS_ROOT = base / "AIBrand" / "runs"
 else:
     RUNS_ROOT = WORKSPACE / "local" / "app-runs"
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 # -- Social profile URL and handle helpers -----------------------------------

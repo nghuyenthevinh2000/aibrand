@@ -827,13 +827,13 @@ def test_cloud_transcriber_loads_env_and_parses_verbose_json(tmp_path, monkeypat
         load_cloud_asr_config,
     )
 
-    for k in ("ASR_API_KEY", "ASR_OPENAI_COMPATIBLE_ENDPOINT", "ASR_MODEL"):
+    for k in ("QWEN_API_KEY", "QWEN_OPENAI_COMPATIBLE_ENDPOINT", "QWEN_CHAT_MODEL", "ASR_MODEL"):
         monkeypatch.delenv(k, raising=False)
 
     env_file = tmp_path / ".env"
     env_file.write_text(
-        'ASR_API_KEY="test-key-placeholder"\n'
-        "ASR_OPENAI_COMPATIBLE_ENDPOINT=https://api.example.com/v1/\n"
+        'QWEN_API_KEY="test-key-placeholder"\n'
+        "QWEN_OPENAI_COMPATIBLE_ENDPOINT=https://api.example.com/v1/\n"
         "export ASR_MODEL=whisper-large-v3-turbo\n",
         encoding="utf-8",
     )
@@ -916,6 +916,7 @@ def test_qwen_chat_completion_uses_qwen_env_and_auto_model(tmp_path: Path, monke
         "QWEN_API_KEY": "qwen-test-key",
         "QWEN_OPENAI_COMPATIBLE_ENDPOINT": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "QWEN_CHAT_MODEL": "auto",
+        "ASR_MODEL": "",
     }
 
     captured = {}

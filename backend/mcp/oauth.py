@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-from datetime import datetime, timezone
 import hashlib
 import hmac
 import ipaddress
@@ -14,14 +13,12 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 import urllib.request
 
+from tools.common.clock import now_iso as _now_iso
+
 ACCESS_TOKEN_TTL_SEC = 3600
 REFRESH_TOKEN_TTL_SEC = 30 * 24 * 3600
 AUTH_CODE_TTL_SEC = 300
 _ALLOWED_AUTH_METHODS = {"none", "client_secret_post", "client_secret_basic"}
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _sha256_hex(value: str) -> str:

@@ -1,6 +1,6 @@
 """Cloud OpenAI-compatible Speech-to-Text Transcriber.
 
-Reads `ASR_API_KEY`, `ASR_OPENAI_COMPATIBLE_ENDPOINT`, and `ASR_MODEL` from
+Reads `QWEN_API_KEY`, `QWEN_OPENAI_COMPATIBLE_ENDPOINT`, and `ASR_MODEL` from
 `os.environ` or `local/deployment-service/.env` (and fallback `.env` files).
 """
 
@@ -19,58 +19,12 @@ import uuid
 
 from tools.loop.agent.cloud import load_qwen_chat_config, qwen_chat_completion
 
-_ENV_KEYS = (
-    "QWEN_API_KEY",
-    "QWEN_OPENAI_COMPATIBLE_ENDPOINT",
-    "ASR_API_KEY",
-    "ASR_OPENAI_COMPATIBLE_ENDPOINT",
-    "ASR_MODEL",
-)
-
-
-def _default_env_files() -> List[Path]:
-    repo_root = Path(__file__).resolve().parents[5]
-    return [
-        repo_root / "local" / "deployment-service" / ".env",
-        repo_root / "tools" / "app" / "backend" / ".env",
-        repo_root / ".env",
-        Path(".env"),
-    ]
-
-
-def _load_raw_env_config(env_files: Optional[List[Path]] = None) -> Dict[str, str]:
-    cfg = {k: os.environ.get(k, "").strip() for k in _ENV_KEYS}
-    for env_path in env_files if env_files is not None else _default_env_files():
-        if all(cfg.values()):
-            break
-        if not env_path.exists():
-            continue
-        try:
-            for raw in env_path.read_text(encoding="utf-8").splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#"):
-                    continue
-                if line.startswith("export "):
-                    line = line[7:].strip()
-                if "=" not in line:
-                    continue
-                key, val = line.split("=", 1)
-                key = key.strip()
-                if key in cfg and not cfg[key]:
-                    cleaned = val.strip().strip("\"'")
-                    if cleaned:
-                        cfg[key] = cleaned
-        except Exception:
-            continue
-    return cfg
-
-
 def load_cloud_asr_config(env_files: Optional[List[Path]] = None) -> Dict[str, str]:
     """Load Qwen/ASR API key, endpoint, and ASR_MODEL without leaking secrets."""
-    raw = _load_raw_env_config(env_files)
+    raw = load_qwen_chat_config(env_files)
     return {
-        "ASR_API_KEY": raw["QWEN_API_KEY"] or raw["ASR_API_KEY"],
-        "ASR_OPENAI_COMPATIBLE_ENDPOINT": raw["QWEN_OPENAI_COMPATIBLE_ENDPOINT"] or raw["ASR_OPENAI_COMPATIBLE_ENDPOINT"],
+        "ASR_API_KEY": raw["QWEN_API_KEY"],
+        "ASR_OPENAI_COMPATIBLE_ENDPOINT": raw["QWEN_OPENAI_COMPATIBLE_ENDPOINT"],
         "ASR_MODEL": raw["ASR_MODEL"] or "whisper-1",
     }
 

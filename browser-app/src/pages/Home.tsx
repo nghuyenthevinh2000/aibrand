@@ -365,9 +365,7 @@ const Home: React.FC = () => {
       editMode: videoEditMode,
     });
   }, [videoEditPrompt, videoEditReferenceUrl, videoEditHistoryJobId, videoEditTemplateId, videoEditMode]);
-  const [videoDuration, setVideoDuration] = useState<number>(
-    Number(import.meta.env.VITE_VIDEO_GENERATION_DURATION) || 15,
-  );
+  const [videoDuration, setVideoDuration] = useState<number>(15);
 
   const handleCopyTopic = async (topic: Topic, sheetName: string, key: string) => {
     const text = formatTopicForAI(topic, sheetName);

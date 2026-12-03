@@ -17,8 +17,10 @@ export type JobRenderer = {
 };
 
 function commonSections(topic: Topic, m: LocaleMessages['analysis']): AnalysisSection[] {
-  const sections: AnalysisSection[] = [
-    {
+  const sections: AnalysisSection[] = [];
+  if (topic.transcript?.trim()) {
+    sections.push({
+      group: 'transcript',
       label: m.transcriptLabel,
       body: (
         <TranscriptBody
@@ -28,19 +30,20 @@ function commonSections(topic: Topic, m: LocaleMessages['analysis']): AnalysisSe
           copiedText={m.copiedBtn}
         />
       ),
-    },
-  ];
+    });
+  }
   if (topic.why_viral) {
-    sections.push({ label: m.whyViralLabel, body: <p>{topic.why_viral}</p> });
+    sections.push({ group: 'viral', label: m.whyViralLabel, body: <p>{topic.why_viral}</p> });
   }
   if (topic.hook) {
-    sections.push({ label: m.hookLabel, body: <p className="hook-quote">“{topic.hook}”</p> });
+    sections.push({ group: 'viral', label: m.hookLabel, body: <p className="hook-quote">“{topic.hook}”</p> });
   }
   if (topic.angle) {
-    sections.push({ label: m.angleLabel, body: <p>{topic.angle}</p> });
+    sections.push({ group: 'viral', label: m.angleLabel, body: <p>{topic.angle}</p> });
   }
   if (topic.outline && topic.outline.length > 0) {
     sections.push({
+      group: 'viral',
       label: m.outlineLabel,
       body: (
         <ol className="analysis-outline">

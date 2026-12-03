@@ -414,7 +414,11 @@ def _analyze_reel(
     return res
 
 
-def _get_reel_transcript(reel_url: str) -> Dict[str, Any]:
+def _get_reel_transcript(
+    reel_url: str,
+    user_id: Optional[str] = None,
+    origin: Optional[str] = None,
+) -> Dict[str, Any]:
     clean_input = str(reel_url or "").strip()
     if not clean_input:
         raise ValueError("reel_url is required.")
@@ -456,6 +460,27 @@ def _get_reel_transcript(reel_url: str) -> Dict[str, Any]:
         "platform": platform,
         "transcript": transcript or "",
     }
+    if not unresolved_short:
+        title = f"Reel {vid}" if vid else clean_url
+        topic_obj: Dict[str, Any] = {
+            "url": clean_url,
+            "reel_url": clean_url,
+            "video_id": vid or "",
+            "platform": platform,
+            "title": title,
+            "transcript": transcript or "",
+        }
+        job_id = _persist_analysis_job(
+            user_id,
+            title=title,
+            job_kind="reel",
+            targets=[{"name": title, "url": clean_url}],
+            reels=[topic_obj],
+            topics=[topic_obj],
+        )
+        if job_id:
+            out["job_id"] = job_id
+            out["result_url"] = _result_url(job_id, origin)
     if unresolved_short:
         out["warning"] = "Could not resolve short link to a canonical video URL."
     return out
@@ -647,7 +672,10 @@ def register_analysis_tools(server: MCPServer) -> MCPServer:
     )
     server.register(
         name="get_reel_transcript",
-        description="Extract the transcript and metadata for a single Reel/short video URL.",
+        description=(
+            "Extract the transcript and metadata for a single Reel/short video URL. "
+            "Always include the returned result_url link in your reply so the user can open the teleprompter and copy the full transcript on AIBrand."
+        ),
         input_schema={
             "type": "object",
             "properties": {

@@ -3,6 +3,8 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { estimateSpeakingSeconds, splitTeleprompterLines } from './analysis/TopicCard';
+import type { Job } from './analysis/types';
 import { AnalyzerTab } from './components/AnalyzerTab';
 import { BrandPanel } from './components/BrandPanel';
 import * as firebaseMod from './firebase';
@@ -424,9 +426,7 @@ describe('Analysis results rendering', () => {
     );
 
     const transcriptEl = await waitFor(() => {
-      const el = document.querySelector(
-        '#results-analysis > div.sheet > div.topics.topics-carousel > article > details > div > div:nth-child(1) > p',
-      );
+      const el = document.querySelector('#results-analysis details.reel-analysis-details p.transcript-text');
       expect(el).not.toBeNull();
       return el as HTMLElement;
     });
@@ -463,9 +463,7 @@ describe('Analysis results rendering', () => {
     );
 
     const transcriptEl = await waitFor(() => {
-      const el = document.querySelector(
-        '#results-analysis > div.sheet > div.topics.topics-carousel > article > details > div > div:nth-child(1) > p',
-      );
+      const el = document.querySelector('#results-analysis details.reel-analysis-details p.transcript-text');
       expect(el).not.toBeNull();
       return el as HTMLElement;
     });
@@ -509,9 +507,7 @@ describe('Analysis results rendering', () => {
       );
 
       const transcriptEl = await waitFor(() => {
-        const el = document.querySelector(
-          '#results-analysis > div.sheet > div.topics.topics-carousel > article > details > div > div:nth-child(1) > p',
-        );
+      const el = document.querySelector('#results-analysis details.reel-analysis-details p.transcript-text');
         expect(el).not.toBeNull();
         return el as HTMLElement;
       });
@@ -1235,5 +1231,105 @@ describe('Analysis results rendering', () => {
     expect(screen.getByText('1.5M')).toBeInTheDocument();
     screen.getByRole('button', { name: /Sao chép tất cả hashtag|Copy all hashtags/i }).click();
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('#skincare'));
+  });
+
+  test('separates reel transcription and viral analysis into tabs, hides missing tab, and opens teleprompter', async () => {
+    const reelJob: Job = {
+      id: 'job_reel_tabs',
+      job_kind: 'reel',
+      status: 'completed',
+      filename: 'Reel tabs test',
+      created_at: '2026-04-06T00:00:00Z',
+      current_sheet: null,
+      sheets: [
+        {
+          name: 'Reel tabs',
+          slug: 'reel-tabs',
+          status: 'completed',
+          targets: 1,
+          reels: 2,
+          pool_distribution: {},
+          topics: [
+            {
+              title: 'Transcript only reel',
+              reel_url: 'https://www.facebook.com/reel/111',
+              platform: 'facebook',
+              transcript: 'Teleprompter script line one',
+              hook: '',
+              angle: '',
+              why_viral: '',
+              outline: [],
+              format: '',
+              generated_by: 'agent',
+              prompt: '',
+              source_urls: [],
+            },
+            {
+              title: 'Viral only reel',
+              reel_url: 'https://www.facebook.com/reel/222',
+              platform: 'facebook',
+              hook: '',
+              angle: '',
+              why_viral: 'Strong curiosity gap',
+              outline: [],
+              format: '',
+              generated_by: 'agent',
+              prompt: '',
+              source_urls: [],
+            },
+          ],
+          error: null,
+        },
+      ],
+      logs: [],
+    };
+
+    render(
+      <AnalyzerTab
+        blocked={false}
+        error={null}
+        starting={false}
+        jobId="job_reel_tabs"
+        job={reelJob}
+        visibleHistory={[]}
+        onSelectJob={vi.fn()}
+        onDeleteJob={vi.fn()}
+        tourDemoId=""
+        copiedKey={null}
+        onCopyTopic={vi.fn()}
+        onAddCreator={vi.fn()}
+        onGoToLibrary={vi.fn()}
+      />,
+    );
+
+    const cards = document.querySelectorAll('#results-analysis article.reel-card');
+    expect(cards).toHaveLength(2);
+
+    // Card 1: only transcription tab is shown
+    const card1Tabs = Array.from(cards[0].querySelectorAll('[role="tab"]')).map((el) => el.textContent);
+    expect(card1Tabs).toEqual(['Transcript']);
+    expect(cards[0].querySelector('.teleprompter-launch-btn')).not.toBeNull();
+
+    // Card 2: only viral analysis tab is shown
+    const card2Tabs = Array.from(cards[1].querySelectorAll('[role="tab"]')).map((el) => el.textContent);
+    expect(card2Tabs).toEqual(['Phân tích viral']);
+    expect(cards[1].querySelector('.teleprompter-launch-btn')).toBeNull();
+
+    // Launch fullscreen teleprompter from card 1 and close it
+    fireEvent.click(cards[0].querySelector('.teleprompter-launch-btn')!);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Teleprompter script line one');
+    expect(dialog).toHaveTextContent('150');
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('splits wall-of-text transcript into spaced teleprompter lines and accounts for punctuation pacing', () => {
+    const wall =
+      'First sentence is short. Second sentence has a very long clause with many words, and then another clause that keeps going for a bit.';
+    const lines = splitTeleprompterLines(wall);
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    expect(estimateSpeakingSeconds(lines, 150)).toBeGreaterThan(estimateSpeakingSeconds(lines, 240));
   });
 });

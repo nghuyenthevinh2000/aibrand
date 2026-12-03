@@ -217,7 +217,7 @@ class TestAnalysisTools(unittest.TestCase):
                 "tools.loop.viral_analyzer.video_research.transcriber": fake_transcriber,
                 "tools.loop.viral_analyzer.video_research.pipeline": fake_video_pipeline,
             },
-        ):
+        ), patch("backend.mcp.tools._persist_analysis_job", return_value="job_reel_123"):
             tr_resp = srv.handle_message(
                 {
                     "jsonrpc": "2.0",
@@ -227,12 +227,19 @@ class TestAnalysisTools(unittest.TestCase):
                         "name": "get_reel_transcript",
                         "arguments": {"reel_url": "https://www.tiktok.com/@brand/video/987654321"},
                     },
-                }
+                },
+                user_id="alice",
+                origin="https://aibrand.zen-labs.link",
             )
             self.assertFalse(tr_resp["result"]["isError"])
             tr_data = json.loads(tr_resp["result"]["content"][0]["text"])
             self.assertEqual(tr_data["platform"], "tiktok")
             self.assertEqual(tr_data["transcript"], "Hook line here")
+            self.assertEqual(tr_data["job_id"], "job_reel_123")
+            self.assertEqual(
+                tr_data["result_url"],
+                "https://aibrand.zen-labs.link/?tab=analyzer&job_id=job_reel_123",
+            )
 
             an_resp = srv.handle_message(
                 {

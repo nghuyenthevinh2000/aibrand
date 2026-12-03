@@ -202,7 +202,7 @@ describe('Tour', () => {
         expect(document.querySelector('#results-analysis .reel-card-foot .topic-run-btn')).not.toBeNull();
       }
       if (step === 8) {
-        expect(document.querySelector('#results-analysis details.reel-analysis-details')).not.toBeNull();
+        expect(document.querySelector('#results-analysis .reel-analysis-details')).not.toBeNull();
         expect(document.querySelector('#results-analysis .reel-player-box')).not.toBeNull();
       }
       if (step === 21) {

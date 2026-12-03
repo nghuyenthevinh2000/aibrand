@@ -1,23 +1,13 @@
-import { IonIcon } from '@ionic/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useLocale } from '../locales';
 
-import { KeywordResult } from './KeywordResult';
-import { TopicCard } from './TopicCard';
 import './analysis.css';
-import {
-  copyToClipboard,
-  formatCompact,
-  formatTime,
-  getPlatformIcon,
-  getTopicReelUrl,
-  inferPlatform,
-  PLATFORM_LABELS,
-  sortPlatformCounts,
-  TERMINAL,
-} from './format';
-import { createRenderers, type JobRenderer } from './renderers';
+import { formatTime, TERMINAL } from './format';
+import { HashtagJobSheet } from './modes/HashtagHistoryMode';
+import { KeywordJobSheet } from './modes/KeywordHistoryMode';
+import { ProfileJobSheet } from './modes/ProfileHistoryMode';
+import { ReelJobSheet } from './modes/ReelHistoryMode';
 import type { Job, JobKind, Sheet, Topic } from './types';
 
 type JobResultProps = {
@@ -32,189 +22,6 @@ type JobResultProps = {
   onAddCreator?: (creator: { name: string; url: string; platform?: string }) => void;
   onAnalyzeCreators?: (creators: { name: string; url: string; platform?: string }[], sheetName: string) => void;
   onAnalyzeVideo?: (topic: Topic) => void;
-};
-
-const SheetSection: React.FC<{
-  sheet: Sheet;
-  index: number;
-  renderer: JobRenderer;
-  copiedKey: string | null;
-  copiedEditKey?: string | null;
-  blocked: boolean;
-  isKeyword: boolean;
-  isHashtag: boolean;
-  showPlatformFilter: boolean;
-  onCopyTopic: (topic: Topic, sheetName: string, key: string) => void;
-  onCopyEdit?: (topic: Topic, sheetName: string, key: string) => void;
-  onAddCreator?: (creator: { name: string; url: string; platform?: string }) => void;
-  onAnalyzeCreators?: (creators: { name: string; url: string; platform?: string }[], sheetName: string) => void;
-  onAnalyzeVideo?: (topic: Topic) => void;
-}> = ({
-  sheet,
-  index,
-  renderer,
-  copiedKey,
-  copiedEditKey,
-  blocked,
-  isKeyword,
-  isHashtag,
-  showPlatformFilter,
-  onCopyTopic,
-  onCopyEdit,
-  onAddCreator,
-  onAnalyzeCreators,
-  onAnalyzeVideo,
-}) => {
-  const { t } = useLocale();
-  const [copiedHashtags, setCopiedHashtags] = useState(false);
-  const orderedTopics = useMemo(() => renderer.order(sheet.topics), [renderer, sheet.topics]);
-  const [selectedPlatforms, setSelectedPlatforms] = useState<Set<string>>(() => new Set());
-  const togglePlatform = (platform: string) => {
-    setSelectedPlatforms((prev) => {
-      const next = new Set(prev);
-      if (next.has(platform)) next.delete(platform);
-      else next.add(platform);
-      return next;
-    });
-  };
-  const platformCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    orderedTopics.forEach((topic) => {
-      const p = topic.platform || inferPlatform(topic, getTopicReelUrl(topic)) || 'facebook';
-      counts[p] = (counts[p] || 0) + 1;
-    });
-    return counts;
-  }, [orderedTopics]);
-  const visibleTopics = useMemo(() => {
-    if (selectedPlatforms.size === 0) return orderedTopics;
-    return orderedTopics.filter((topic) => {
-      const p = topic.platform || inferPlatform(topic, getTopicReelUrl(topic)) || 'facebook';
-      return selectedPlatforms.has(p);
-    });
-  }, [orderedTopics, selectedPlatforms]);
-
-  return (
-    <div className="sheet">
-      <div className="sheet-head">
-        <span className="sheet-index">{String(index + 1).padStart(2, '0')}</span>
-        <span className="sheet-title">
-          <strong>{renderer.sheetTitle(sheet)}</strong>
-          <small className="muted">{renderer.summaryMeta(sheet)}</small>
-        </span>
-        <span className={`badge ${sheet.status}`}>{sheet.status}</span>
-      </div>
-
-      {!isKeyword && renderer.meta(sheet)}
-      {sheet.error && <div className="alert error">{sheet.error}</div>}
-      {sheet.notice && <div className="alert warn">{sheet.notice}</div>}
-      {sheet.status === 'completed' && sheet.reels === 0 && !sheet.error && !sheet.notice && (
-        <div className="alert warn">{renderer.emptyText}</div>
-      )}
-      {sheet.status === 'pending' && <p className="muted">{t.analysis.waitingTurn}</p>}
-      {sheet.status === 'running' && <p className="muted">{renderer.runningText}</p>}
-
-      {isKeyword ? (
-        <KeywordResult
-          sheet={sheet}
-          blocked={blocked}
-          onAddCreator={onAddCreator}
-          onAnalyzeCreators={onAnalyzeCreators}
-        />
-      ) : isHashtag ? (
-        (sheet.hashtags?.length ?? 0) > 0 && (
-          <div className="sheet keyword-subpanel">
-            <div className="keyword-subpanel-head">
-              <span className="sheet-title">
-                <strong>{t.analysis.hashtagResult.heading}</strong>
-                <small className="muted">{sheet.hashtags!.length}</small>
-              </span>
-              {(sheet.hashtag_list?.length ?? 0) > 0 && (
-                <button
-                  type="button"
-                  className="ghost small"
-                  onClick={() => {
-                    void copyToClipboard(sheet.hashtag_list!.join(' '))
-                      .then(() => {
-                        setCopiedHashtags(true);
-                        window.setTimeout(() => setCopiedHashtags(false), 1600);
-                      })
-                      .catch(() => {});
-                  }}
-                >
-                  {copiedHashtags ? t.analysis.hashtagResult.copiedBtn : t.analysis.hashtagResult.copyAllBtn}
-                </button>
-              )}
-            </div>
-            <div className="creator-list">
-              {sheet.hashtags!.map((item) => {
-                const tv = Number(item.tiktok_views || 0);
-                const ip = Number(item.instagram_posts || 0);
-                const metric =
-                  tv > 0 && ip > 0
-                    ? `${formatCompact(tv)} (+${formatCompact(ip)} IG)`
-                    : tv > 0
-                      ? formatCompact(tv)
-                      : ip > 0
-                        ? `${formatCompact(ip)} IG`
-                        : '0';
-                return (
-                  <div key={item.hashtag} className="creator-row">
-                    <span className="creator-name">{item.hashtag}</span>
-                    <span className="muted">{metric}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )
-      ) : (
-        orderedTopics.length > 0 && (
-          <>
-            {showPlatformFilter && Object.keys(platformCounts).length > 0 && (
-              <div className="source-breakdown muted">
-                {sortPlatformCounts(platformCounts).map(([p, c]) => {
-                  const active = selectedPlatforms.has(p);
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      className={`platform-filter-btn ${active ? 'active' : ''}`}
-                      aria-pressed={active}
-                      aria-label={`${p}: ${c}`}
-                      title={`${PLATFORM_LABELS[p] || p}: ${c}`}
-                      onClick={() => togglePlatform(p)}
-                    >
-                      <IonIcon icon={getPlatformIcon(p)} aria-hidden="true" />
-                      <span>{c}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            <div className="topics topics-carousel">
-              {visibleTopics.map((topic, topicIndex) => {
-                const key = `${sheet.slug}-${topicIndex}`;
-                return (
-                  <TopicCard
-                    key={topicIndex}
-                    topic={topic}
-                    index={topicIndex}
-                    copied={copiedKey === key}
-                    copiedEdit={copiedEditKey === key}
-                    blocked={blocked}
-                    sections={renderer.sections(topic)}
-                    onCopy={() => onCopyTopic(topic, sheet.name, key)}
-                    onCopyEdit={onCopyEdit ? () => onCopyEdit(topic, sheet.name, key) : undefined}
-                    onAnalyzeVideo={onAnalyzeVideo ? () => onAnalyzeVideo(topic) : undefined}
-                  />
-                );
-              })}
-            </div>
-          </>
-        )
-      )}
-    </div>
-  );
 };
 
 type RunningStage = 'collect' | 'transcript' | 'acp';
@@ -324,10 +131,7 @@ export const JobResult: React.FC<JobResultProps> = ({
   const [tick, setTick] = useState(0);
   const maxPctRef = useRef<{ id: string; pct: number }>({ id: job.id, pct: 0 });
   const stageStartRef = useRef<{ key: string; tick: number }>({ key: '', tick: 0 });
-  const renderers = useMemo(() => createRenderers(m), [m]);
-  const renderer = renderers[job.job_kind ?? 'profile'] ?? renderers.profile;
-  const isKeyword = job.job_kind === 'keyword';
-  const isHashtag = job.job_kind === 'hashtag';
+  const kind: JobKind = job.job_kind ?? 'profile';
 
   useEffect(() => {
     setTick(0);
@@ -336,6 +140,7 @@ export const JobResult: React.FC<JobResultProps> = ({
     const timer = window.setInterval(() => setTick((prev) => prev + 1), 1000);
     return () => window.clearInterval(timer);
   }, [job.id, isRunning]);
+
   const progress = useMemo(() => {
     const total = job.sheets.length;
     const done = job.sheets.filter((sheet) => TERMINAL.has(sheet.status)).length;
@@ -376,6 +181,49 @@ export const JobResult: React.FC<JobResultProps> = ({
     return { done, total, pct: maxPctRef.current.pct };
   }, [job, isRunning, tick]);
 
+  const renderSheet = (sheet: Sheet, index: number) => {
+    switch (kind) {
+      case 'keyword':
+        return (
+          <KeywordJobSheet
+            key={sheet.slug}
+            sheet={sheet}
+            index={index}
+            blocked={blocked}
+            onAddCreator={onAddCreator}
+            onAnalyzeCreators={onAnalyzeCreators}
+          />
+        );
+      case 'reel':
+        return (
+          <ReelJobSheet
+            key={sheet.slug}
+            sheet={sheet}
+            index={index}
+            copiedKey={copiedKey}
+            copiedEditKey={copiedEditKey}
+            onCopyTopic={onCopyTopic}
+            onCopyEdit={onCopyEdit}
+          />
+        );
+      case 'hashtag':
+        return <HashtagJobSheet key={sheet.slug} sheet={sheet} index={index} />;
+      case 'profile':
+      default:
+        return (
+          <ProfileJobSheet
+            key={sheet.slug}
+            sheet={sheet}
+            index={index}
+            blocked={blocked}
+            copiedEditKey={copiedEditKey}
+            onCopyEdit={onCopyEdit}
+            onAnalyzeVideo={onAnalyzeVideo}
+          />
+        );
+    }
+  };
+
   return (
     <>
       <div className="panel-head">
@@ -402,25 +250,7 @@ export const JobResult: React.FC<JobResultProps> = ({
         <span>{job.current_sheet ? m.processingSheet(job.current_sheet) : ''}</span>
       </div>
 
-      {job.sheets.map((sheet, index) => (
-        <SheetSection
-          key={sheet.slug}
-          sheet={sheet}
-          index={index}
-          renderer={renderer}
-          copiedKey={copiedKey}
-          copiedEditKey={copiedEditKey}
-          blocked={blocked}
-          isKeyword={isKeyword}
-          isHashtag={isHashtag}
-          showPlatformFilter={!isKeyword && !isHashtag && job.job_kind !== 'reel'}
-          onCopyTopic={onCopyTopic}
-          onCopyEdit={onCopyEdit}
-          onAddCreator={onAddCreator}
-          onAnalyzeCreators={onAnalyzeCreators}
-          onAnalyzeVideo={!isHashtag && job.job_kind !== 'reel' ? onAnalyzeVideo : undefined}
-        />
-      ))}
+      {job.sheets.map((sheet, index) => renderSheet(sheet, index))}
 
       <button className="ghost logs-toggle" type="button" onClick={() => setShowLogs((v) => !v)}>
         {showLogs ? m.hideLogs : m.showLogs(job.logs.length)}

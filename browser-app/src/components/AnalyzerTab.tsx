@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 
 import { JobResult } from '../analysis/JobResult';
-import { cleanTopicTitle, formatTime, TERMINAL } from '../analysis/format';
+import { HashtagHistoryCard } from '../analysis/modes/HashtagHistoryMode';
+import { KeywordHistoryCard } from '../analysis/modes/KeywordHistoryMode';
+import { ProfileHistoryCard } from '../analysis/modes/ProfileHistoryMode';
+import { ReelHistoryCard } from '../analysis/modes/ReelHistoryMode';
 import type { Job, JobKind, JobSummary, Topic } from '../analysis/types';
 import { useLocale } from '../locales';
 
@@ -118,72 +121,50 @@ const ResultsSection: React.FC<ResultsSectionProps> = ({
             ) : (
               <div className="history-list">
                 {filteredItems.map((item) => {
-                  const isRunning = !TERMINAL.has(item.status);
                   const kind: JobKind = item.job_kind ?? 'profile';
-                  return (
-                    <div
-                      key={item.id}
-                      className={`history-card ${isRunning ? 'running-card' : ''}`}
-                      onClick={() => onSelectJob(item.id)}
-                      role="button"
-                      tabIndex={0}
-                    >
-                      <div className="history-head">
-                        <span className="history-filename" title={cleanTopicTitle(item.filename)}>
-                          {cleanTopicTitle(item.filename)}
-                        </span>
-                        <div className="history-badges">
-                          <span className={`badge kind-${kind}`}>{m.kindLabel[kind]}</span>
-                          <span className={`badge ${item.status}`}>
-                            {isRunning && <span className="live-dot" />}
-                            {t.analysis.statusLabel[item.status] || item.status}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="history-meta muted">
-                        <span>{formatTime(item.created_at)}</span>
-                        <span>·</span>
-                        <span>{m.topicsCount(item.total_sheets)}</span>
-                        {item.total_topics > 0 && (
-                          <>
-                            <span>·</span>
-                            <span className="history-topics">
-                              {item.total_topics} {kind === 'keyword' ? m.videoUnit : m.ideaUnit}
-                            </span>
-                          </>
-                        )}
-                        {isRunning && item.total_sheets > 0 && (
-                          <>
-                            <span>·</span>
-                            <span>{m.doneProgress(item.completed_sheets, item.total_sheets)}</span>
-                          </>
-                        )}
-                      </div>
-                      <div className="history-actions">
-                        <button
-                          type="button"
-                          className="ghost small history-view-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectJob(item.id);
-                          }}
-                        >
-                          {isRunning ? m.viewProgress : m.viewResults}
-                        </button>
-                        {item.id !== tourDemoId && !item.id.startsWith('__tour_demo__') && (
-                          <button
-                            type="button"
-                            className="channel-del-btn"
-                            aria-label={m.deleteRunAria(cleanTopicTitle(item.filename))}
-                            title={m.deleteRunTitle}
-                            onClick={(e) => onDeleteJob(item.id, e)}
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
+                  switch (kind) {
+                    case 'keyword':
+                      return (
+                        <KeywordHistoryCard
+                          key={item.id}
+                          item={item}
+                          tourDemoId={tourDemoId}
+                          onSelectJob={onSelectJob}
+                          onDeleteJob={onDeleteJob}
+                        />
+                      );
+                    case 'reel':
+                      return (
+                        <ReelHistoryCard
+                          key={item.id}
+                          item={item}
+                          tourDemoId={tourDemoId}
+                          onSelectJob={onSelectJob}
+                          onDeleteJob={onDeleteJob}
+                        />
+                      );
+                    case 'hashtag':
+                      return (
+                        <HashtagHistoryCard
+                          key={item.id}
+                          item={item}
+                          tourDemoId={tourDemoId}
+                          onSelectJob={onSelectJob}
+                          onDeleteJob={onDeleteJob}
+                        />
+                      );
+                    case 'profile':
+                    default:
+                      return (
+                        <ProfileHistoryCard
+                          key={item.id}
+                          item={item}
+                          tourDemoId={tourDemoId}
+                          onSelectJob={onSelectJob}
+                          onDeleteJob={onDeleteJob}
+                        />
+                      );
+                  }
                 })}
               </div>
             )}

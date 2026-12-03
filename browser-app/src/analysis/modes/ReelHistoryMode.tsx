@@ -2,20 +2,25 @@ import { IonIcon } from '@ionic/react';
 import { pause, play } from 'ionicons/icons';
 import React, { useEffect, useRef, useState } from 'react';
 
-import { useLocale } from '../locales';
-
+import { useLocale, type LocaleMessages } from '../../locales';
+import { ReelPlayerBox } from '../ReelPlayerBox';
 import {
+  cleanTopicTitle,
   copyToClipboard,
   formatCompact,
   formatNumber,
+  formatTime,
   getEmbedUrl,
   getTopicReelUrl,
   inferPlatform,
   PLATFORM_LABELS,
-} from './format';
-import type { Topic } from './types';
+  TERMINAL,
+} from '../format';
+import type { JobSummary, Sheet, Topic } from '../types';
 
-export type AnalysisSection = {
+import './ReelHistoryMode.css';
+
+type AnalysisSection = {
   group: 'transcript' | 'viral';
   label: string;
   body: React.ReactNode;
@@ -282,7 +287,7 @@ const TeleprompterOverlay: React.FC<{
   );
 };
 
-export const TranscriptBody: React.FC<{
+const TranscriptBody: React.FC<{
   transcript?: string;
   noTranscriptText: string;
   labelText: string;
@@ -329,73 +334,140 @@ export const TranscriptBody: React.FC<{
   );
 };
 
-type TopicCardProps = {
-  topic: Topic;
-  index: number;
-  copied: boolean;
-  copiedEdit?: boolean;
-  blocked?: boolean;
-  sections: AnalysisSection[];
-  onCopy: () => void;
-  onCopyEdit?: () => void;
-  onAnalyzeVideo?: () => void;
+function buildReelSections(topic: Topic, m: LocaleMessages['analysis']): AnalysisSection[] {
+  const sections: AnalysisSection[] = [];
+  if (topic.transcript?.trim()) {
+    sections.push({
+      group: 'transcript',
+      label: m.transcriptLabel,
+      body: (
+        <TranscriptBody
+          transcript={topic.transcript}
+          noTranscriptText={m.noTranscript}
+          labelText={m.transcriptLabel}
+          copiedText={m.copiedBtn}
+        />
+      ),
+    });
+  }
+  if (topic.why_viral) {
+    sections.push({ group: 'viral', label: m.whyViralLabel, body: <p>{topic.why_viral}</p> });
+  }
+  if (topic.hook) {
+    sections.push({ group: 'viral', label: m.hookLabel, body: <p className="hook-quote">“{topic.hook}”</p> });
+  }
+  if (topic.angle) {
+    sections.push({ group: 'viral', label: m.angleLabel, body: <p>{topic.angle}</p> });
+  }
+  if (topic.outline && topic.outline.length > 0) {
+    sections.push({
+      group: 'viral',
+      label: m.outlineLabel,
+      body: (
+        <ol className="analysis-outline">
+          {topic.outline.map((step, i) => (
+            <li key={i}>{step}</li>
+          ))}
+        </ol>
+      ),
+    });
+  }
+  return sections;
+}
+
+type ReelHistoryCardProps = {
+  item: JobSummary;
+  tourDemoId: string;
+  onSelectJob: (id: string | null) => void;
+  onDeleteJob: (id: string, e: React.MouseEvent) => void;
 };
 
-export const ReelPlayerBox: React.FC<{
-  videoUrl?: string;
-  embedUrl: string | null;
-  title: string;
-}> = ({ videoUrl, embedUrl, title }) => {
-  const [mode, setMode] = useState<'video' | 'iframe'>(videoUrl ? 'video' : 'iframe');
-
-  if (!videoUrl && !embedUrl) return null;
+export const ReelHistoryCard: React.FC<ReelHistoryCardProps> = ({ item, tourDemoId, onSelectJob, onDeleteJob }) => {
+  const { t } = useLocale();
+  const m = t.analyzer;
+  const isRunning = !TERMINAL.has(item.status);
+  const title = cleanTopicTitle(item.filename);
 
   return (
-    <div className="reel-player-box">
-      {mode === 'video' && videoUrl ? (
-        <video
-          src={videoUrl}
-          controls
-          playsInline
-          preload="metadata"
-          className="reel-video-player"
-          onError={() => {
-            if (embedUrl) setMode('iframe');
+    <div
+      className={`history-card mode-reel ${isRunning ? 'running-card' : ''}`}
+      onClick={() => onSelectJob(item.id)}
+      role="button"
+      tabIndex={0}
+    >
+      <div className="history-head">
+        <span className="history-filename" title={title}>
+          {title}
+        </span>
+        <div className="history-badges">
+          <span className="badge kind-reel">{m.kindLabel.reel}</span>
+          <span className={`badge ${item.status}`}>
+            {isRunning && <span className="live-dot" />}
+            {t.analysis.statusLabel[item.status] || item.status}
+          </span>
+        </div>
+      </div>
+      <div className="history-meta muted">
+        <span>{formatTime(item.created_at)}</span>
+        <span>·</span>
+        <span>{m.topicsCount(item.total_sheets)}</span>
+        {item.total_topics > 0 && (
+          <>
+            <span>·</span>
+            <span className="history-topics">
+              {item.total_topics} {m.ideaUnit}
+            </span>
+          </>
+        )}
+        {isRunning && item.total_sheets > 0 && (
+          <>
+            <span>·</span>
+            <span>{m.doneProgress(item.completed_sheets, item.total_sheets)}</span>
+          </>
+        )}
+      </div>
+      <div className="history-actions">
+        <button
+          type="button"
+          className="ghost small history-view-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectJob(item.id);
           }}
-        />
-      ) : embedUrl ? (
-        <iframe
-          src={embedUrl}
-          title={title}
-          className="reel-iframe-player"
-          scrolling="no"
-          frameBorder="0"
-          allowFullScreen={true}
-          allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
-          loading="lazy"
-        />
-      ) : null}
+        >
+          {isRunning ? m.viewProgress : m.viewResults}
+        </button>
+        {item.id !== tourDemoId && !item.id.startsWith('__tour_demo__') && (
+          <button
+            type="button"
+            className="channel-del-btn"
+            aria-label={m.deleteRunAria(title)}
+            title={m.deleteRunTitle}
+            onClick={(e) => onDeleteJob(item.id, e)}
+          >
+            ✕
+          </button>
+        )}
+      </div>
     </div>
   );
 };
 
-export const TopicCard: React.FC<TopicCardProps> = ({
-  topic,
-  index,
-  copied,
-  copiedEdit = false,
-  blocked = false,
-  sections,
-  onCopy,
-  onCopyEdit,
-  onAnalyzeVideo,
-}) => {
+const ReelAnalysisCard: React.FC<{
+  topic: Topic;
+  index: number;
+  copied: boolean;
+  copiedEdit?: boolean;
+  onCopy: () => void;
+  onCopyEdit?: () => void;
+}> = ({ topic, index, copied, copiedEdit = false, onCopy, onCopyEdit }) => {
   const { t } = useLocale();
   const m = t.analysis;
   const reelUrl = getTopicReelUrl(topic);
   const platform = inferPlatform(topic, reelUrl);
   const platformLabel = PLATFORM_LABELS[platform] || 'Facebook';
   const embedUrl = getEmbedUrl(reelUrl, platform);
+  const sections = buildReelSections(topic, m);
   const transcriptSections = sections.filter((s) => s.group === 'transcript');
   const viralSections = sections.filter((s) => s.group === 'viral');
   const availableTabs: { id: 'transcript' | 'viral'; label: string }[] = [
@@ -405,51 +477,41 @@ export const TopicCard: React.FC<TopicCardProps> = ({
   const [selectedTab, setSelectedTab] = useState<'transcript' | 'viral'>(availableTabs[0]?.id ?? 'transcript');
   const activeTab = availableTabs.some((tab) => tab.id === selectedTab) ? selectedTab : availableTabs[0]?.id;
   const activeSections = activeTab === 'viral' ? viralSections : transcriptSections;
-  const summaryLabel = availableTabs.length > 1 ? m.transcriptAndViralSummary : availableTabs[0]?.label || m.transcriptAndViralSummary;
   const [teleprompterOpen, setTeleprompterOpen] = useState(false);
 
   return (
-    <article className="topic reel-card">
-      <div className="topic-top">
-        <div className="reel-meta-left">
-          <span className="topic-num">#{index + 1}</span>
+    <article className="topic reel-card reel-analysis-card">
+      {(topic.author_handle ||
+        topic.author_name ||
+        (typeof topic.views === 'number' && topic.views > 0) ||
+        (typeof topic.velocity_per_hour === 'number' && topic.velocity_per_hour > 0) ||
+        topic.matched_query) && (
+        <div className="reel-badges">
           {(topic.author_handle || topic.author_name) && (
             <span className="reel-author">@{topic.author_handle || topic.author_name}</span>
           )}
-          <h3 className="reel-title" title={topic.title}>
-            {topic.title}
-          </h3>
+          {typeof topic.views === 'number' && topic.views > 0 && (
+            <span className="metric-badge views" title={m.viewsTitle(formatNumber(topic.views))}>
+              🔥 {m.viewsShort(formatCompact(topic.views))}
+            </span>
+          )}
+          {typeof topic.velocity_per_hour === 'number' && topic.velocity_per_hour > 0 && (
+            <span className="metric-badge velocity" title={m.velocityTitle(formatNumber(topic.velocity_per_hour))}>
+              ⚡ {formatCompact(topic.velocity_per_hour)}/h
+            </span>
+          )}
+          {topic.matched_query && (
+            <span className="metric-badge" title={m.matchedQueryTitle}>
+              🔎 {topic.matched_query}
+            </span>
+          )}
         </div>
-        <span className={`source-tag ${topic.generated_by}`}>
-          {topic.platform ? platformLabel : topic.generated_by === 'agent' ? 'agent' : m.backupTag}
-        </span>
-      </div>
-
-      <div className="reel-badges">
-        {typeof topic.views === 'number' && topic.views > 0 && (
-          <span className="metric-badge views" title={m.viewsTitle(formatNumber(topic.views))}>
-            🔥 {m.viewsShort(formatCompact(topic.views))}
-          </span>
-        )}
-        {typeof topic.velocity_per_hour === 'number' && topic.velocity_per_hour > 0 && (
-          <span className="metric-badge velocity" title={m.velocityTitle(formatNumber(topic.velocity_per_hour))}>
-            ⚡ {formatCompact(topic.velocity_per_hour)}/h
-          </span>
-        )}
-        {topic.matched_query && (
-          <span className="metric-badge" title={m.matchedQueryTitle}>
-            🔎 {topic.matched_query}
-          </span>
-        )}
-      </div>
+      )}
 
       <ReelPlayerBox videoUrl={topic.video_url} embedUrl={embedUrl} title={topic.title || `Reel ${index + 1}`} />
 
       {availableTabs.length > 0 && (
-        <details className="reel-analysis-details">
-          <summary className="reel-analysis-summary">
-            <span>{summaryLabel}</span>
-          </summary>
+        <div className="reel-analysis-details">
           <div className="reel-analysis-content">
             <div className="reel-analysis-tabs" role="tablist">
               {availableTabs.map((tab) => {
@@ -488,7 +550,7 @@ export const TopicCard: React.FC<TopicCardProps> = ({
               ))}
             </div>
           </div>
-        </details>
+        </div>
       )}
       {teleprompterOpen && topic.transcript?.trim() && (
         <TeleprompterOverlay
@@ -506,18 +568,6 @@ export const TopicCard: React.FC<TopicCardProps> = ({
             </a>
           )}
         </div>
-        {onAnalyzeVideo && reelUrl && (
-          <button
-            type="button"
-            className="topic-run-btn"
-            disabled={blocked}
-            onClick={onAnalyzeVideo}
-            aria-label={m.analyzeVideoBtn}
-            title={m.analyzeVideoTitle}
-          >
-            ▶
-          </button>
-        )}
         {onCopyEdit && (reelUrl || topic.video_url) && (
           <button
             type="button"
@@ -540,5 +590,68 @@ export const TopicCard: React.FC<TopicCardProps> = ({
         )}
       </div>
     </article>
+  );
+};
+
+type ReelJobSheetProps = {
+  sheet: Sheet;
+  index: number;
+  copiedKey: string | null;
+  copiedEditKey?: string | null;
+  onCopyTopic: (topic: Topic, sheetName: string, key: string) => void;
+  onCopyEdit?: (topic: Topic, sheetName: string, key: string) => void;
+};
+
+export const ReelJobSheet: React.FC<ReelJobSheetProps> = ({
+  sheet,
+  index,
+  copiedKey,
+  copiedEditKey,
+  onCopyTopic,
+  onCopyEdit,
+}) => {
+  const { t } = useLocale();
+  const m = t.analysis;
+  const url = sheet.target_list?.[0]?.url || (sheet.topics[0] ? getTopicReelUrl(sheet.topics[0]) : '') || '';
+  const match = url.match(/\/(?:reel|videos)\/(\d+)/) || url.match(/\/share\/[rv]\/([^/?#]+)/);
+  const sheetTitle = sheet.topics[0]?.video_id || match?.[1] || url || sheet.name;
+
+  return (
+    <div className="sheet mode-reel">
+      <div className="sheet-head">
+        <span className="sheet-index">{String(index + 1).padStart(2, '0')}</span>
+        <span className="sheet-title">
+          <strong>{sheetTitle}</strong>
+        </span>
+        <span className={`badge ${sheet.status}`}>{sheet.status}</span>
+      </div>
+
+      {sheet.error && <div className="alert error">{sheet.error}</div>}
+      {sheet.notice && <div className="alert warn">{sheet.notice}</div>}
+      {sheet.status === 'completed' && sheet.reels === 0 && !sheet.error && !sheet.notice && (
+        <div className="alert warn">{m.reelEmptyText}</div>
+      )}
+      {sheet.status === 'pending' && <p className="muted">{m.waitingTurn}</p>}
+      {sheet.status === 'running' && <p className="muted">{m.reelRunningText}</p>}
+
+      {sheet.topics.length > 0 && (
+        <div className="topics topics-carousel">
+          {sheet.topics.map((topic, topicIndex) => {
+            const key = `${sheet.slug}-${topicIndex}`;
+            return (
+              <ReelAnalysisCard
+                key={topicIndex}
+                topic={topic}
+                index={topicIndex}
+                copied={copiedKey === key}
+                copiedEdit={copiedEditKey === key}
+                onCopy={() => onCopyTopic(topic, sheet.name, key)}
+                onCopyEdit={onCopyEdit ? () => onCopyEdit(topic, sheet.name, key) : undefined}
+              />
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 };

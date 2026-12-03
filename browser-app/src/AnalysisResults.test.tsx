@@ -3,7 +3,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { estimateSpeakingSeconds, splitTeleprompterLines } from './analysis/TopicCard';
+import { estimateSpeakingSeconds, splitTeleprompterLines } from './analysis/modes/ReelHistoryMode';
 import type { Job } from './analysis/types';
 import { AnalyzerTab } from './components/AnalyzerTab';
 import { BrandPanel } from './components/BrandPanel';
@@ -391,16 +391,18 @@ describe('Analysis results rendering', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('First saved reel')).toBeInTheDocument();
+      expect(screen.getByText('Reel transcript 1')).toBeInTheDocument();
     });
 
-    const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-    expect(titles).toEqual(['First saved reel', 'Second saved reel']);
+    const cards = Array.from(document.querySelectorAll('#results-analysis article.reel-card'));
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toHaveTextContent('Reel transcript 1');
+    expect(cards[1]).toHaveTextContent('Reel transcript 2');
+    expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
     expect(screen.getByText('333')).toBeInTheDocument();
-    expect(screen.getByText('2 reel')).toBeInTheDocument();
-    expect(screen.getByText('Reel transcript 1')).toBeInTheDocument();
+    expect(screen.queryByText('2 reel')).not.toBeInTheDocument();
     expect(document.querySelector('#results-analysis > details')).toBeNull();
-    expect(document.querySelector('#results-analysis details.reel-analysis-details')).not.toBeNull();
+    expect(document.querySelector('#results-analysis .reel-analysis-details')).not.toBeNull();
     expect(document.querySelector('#results-analysis .copy-topic-btn')).not.toBeNull();
     expect(document.querySelector('#results-analysis > .sheet > div.source-breakdown')).toBeNull();
     expect(screen.queryByText(/P1 ·/)).not.toBeInTheDocument();
@@ -426,7 +428,7 @@ describe('Analysis results rendering', () => {
     );
 
     const transcriptEl = await waitFor(() => {
-      const el = document.querySelector('#results-analysis details.reel-analysis-details p.transcript-text');
+      const el = document.querySelector('#results-analysis .reel-analysis-details p.transcript-text');
       expect(el).not.toBeNull();
       return el as HTMLElement;
     });
@@ -463,7 +465,7 @@ describe('Analysis results rendering', () => {
     );
 
     const transcriptEl = await waitFor(() => {
-      const el = document.querySelector('#results-analysis details.reel-analysis-details p.transcript-text');
+      const el = document.querySelector('#results-analysis .reel-analysis-details p.transcript-text');
       expect(el).not.toBeNull();
       return el as HTMLElement;
     });
@@ -507,7 +509,7 @@ describe('Analysis results rendering', () => {
       );
 
       const transcriptEl = await waitFor(() => {
-      const el = document.querySelector('#results-analysis details.reel-analysis-details p.transcript-text');
+        const el = document.querySelector('#results-analysis .reel-analysis-details p.transcript-text');
         expect(el).not.toBeNull();
         return el as HTMLElement;
       });
@@ -1331,5 +1333,123 @@ describe('Analysis results rendering', () => {
     const lines = splitTeleprompterLines(wall);
     expect(lines.length).toBeGreaterThanOrEqual(3);
     expect(estimateSpeakingSeconds(lines, 150)).toBeGreaterThan(estimateSpeakingSeconds(lines, 240));
+  });
+
+  test('renders separate mode classes for all 4 history modes and decouples hashtag from keyword', () => {
+    const commonProps = {
+      blocked: false,
+      error: null,
+      starting: false,
+      onSelectJob: vi.fn(),
+      onDeleteJob: vi.fn(),
+      tourDemoId: '',
+      copiedKey: null,
+      onCopyTopic: vi.fn(),
+      onAddCreator: vi.fn(),
+      onGoToLibrary: vi.fn(),
+    };
+
+    const historyItems = [
+      {
+        id: 'h_kw',
+        job_kind: 'keyword' as const,
+        status: 'completed' as const,
+        filename: 'kw_run',
+        created_at: '2026-12-01T10:00:00Z',
+        finished_at: null,
+        current_sheet: null,
+        total_sheets: 1,
+        completed_sheets: 1,
+        total_topics: 2,
+      },
+      {
+        id: 'h_prof',
+        job_kind: 'profile' as const,
+        status: 'completed' as const,
+        filename: 'prof_run',
+        created_at: '2026-12-01T10:00:00Z',
+        finished_at: null,
+        current_sheet: null,
+        total_sheets: 1,
+        completed_sheets: 1,
+        total_topics: 3,
+      },
+      {
+        id: 'h_reel',
+        job_kind: 'reel' as const,
+        status: 'completed' as const,
+        filename: 'reel_run',
+        created_at: '2026-12-01T10:00:00Z',
+        finished_at: null,
+        current_sheet: null,
+        total_sheets: 1,
+        completed_sheets: 1,
+        total_topics: 1,
+      },
+      {
+        id: 'h_hash',
+        job_kind: 'hashtag' as const,
+        status: 'completed' as const,
+        filename: 'hash_run',
+        created_at: '2026-12-01T10:00:00Z',
+        finished_at: null,
+        current_sheet: null,
+        total_sheets: 1,
+        completed_sheets: 1,
+        total_topics: 0,
+      },
+    ];
+
+    const { rerender } = render(
+      <AnalyzerTab {...commonProps} forceView="history" jobId={null} job={null} visibleHistory={historyItems} />,
+    );
+
+    expect(document.querySelector('.history-card.mode-keyword')).toBeInTheDocument();
+    expect(document.querySelector('.history-card.mode-profile')).toBeInTheDocument();
+    expect(document.querySelector('.history-card.mode-reel')).toBeInTheDocument();
+    expect(document.querySelector('.history-card.mode-hashtag')).toBeInTheDocument();
+
+    const makeJob = (kind: 'keyword' | 'profile' | 'reel' | 'hashtag'): Job => ({
+      id: `job_${kind}`,
+      job_kind: kind,
+      status: 'completed',
+      filename: `${kind}.json`,
+      created_at: '2026-12-01T10:00:00Z',
+      current_sheet: null,
+      sheets: [
+        {
+          name: 'Sheet 1',
+          slug: 'sheet-1',
+          status: 'completed',
+          targets: 1,
+          reels: 1,
+          pool_distribution: {},
+          hashtags: kind === 'hashtag' ? [{ hashtag: '#skincare', tiktok_views: 1000 }] : undefined,
+          hashtag_list: kind === 'hashtag' ? ['#skincare'] : undefined,
+          topics: [],
+          error: null,
+        },
+      ],
+      logs: [],
+    });
+
+    for (const kind of ['keyword', 'profile', 'reel', 'hashtag'] as const) {
+      rerender(
+        <AnalyzerTab
+          {...commonProps}
+          forceView="history"
+          jobId={`job_${kind}`}
+          job={makeJob(kind)}
+          visibleHistory={historyItems}
+        />,
+      );
+      expect(document.querySelector(`.sheet.mode-${kind}`)).toBeInTheDocument();
+      if (kind === 'hashtag') {
+        expect(document.querySelector('.hashtag-subpanel')).toBeInTheDocument();
+        expect(document.querySelector('.hashtag-row')).toBeInTheDocument();
+        expect(document.querySelector('.keyword-subpanel')).toBeNull();
+        expect(document.querySelector('.creator-row')).toBeNull();
+      }
+    }
   });
 });

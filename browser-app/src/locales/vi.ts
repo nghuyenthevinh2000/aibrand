@@ -328,13 +328,13 @@ export const vi = {
       historyTab: 'Lịch sử phân tích',
       title: 'Tích hợp Trợ lý',
       subtitle:
-        'Trợ lý Brand sẽ hoạt động ngay trên AI yêu thích của bạn. Kết nối trực tiếp tài khoản AIBrand với Gemini, ChatGPT hoặc Claude để nghiên cứu brand đối thủ, content viral 48h, hashtag xu hướng và tối ưu hồ sơ nhân hiệu.',
+        'Kết nối trực tiếp trợ lý AIBrand với Gemini, ChatGPT hoặc Claude để nghiên cứu brand đối thủ, content viral 48h, hashtag xu hướng và tối ưu hồ sơ nhân hiệu.',
       mcpUrlLabel: 'URL máy chủ MCP',
       copyUrlBtn: 'Sao chép',
       copiedToast: 'Đã sao chép',
       oauthBtn: 'Lấy OAuth Client ID & Secret',
       oauthLoading: 'Đang tạo...',
-      clientsHeading: 'Kết nối trên trợ lý AI của bạn',
+      clientsHeading: 'Kết nối trên máy tính 1 lần, Dùng mọi lần trên điện thoại',
       openLinkBtn: 'Mở',
       clients: {
         gemini: {

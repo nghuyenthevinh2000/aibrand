@@ -325,13 +325,13 @@ export const en: LocaleMessages = {
       historyTab: 'Analysis History',
       title: 'Connect Assistant',
       subtitle:
-        'Brand Assistant now works right inside your favorite AI. Connect your AIBrand account directly to Gemini, ChatGPT, or Claude to research competitor brands, 48h viral content, trending hashtags, and optimize your brand profile.',
+        'Connect your AIBrand assistant directly to Gemini, ChatGPT, or Claude to research competitor brands, 48h viral content, trending hashtags, and optimize your brand profile.',
       mcpUrlLabel: 'MCP Server URL',
       copyUrlBtn: 'Copy',
       copiedToast: 'Copied',
       oauthBtn: 'Get OAuth Client ID & Secret',
       oauthLoading: 'Creating...',
-      clientsHeading: 'Connect on your AI assistant',
+      clientsHeading: 'Connect on computer once, Use on mobile all the time',
       openLinkBtn: 'Open',
       clients: {
         gemini: {

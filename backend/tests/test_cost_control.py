@@ -294,6 +294,7 @@ def test_analyze_video_structure_fetches_transcripts_once_for_analyzed_reels(tmp
                 cwd=tmp_path,
                 timeout_sec=10.0,
                 log=lambda _m: None,
+                mode="acp",
             )
 
     assert err is None

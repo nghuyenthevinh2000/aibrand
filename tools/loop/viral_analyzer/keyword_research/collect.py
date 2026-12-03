@@ -14,8 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, urlparse
 import urllib.request
 
-from tools.loop.agent.acp import ACPClient, ACPError
-from tools.loop.agent.agent import run_agent_prompt
+from tools.loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
 from backend.errors import ErrorAggregator, handle_glasser_error
 from tools.loop.viral_analyzer import cache, glasser, normalize, platforms, runtime
 from tools.loop.viral_analyzer.keyword_research import config
@@ -358,18 +357,7 @@ def _enrich_creator_top_videos(creators: List[Dict[str, Any]]) -> None:
         cache.write_cached_creator_top_videos(cache_writes)
 
 
-def _resolve_keyword_agent_mode(mode: Optional[str], agent_id: Optional[str]) -> Optional[str]:
-    if mode:
-        return mode
-    try:
-        from backend.agent import get_backend_agent_mode
-
-        return get_backend_agent_mode()
-    except Exception:
-        return "acp" if agent_id else None
-
-
-def _run_acp_prompt(
+def _run_agent_prompt(
     prompt: str,
     agent_id: Optional[str] = None,
     model: Optional[str] = None,
@@ -382,7 +370,7 @@ def _run_acp_prompt(
     """Run a single agent prompt via `ctx.agent_runner` or `tools.loop.agent` (`acp` or `cloud`)."""
     if ctx is not None and ctx.agent_runner is not None:
         return ctx.agent_runner(prompt)
-    resolved_mode = _resolve_keyword_agent_mode(mode, agent_id)
+    resolved_mode = resolve_effective_agent_mode(mode, agent_id)
     if resolved_mode is None or (resolved_mode == "acp" and not agent_id):
         return None
     return run_agent_prompt(
@@ -432,15 +420,15 @@ def expand_keyword(
     prompt = prompt_lib.build_expand_keyword_prompt(kw, language=language)
 
     try:
-        raw = _run_acp_prompt(prompt, agent_id=agent_id, model=model, cwd=cwd, log=_log, ctx=ctx, timeout_sec=90.0)
+        raw = _run_agent_prompt(prompt, agent_id=agent_id, model=model, cwd=cwd, log=_log, ctx=ctx, timeout_sec=90.0)
         parsed = _parse_json_object(raw)
         if parsed:
             if parsed.get("abbreviation"):
                 queries.append({"kind": "abbreviation", "text": str(parsed["abbreviation"])})
             if parsed.get("vi"):
                 queries.append({"kind": "vi", "text": str(parsed["vi"])})
-    except (ACPError, Exception) as exc:
-        _log(f"Bỏ qua mở rộng từ khoá qua ACP ({exc}); dùng từ khoá gốc.")
+    except Exception as exc:
+        _log(f"Bỏ qua mở rộng từ khoá qua agent ({exc}); dùng từ khoá gốc.")
 
     return config.dedup_queries(queries, limit=3)
 
@@ -459,7 +447,7 @@ def analyze_creator_relevance(
     batch_size: int = 5,
     on_batch: Optional[Callable[[List[Dict[str, Any]]], None]] = None,
 ) -> None:
-    """Ask ACP why each creator is relevant to keyword in batches; mutates creators in place."""
+    """Ask agent why each creator is relevant to keyword in batches; mutates creators in place."""
     if not creators:
         return
     _log = log or (lambda _msg: None)
@@ -508,7 +496,7 @@ def analyze_creator_relevance(
         prompt = prompt_lib.build_creator_relevance_prompt(keyword, items, language=language)
         rel_writes: List[Tuple[str, str, str]] = []
         try:
-            raw = _run_acp_prompt(
+            raw = _run_agent_prompt(
                 prompt, agent_id=agent_id, model=model, cwd=cwd, log=_log, ctx=ctx, timeout_sec=timeout_sec
             )
             parsed = _parse_json_object(raw)
@@ -520,13 +508,13 @@ def analyze_creator_relevance(
                         c["why_relevant"] = str(entry.get("why_relevant") or "").strip()
                         if c.get("url") and (c["relevance"] or c["why_relevant"]):
                             rel_writes.append((c["url"], c["relevance"], c["why_relevant"]))
-        except (ACPError, Exception) as exc:
-            _log(f"Bỏ qua phân tích độ liên quan qua ACP ({exc}).")
+        except Exception as exc:
+            _log(f"Bỏ qua phân tích độ liên quan qua agent ({exc}).")
         if rel_writes:
             cache.write_cached_creator_relevance(keyword, rel_writes)
         return rel_writes
 
-    workers = 1 if _resolve_keyword_agent_mode(None, agent_id) == "acp" else min(5, len(batches))
+    workers = 1 if resolve_effective_agent_mode(None, agent_id) == "acp" else min(5, len(batches))
     if workers <= 1:
         for batch in batches:
             _run_one_batch(batch)

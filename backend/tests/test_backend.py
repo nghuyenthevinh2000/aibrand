@@ -1636,7 +1636,7 @@ class BackendTests(unittest.TestCase):
             return json.dumps(out)
 
         batches = []
-        with mock.patch.object(collect, "_run_acp_prompt", side_effect=fake_acp):
+        with mock.patch.object(collect, "_run_agent_prompt", side_effect=fake_acp):
             collect.analyze_creator_relevance(
                 "skincare",
                 creators,
@@ -1761,7 +1761,7 @@ class BackendTests(unittest.TestCase):
         with (
             mock.patch.object(cache, "read_cached_creator_relevance", side_effect=fake_read),
             mock.patch.object(cache, "write_cached_creator_relevance", side_effect=fake_write),
-            mock.patch.object(collect, "_run_acp_prompt", side_effect=fake_acp),
+            mock.patch.object(collect, "_run_agent_prompt", side_effect=fake_acp),
         ):
             collect.analyze_creator_relevance("skincare", [dict(c1)], [], batch_size=5)
             self.assertEqual(len(acp_prompts), 1)
@@ -2203,8 +2203,37 @@ class BackendTests(unittest.TestCase):
         from tools.loop.viral_analyzer.keyword_research import collect
 
         with mock.patch.object(collect, "run_agent_prompt", return_value="cloud-reply") as mock_run:
-            out = collect._run_acp_prompt("hello", agent_id="agy", model="gemini-4-hydrogen-low")
+            out = collect._run_agent_prompt("hello", agent_id="agy", model="gemini-4-hydrogen-low")
         self.assertEqual(out, "cloud-reply")
+        self.assertEqual(mock_run.call_args.kwargs["mode"], "cloud")
+        self.assertIsNone(mock_run.call_args.kwargs["model"])
+
+    def test_video_structure_cloud_mode_skips_acp_lock_and_client(self):
+        from tools.loop.viral_analyzer.video_research import pipeline as reel_research
+
+        url = "https://www.facebook.com/reel/1963371435020478"
+        reply = json.dumps(
+            [{"title": "Cloud topic", "why_viral": "Strong hook", "outline": ["Hook", "Body", "CTA"], "source_urls": [url]}]
+        )
+        with (
+            mock.patch("backend.research_engine.research._harness_lock", side_effect=AssertionError("cloud must not lock")),
+            mock.patch.object(reel_research, "ACPClient", side_effect=AssertionError("cloud must not spawn ACP")),
+            mock.patch.object(reel_research, "fetch_top_reels_transcripts", return_value=None),
+            mock.patch.object(reel_research, "run_agent_prompt", return_value=reply) as mock_run,
+        ):
+            topics, err = reel_research.analyze_video_structure(
+                agent_id="agy",
+                sheet_name="Cloud Sheet",
+                targets=[{"name": "t", "url": url}],
+                reels=[{"url": url, "reel_url": url, "video_id": "1963371435020478", "platform": "facebook"}],
+                cwd=None,
+                timeout_sec=10.0,
+                log=lambda _m: None,
+                model="gemini-4-hydrogen-low",
+            )
+        self.assertIsNone(err)
+        self.assertEqual(topics[0]["title"], "Cloud topic")
+        self.assertEqual(topics[0]["generated_by"], "agent")
         self.assertEqual(mock_run.call_args.kwargs["mode"], "cloud")
         self.assertIsNone(mock_run.call_args.kwargs["model"])
 

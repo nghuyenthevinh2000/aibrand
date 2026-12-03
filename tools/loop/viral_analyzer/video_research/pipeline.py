@@ -13,6 +13,7 @@ import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from tools.loop.agent.acp import ACPClient, ACPError
+from tools.loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
 from backend.video_engine import get_video_duration
 from tools.loop.viral_analyzer import profiling, runtime
 from tools.loop.viral_analyzer.platforms import (
@@ -310,7 +311,7 @@ def analyze_video_structure(
     sheet_name: str,
     targets: List[Dict[str, Any]],
     reels: List[Dict[str, Any]],
-    cwd: Path,
+    cwd: Optional[Path],
     timeout_sec: float,
     log: Callable[[str], None],
     model: Optional[str] = None,
@@ -318,6 +319,7 @@ def analyze_video_structure(
     ctx: Optional[runtime.EngineContext] = None,
     limit: Optional[int] = None,
     language: Optional[str] = None,
+    mode: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
     if not reels:
         log(f"Không có reel nào cho '{sheet_name}'; bỏ qua phân tích video.")
@@ -327,59 +329,55 @@ def analyze_video_structure(
         sheet_name, targets, reels, actor_profile=actor_profile, language=language
     )
     eng_ctx = ctx or runtime.default_context()
-
-    if eng_ctx.agent_runner is not None:
-        try:
-            text = eng_ctx.agent_runner(prompt)
-            if not str(text).strip():
-                raise ACPError("Agent trả về nội dung rỗng.")
-            analyses = parse_video_analyses(
-                str(text), fallback, reels=reels, sheet_name=sheet_name, actor_profile=actor_profile, limit=limit
-            )
-            fetch_top_reels_transcripts(analyses[:limit] if limit is not None else analyses, ctx=eng_ctx)
-            return analyses, None
-        except Exception as exc:
-            log(f"Agent runner thất bại: {exc}")
-            fb_slice = fallback[:limit] if limit is not None else fallback
-            fetch_top_reels_transcripts(fb_slice, ctx=eng_ctx)
-            return fb_slice, str(exc)
+    fb_slice = fallback[:limit] if limit is not None else fallback
 
     client = None
-    from backend.research_engine.research import _harness_lock, resolve_agent
+    try:
+        if eng_ctx.agent_runner is not None:
+            text = eng_ctx.agent_runner(prompt)
+        else:
+            selected_mode = resolve_effective_agent_mode(mode, agent_id)
+            if selected_mode == "cloud":
+                log("Phân tích cấu trúc video qua Cloud agent...")
+                text = run_agent_prompt(prompt, mode="cloud", model=None, log=log, timeout_sec=timeout_sec)
+            elif selected_mode == "acp" and agent_id:
+                from backend.research_engine.research import _harness_lock, resolve_agent
 
-    with _harness_lock(log):
-        try:
-            preset = resolve_agent(agent_id, model=model)
-            model_info = f" ({preset['model']})" if preset.get("model") else ""
-            log(f"Gọi harness {preset['label']}{model_info} qua ACP...")
-            client = ACPClient(preset["command"], cwd=cwd, timeout_sec=timeout_sec, log=log)
-            client.initialize()
-            session_id = client.new_session()
-            text = client.prompt(session_id, prompt)
-            if not text.strip():
-                raise ACPError("Agent trả về nội dung rỗng.")
-            analyses = parse_video_analyses(
-                text, fallback, reels=reels, sheet_name=sheet_name, actor_profile=actor_profile, limit=limit
-            )
-            if analyses and analyses[0].get("generated_by") == "agent":
-                log(f"Agent đã trả về {len(analyses)} phân tích video.")
+                with _harness_lock(log):
+                    preset = resolve_agent(agent_id, model=model)
+                    model_info = f" ({preset['model']})" if preset.get("model") else ""
+                    log(f"Gọi harness {preset['label']}{model_info} qua ACP...")
+                    client = ACPClient(preset["command"], cwd=cwd or Path.cwd(), timeout_sec=timeout_sec, log=log)
+                    client.initialize()
+                    session_id = client.new_session()
+                    text = client.prompt(session_id, prompt)
             else:
-                log("Không parse được JSON từ agent; dùng phân tích dự phòng.")
-            fetch_top_reels_transcripts(analyses[:limit] if limit is not None else analyses)
-            return analyses, None
-        except Exception as exc:
-            detail = str(exc)
-            if client is not None and client.stderr_tail:
-                detail = f"{detail} | stderr: {client.stderr_tail}"
-            if "auth" in detail.lower():
-                detail = f"{detail} | Gợi ý đăng nhập harness rồi thử lại."
-            log(f"ACP thất bại: {detail}")
-            fb_slice = fallback[:limit] if limit is not None else fallback
-            fetch_top_reels_transcripts(fb_slice)
-            return fb_slice, detail
-        finally:
-            if client is not None:
-                client.close()
+                fetch_top_reels_transcripts(fb_slice, ctx=eng_ctx)
+                return fb_slice, None
+
+        if not str(text or "").strip():
+            raise ACPError("Agent trả về nội dung rỗng.")
+        analyses = parse_video_analyses(
+            str(text), fallback, reels=reels, sheet_name=sheet_name, actor_profile=actor_profile, limit=limit
+        )
+        if analyses and analyses[0].get("generated_by") == "agent":
+            log(f"Agent đã trả về {len(analyses)} phân tích video.")
+        else:
+            log("Không parse được JSON từ agent; dùng phân tích dự phòng.")
+        fetch_top_reels_transcripts(analyses[:limit] if limit is not None else analyses, ctx=eng_ctx)
+        return analyses, None
+    except Exception as exc:
+        detail = str(exc)
+        if client is not None and client.stderr_tail:
+            detail = f"{detail} | stderr: {client.stderr_tail}"
+        if "auth" in detail.lower():
+            detail = f"{detail} | Gợi ý đăng nhập harness rồi thử lại."
+        log(f"Phân tích video thất bại: {detail}")
+        fetch_top_reels_transcripts(fb_slice, ctx=eng_ctx)
+        return fb_slice, detail
+    finally:
+        if client is not None:
+            client.close()
 
 
 def analyze_video_visuals(
@@ -406,6 +404,8 @@ def analyze_video_visuals(
         images = [(frame.read_bytes(), "image/jpeg") for frame in frames]
         if eng_ctx.agent_runner is not None:
             return str(eng_ctx.agent_runner(visual_prompt, images=images)).strip()
+        if not agent_id:
+            return ""
 
         from backend.research_engine.research import _harness_lock, resolve_agent
 
@@ -542,6 +542,7 @@ def research_single_reel(
     language: Optional[str] = None,
     author_handle: Optional[str] = None,
     author_name: Optional[str] = None,
+    mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute direct deep research on an individual Reel URL."""
     _log = log or (lambda msg: logger.info(msg))
@@ -618,8 +619,10 @@ def research_single_reel(
     topics: List[Dict[str, Any]] = []
     error: Optional[str] = None
 
+    selected_mode = resolve_effective_agent_mode(mode, agent_id)
+    can_analyze_structure = bool((has_runner and cwd) or selected_mode == "cloud")
     with profiling.span("video", "analyze_video_structure"):
-        if has_runner and cwd:
+        if can_analyze_structure:
             targets = [{"name": sheet_name, "url": clean_url}]
             topics, error = analyze_video_structure(
                 agent_id=agent_id or "",
@@ -633,6 +636,7 @@ def research_single_reel(
                 actor_profile=actor_profile,
                 limit=1,
                 language=language,
+                mode=mode,
                 **ctx_kwargs,
             )
             topics = topics[:1]
@@ -667,15 +671,16 @@ def research_reels(
     cwd: Optional[Path] = None,
     timeout_sec: float = 180.0,
     ctx: Optional[runtime.EngineContext] = None,
+    mode: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
     """Analyze viral structure and generate replication director prompts for a collection of reels."""
     _log = log or (lambda msg: logger.info(msg))
     if not reels:
         return [], None
     targets = [{"name": r.get("author_name") or r.get("author_handle", "Reel"), "url": r.get("url") or r.get("reel_url", "")} for r in reels]
-    if agent_id and cwd:
+    if (agent_id and cwd) or resolve_effective_agent_mode(mode, agent_id) == "cloud":
         return analyze_video_structure(
-            agent_id=agent_id,
+            agent_id=agent_id or "",
             sheet_name=sheet_name,
             targets=targets,
             reels=reels,
@@ -685,6 +690,7 @@ def research_reels(
             model=model,
             actor_profile=actor_profile,
             ctx=ctx,
+            mode=mode,
         )
     analyses = heuristic_video_analyses(sheet_name, reels, actor_profile=actor_profile)
     fetch_top_reels_transcripts(analyses, **({"ctx": ctx} if ctx is not None else {}))

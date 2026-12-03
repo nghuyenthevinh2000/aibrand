@@ -20,6 +20,18 @@ def resolve_agent_mode(mode: Optional[str] = None) -> str:
     return selected
 
 
+def resolve_effective_agent_mode(mode: Optional[str] = None, agent_id: Optional[str] = None) -> Optional[str]:
+    """Resolve agent mode for loop pipelines: explicit `mode`, `AGENT_MODE`, backend default, or ACP if `agent_id`."""
+    if mode or os.environ.get("AGENT_MODE"):
+        return resolve_agent_mode(mode)
+    try:
+        from backend.agent import get_backend_agent_mode
+
+        return get_backend_agent_mode()
+    except Exception:
+        return "acp" if agent_id else None
+
+
 def run_agent_prompt(
     prompt: str,
     *,
@@ -66,5 +78,6 @@ __all__ = [
     "CloudAgentError",
     "VALID_AGENT_MODES",
     "resolve_agent_mode",
+    "resolve_effective_agent_mode",
     "run_agent_prompt",
 ]

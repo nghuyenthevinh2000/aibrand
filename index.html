@@ -250,6 +250,29 @@
       display: block;
       line-height: 1.4;
     }
+    .ai-logos {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .ai-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--surface);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .ai-chip img {
+      width: 22px;
+      height: 22px;
+      display: block;
+    }
     .perf-bar {
       height: 4px;
       background: var(--surface-alt);
@@ -708,6 +731,21 @@
     .compare-img + .compare-img {
       border-top: 1px solid var(--line);
     }
+    .compare-divider {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 18px;
+      border-top: 1px solid rgba(201, 74, 41, 0.25);
+      border-bottom: 1px solid rgba(201, 74, 41, 0.25);
+      background: var(--accent-soft);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
     .compare-caption {
       margin: 0;
       padding: 14px 18px;
@@ -889,7 +927,13 @@
           </div>
           <div class="proof-item" style="border-left-color: var(--accent);">
             <span class="proof-theme mono">TRỢ LÝ MCP ĐA NỀN TẢNG</span>
-            <span>Hỗ trợ tích hợp Trợ lý MCP trên tất cả công cụ AI bạn đang sử dụng: Gemini, Claude, ChatGPT, ...</span>
+            <span>Hỗ trợ tích hợp Trợ lý MCP trên tất cả công cụ AI bạn đang sử dụng:</span>
+            <div class="ai-logos" aria-label="Các nền tảng AI hỗ trợ">
+              <div class="ai-chip"><img src="public/logos/gemini.svg" alt="Gemini" />Gemini</div>
+              <div class="ai-chip"><img src="public/logos/claude.svg" alt="Claude" />Claude</div>
+              <div class="ai-chip"><img src="public/logos/chatgpt.svg" alt="ChatGPT" />ChatGPT</div>
+              <div class="ai-chip"><img src="public/logos/grok.svg" alt="Grok" />Grok</div>
+            </div>
           </div>
         </div>
 
@@ -946,14 +990,15 @@
 
         <div class="compare-steps" role="tablist" aria-label="Các tính năng so sánh">
           <button type="button" class="compare-step" role="tab" aria-selected="true" data-slide="0">01 · Bóc lời thoại video</button>
-          <button type="button" class="compare-step" role="tab" aria-selected="false" data-slide="1">02 · Phân tích Viral</button>
-          <span class="mono compare-counter" id="compare-counter">01 / 02</span>
+          <button type="button" class="compare-step" role="tab" aria-selected="false" data-slide="1">02 · Ý tưởng Viral</button>
+          <button type="button" class="compare-step" role="tab" aria-selected="false" data-slide="2">03 · Edit Video</button>
+          <span class="mono compare-counter" id="compare-counter">01 / 03</span>
         </div>
 
         <div class="compare-track" role="region" aria-label="Danh sách so sánh tính năng (cuộn ngang)">
           <div class="compare-slide">
             <div class="compare-slide-head">
-              <span class="mono" style="color:var(--accent);">01 / BÓC LỜI THOẠI VIDEO · 1 LINK → TRANSCRIPT + DỊCH + SRT</span>
+              <span class="mono" style="color:var(--accent);">01 / BÓC LỜI THOẠI VIDEO · 1 LINK → TRANSCRIPT + MÁY NHẮC CHỮ</span>
               <span class="mono" style="color:var(--muted);">CUỘN NGANG →</span>
             </div>
             <div class="compare-grid">
@@ -976,15 +1021,25 @@
               <figure class="compare-card compare-card--after" style="margin:0;">
                 <div class="compare-head">
                   <span class="compare-badge">SAU · TRỢ LÝ AIBRAND</span>
-                  <span class="mono" style="color:var(--accent);">TRANSCRIPT + DỊCH + SRT</span>
+                  <span class="mono" style="color:var(--accent);">TRANSCRIPT + MÁY NHẮC CHỮ</span>
                 </div>
                 <figcaption class="compare-caption">
-                  Dán đúng 1 link: nhận ngay lời thoại gốc, bản dịch tiếng Việt mượt và chi tiết từng mốc thời gian SRT để copy &amp; edit video.
+                  Dán đúng 1 link: nhận ngay lời thoại hoàn chỉnh, mở thẳng chế độ máy nhắc chữ (teleprompter) hoặc sao chép để quay video ngay.
                 </figcaption>
                 <img
                   class="compare-img"
                   src="public/transcript_after.png"
-                  alt="Trợ lý AIBrand trực tiếp trích xuất lời thoại tiếng Anh, bản dịch tiếng Việt và chi tiết mốc thời gian SRT từ đúng link Facebook Reel"
+                  alt="Trợ lý AIBrand trực tiếp trích xuất lời thoại từ link Facebook Reel và cung cấp trang kết quả để sao chép hoặc mở máy nhắc chữ"
+                  loading="lazy"
+                />
+                <div class="compare-divider">
+                  <span>↑ Trong AI Chat</span>
+                  <span style="color:var(--accent);font-weight:600;">↓ Trên App AIBrand · Máy nhắc chữ</span>
+                </div>
+                <img
+                  class="compare-img"
+                  src="public/transcript_after_1.jpg"
+                  alt="Giao diện máy nhắc chữ (teleprompter) trên AIBrand hiển thị lời thoại đã trích xuất với tùy chỉnh tốc độ và cỡ chữ"
                   loading="lazy"
                 />
               </figure>
@@ -993,7 +1048,7 @@
 
           <div class="compare-slide">
             <div class="compare-slide-head">
-              <span class="mono" style="color:var(--accent);">02 / PHÂN TÍCH VIRAL · ON-BRAND + SỐ LIỆU THỰC TẾ + 100+ KÊNH</span>
+              <span class="mono" style="color:var(--accent);">02 / Ý TƯỞNG CONTENT VIRAL · ON-BRAND + SỐ LIỆU THỰC TẾ + 100+ KÊNH</span>
               <span class="mono" style="color:var(--muted);">← CUỘN NGANG</span>
             </div>
             <div class="compare-grid">
@@ -1027,10 +1082,57 @@
                   alt="Trợ lý AIBrand phân tích đúng ngách Growth Marketing với bảng hook, kênh TikTok và lượt xem thực tế 1.79M, 1.05M"
                   loading="lazy"
                 />
+                <div class="compare-divider">
+                  <span>↑ Trong AI Chat</span>
+                  <span style="color:var(--accent);font-weight:600;">↓ Trên App AIBrand · Danh sách kênh</span>
+                </div>
                 <img
                   class="compare-img"
                   src="public/viral_analysis_after_1.png"
                   alt="Danh sách kết quả nghiên cứu 94 kênh đa nền tảng Facebook, YouTube, TikTok, Instagram kèm link trực tiếp và số follower"
+                  loading="lazy"
+                />
+              </figure>
+            </div>
+          </div>
+
+          <div class="compare-slide">
+            <div class="compare-slide-head">
+              <span class="mono" style="color:var(--accent);">03 / EDIT VIDEO · PHỤ ĐỀ CHUẨN TIẾNG VIỆT + HOOK BANNER</span>
+              <span class="mono" style="color:var(--muted);">← CUỘN NGANG</span>
+            </div>
+            <div class="compare-grid">
+              <figure class="compare-card" style="margin:0;">
+                <div class="compare-head">
+                  <span class="compare-badge">TRƯỚC · AI THÔNG THƯỜNG</span>
+                  <span class="mono" style="color:var(--muted);">LỖI CHỮ · KHÔNG ĐỊNH DẠNG BRAND</span>
+                </div>
+                <figcaption class="compare-caption">
+                  Chữ chạy bị lỗi font, sai chính tả tiếng Việt và không có tiêu đề hook hay bố cục đồng bộ nhận diện.
+                </figcaption>
+                <img
+                  class="compare-img"
+                  src="public/edit_video_before.png"
+                  alt="AI thông thường tạo phụ đề video bị lỗi chữ tiếng Việt và thiếu bố cục thương hiệu"
+                  loading="lazy"
+                />
+              </figure>
+
+              <figure class="compare-card compare-card--after" style="margin:0;">
+                <div class="compare-head">
+                  <span class="compare-badge">SAU · TRỢ LÝ AIBRAND</span>
+                  <span class="mono" style="color:var(--accent);">ĐÚNG CHỮ · HOOK BANNER + TẢI NGAY</span>
+                </div>
+                <figcaption class="compare-caption">
+                  Tự động gắn hook banner và phụ đề tiếng Việt chuẩn xác đúng nhịp nói, xem trước và tải video thành phẩm ngay trên app.
+                  <div style="margin-top:12px;">
+                    <a href="https://aibrand.zen-labs.link/" class="btn btn-primary" style="padding:9px 16px;font-size:13px;">Edit video ngay →</a>
+                  </div>
+                </figcaption>
+                <img
+                  class="compare-img"
+                  src="public/edit_video_after.jpg"
+                  alt="App AIBrand Edit Video tạo video hoàn chỉnh với hook banner và phụ đề tiếng Việt chuẩn xác đúng nhịp độ"
                   loading="lazy"
                 />
               </figure>
@@ -1221,7 +1323,6 @@
         <div class="audience-tabs" role="tablist" aria-label="Đối tượng sử dụng">
           <button type="button" class="aud-tab" role="tab" aria-selected="true" data-aud="founder">Founder &amp; Chuyên gia</button>
           <button type="button" class="aud-tab" role="tab" aria-selected="false" data-aud="creator">Creator Solo</button>
-          <button type="button" class="aud-tab" role="tab" aria-selected="false" data-aud="team">Brand Team</button>
         </div>
 
         <div id="aud-founder" class="aud-panel">
@@ -1248,20 +1349,6 @@
             <div class="out-card">
               <h4>Kết quả ưu tiên</h4>
               <p>Luôn có sẵn danh sách kịch bản khả thi cho cả tuần mà không bị lặp lại chính mình.</p>
-            </div>
-          </div>
-        </div>
-
-        <div id="aud-team" class="aud-panel" hidden>
-          <div class="aud-card">
-            <div>
-              <span class="mono" style="color: var(--accent);">BRAND TEAM</span>
-              <h3 style="font-family:var(--font-display);font-size:30px;font-weight:400;margin:8px 0 12px;">Đồng bộ giọng văn nhân hiệu trên đa nền tảng.</h3>
-              <p style="margin:0;color:var(--muted);">Chuẩn hóa quy trình từ nghiên cứu video tham khảo đến duyệt bản nháp trước khi xuất bản trên TikTok, Reels, YouTube Shorts và LinkedIn.</p>
-            </div>
-            <div class="out-card">
-              <h4>Kết quả ưu tiên</h4>
-              <p>Mọi thành viên dùng chung một chuẩn brand voice và tiêu chí tối ưu tìm kiếm.</p>
             </div>
           </div>
         </div>

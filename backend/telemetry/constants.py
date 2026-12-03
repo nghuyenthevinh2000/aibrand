@@ -44,12 +44,16 @@ ACTION_POLICIES: Dict[str, ActionPolicy] = {
         allowed_endpoints=frozenset({
             ("scrapecreators", "/v1/youtube/search"),
             ("serper", "/videos"),
+            ("serper", "/search"),
+            ("serper", "/images"),
             ("scrapecreators", "/v1/facebook/adLibrary/search/ads"),
             ("scrapecreators", "/v1/tiktok/search/keyword"),
             ("scrapecreators", "/v2/instagram/reels/search"),
+            ("tikhub", "/api/v1/tiktok/app/v3/fetch_hashtag_search_result"),
+            ("tikhub", "/api/v1/instagram/v2/search_hashtags"),
         }),
-        max_calls=28,
-        max_cost_micro=45_000,
+        max_calls=55,
+        max_cost_micro=80_000,
     ),
     "profile_research": ActionPolicy(
         allowed_endpoints=frozenset({

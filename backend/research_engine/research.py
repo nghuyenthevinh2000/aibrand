@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend import blobs
 from backend.telemetry import profiling
-from backend.acp import ACPClient, ACPError
+from tools.loop.agent.acp import ACPClient, ACPError
 from backend.errors import (
     AppError,
     ErrorAggregator,
@@ -445,6 +445,17 @@ def _process_sheet_inner(
             for idx, t in enumerate(targets)
             if (t.get("name") or t.get("url") or "").strip()
         ]
+        def _on_keyword_progress(partial: Dict[str, Any]) -> None:
+            patch_kw: Dict[str, Any] = {
+                "queries": partial.get("queries", []),
+                "creators": partial.get("creators", []),
+                "reels": len(partial.get("reels", [])),
+                "source_breakdown": partial.get("source_breakdown", {}),
+            }
+            if partial.get("total_creators") is not None:
+                patch_kw["total_creators"] = partial.get("total_creators")
+            STORE.patch_sheet(job_id, sheet["slug"], **patch_kw)
+
         kw_res = run_viral_video_search(
             keyword=sheet_name,
             run_dir=run_dir,
@@ -453,6 +464,7 @@ def _process_sheet_inner(
             job_id=job_id,
             aggregator=aggregator,
             queries=provided_queries or None,
+            on_progress=_on_keyword_progress,
         )
         queries = kw_res.get("queries", [])
         reels = kw_res.get("reels", [])

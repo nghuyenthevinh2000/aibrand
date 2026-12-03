@@ -172,10 +172,20 @@ _NORMALIZERS: Dict[str, Callable[[Any, str], List[Dict[str, Any]]]] = {
 }
 
 
+_STOP_TOKENS = frozenset({"cho", "cua", "va", "voi", "la", "cac", "nhung", "tu", "trong", "the", "and", "for", "with", "from"})
+
+
+def _kw_tokens(phrase: str) -> List[str]:
+    return [
+        w for w in re.split(r"[^a-z0-9]+", strip_accents(phrase).lower())
+        if len(w) >= 2 and w not in _STOP_TOKENS
+    ]
+
+
 def score_hashtag_relevance(tag: str, keywords: Sequence[str]) -> int:
     """Score how relevant a hashtag is to seed keywords; 0 filters unrelated noise."""
     norm = normalize_tag(tag)
-    if not norm:
+    if not norm or not keywords:
         return 0
 
     seed_tokens: List[str] = []
@@ -183,8 +193,9 @@ def score_hashtag_relevance(tag: str, keywords: Sequence[str]) -> int:
     single_word_stems: List[str] = []
     seen_tokens = set()
 
+    primary_tokens = set(_kw_tokens(keywords[0]))
     for kw in keywords:
-        words = [w for w in re.split(r"[^a-z0-9]+", strip_accents(kw).lower()) if len(w) >= 2]
+        words = _kw_tokens(kw)
         if len(words) == 1:
             single_word_stems.append(words[0])
         for w in words:
@@ -200,10 +211,49 @@ def score_hashtag_relevance(tag: str, keywords: Sequence[str]) -> int:
     matched_bigrams = [bg for bg in seed_bigrams if bg in norm]
     matched_single = any(norm == stem or stem in norm for stem in single_word_stems)
     has_acronym = any(len(tok) == 3 and tok in norm for tok in seed_tokens)
+    hits_primary = any(tok in norm for tok in primary_tokens) if primary_tokens else True
 
-    if not (matched_single or matched_bigrams or (has_acronym and len(matched_tokens) >= 1 and len(norm) <= 24)):
+    # Multi-word queries must anchor on the primary seed topic or match >= 2 distinct seed tokens
+    if not (matched_single or (hits_primary and (matched_bigrams or len(matched_tokens) >= 2)) or (has_acronym and hits_primary and len(norm) <= 24)):
         return 0
-    return len(matched_tokens) + len(matched_bigrams)
+    return len(matched_tokens) + len(matched_bigrams) + (1 if hits_primary else 0)
+
+
+def _filter_hashtags_with_agent(
+    seed_focus: str,
+    candidates: List[Dict[str, Any]],
+    limit: int,
+) -> List[Dict[str, Any]]:
+    """Use cloud agent (Qwen auto) to drop off-topic hashtags when configured; fall back safely."""
+    if not candidates or not seed_focus:
+        return candidates[:limit]
+    pool = candidates[: max(limit, 12)]
+    tags_text = ", ".join(str(c.get("hashtag") or "") for c in pool if c.get("hashtag"))
+    if not tags_text:
+        return candidates[:limit]
+    try:
+        from backend.agent import chat_completion
+
+        prompt = (
+            f"Seed topic: {seed_focus}\n"
+            f"Candidate hashtags: {tags_text}\n"
+            'Return ONLY valid JSON: {"keep": ["#tag1", ...]} containing ONLY hashtags genuinely relevant to the seed topic. '
+            "Drop unrelated niches (e.g., fashion, gaming, food when the seed is not about them)."
+        )
+        res = chat_completion(prompt, timeout=15.0)
+        raw = str(res.get("reply") or "")
+        match = re.search(r"\{[\s\S]*\}", raw)
+        if not match:
+            return candidates[:limit]
+        parsed = json.loads(match.group(0))
+        keep_raw = parsed.get("keep") if isinstance(parsed, dict) else None
+        if not isinstance(keep_raw, list) or not keep_raw:
+            return candidates[:limit]
+        keep_norm = {normalize_tag(str(t)) for t in keep_raw if normalize_tag(str(t))}
+        filtered = [c for c in pool if c.get("normalized") in keep_norm or normalize_tag(str(c.get("hashtag") or "")) in keep_norm]
+        return filtered[:limit] if filtered else candidates[:limit]
+    except Exception:
+        return candidates[:limit]
 
 
 def search_platform_hashtags(
@@ -294,6 +344,26 @@ def run_hashtag_research(
     eng_ctx = ctx or runtime.default_context()
     _log = log or (lambda _msg: None)
     agg = aggregator or ErrorAggregator(job_id=job_id)
+
+    use_db_cache = bool(opts.get("use_db_cache", False))
+    disc_cache_key = "|".join(k.casefold() for k in parsed_keywords)
+    if use_db_cache and disc_cache_key:
+        from tools.loop.viral_analyzer import cache
+
+        cached_disc = cache.read_cached_hashtag_discovery(disc_cache_key)
+        if cached_disc is not None:
+            cached_tags = list(cached_disc.get("hashtags") or [])[: max(1, limit)]
+            return {
+                "keywords": parsed_keywords,
+                "queries": {},
+                "hashtags": cached_tags,
+                "hashtag_list": [h.get("hashtag") for h in cached_tags if h.get("hashtag")],
+                "by_platform": {},
+                "source_breakdown": {"glasser_api": [], "cache": [f"db:{disc_cache_key}"], "empty": []},
+                "error": None,
+                "errors": [],
+            }
+
     cache_dir = (Path(run_dir) / "cache") if run_dir is not None else None
     if cache_dir is not None:
         cache_dir.mkdir(parents=True, exist_ok=True)
@@ -395,7 +465,11 @@ def run_hashtag_research(
         (e for e in merged.values() if e["combined_views"] >= min_vol),
         key=lambda x: (len(x["platforms"]) > 1, x["relevance_score"], x["combined_views"]),
         reverse=True,
-    )[: max(1, limit)]
+    )
+    if opts.get("filter_with_agent"):
+        ranked = _filter_hashtags_with_agent(parsed_keywords[0], ranked, max(1, limit))
+    else:
+        ranked = ranked[: max(1, limit)]
 
     by_platform_sorted = {
         plat: sorted(
@@ -407,7 +481,7 @@ def run_hashtag_research(
     }
     errors = [e.to_dict() for e in agg.all_errors()]
 
-    return {
+    out = {
         "keywords": parsed_keywords,
         "queries": queries_by_platform,
         "hashtags": ranked,
@@ -417,6 +491,11 @@ def run_hashtag_research(
         "error": errors[0]["message"] if (errors and not ranked) else None,
         "errors": errors,
     }
+    if use_db_cache and disc_cache_key and ranked:
+        from tools.loop.viral_analyzer import cache
+
+        cache.write_cached_hashtag_discovery(disc_cache_key, out)
+    return out
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

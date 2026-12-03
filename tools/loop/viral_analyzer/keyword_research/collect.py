@@ -3,19 +3,132 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import base64
 import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, urlparse
 import urllib.request
 
-from backend.acp import ACPClient, ACPError
+from tools.loop.agent.acp import ACPClient, ACPError
+from tools.loop.agent.agent import run_agent_prompt
 from backend.errors import ErrorAggregator, handle_glasser_error
 from tools.loop.viral_analyzer import cache, glasser, normalize, platforms, runtime
 from tools.loop.viral_analyzer.keyword_research import config
 from tools.loop.viral_analyzer.keyword_research import prompt as prompt_lib
+
+
+def _channel_fetch_headers(url: str, is_yt: bool) -> Dict[str, str]:
+    if is_yt:
+        ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+    elif "tiktok.com" in url:
+        ua = "facebookexternalhit/1.1"
+    else:
+        ua = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+    return {"User-Agent": ua, "Accept-Language": "en-US,en;q=0.9"}
+
+
+def _parse_followers_from_html(html: str, is_yt: bool) -> int:
+    if is_yt:
+        m_yt = re.search(
+            r'"metadataParts":\[\{"text":\{"content":"([0-9]+(?:[.,][0-9]+)*\s*[KMB]?)\s+subscribers"',
+            html,
+            re.IGNORECASE,
+        )
+        if m_yt:
+            count = normalize.parse_compact_count(m_yt.group(1))
+            if count > 0:
+                return count
+    m_json = re.search(r'"followerCount"\s*:\s*(\d+)', html)
+    if m_json:
+        return int(m_json.group(1))
+    m = re.search(
+        r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s+(?:subscribers|Followers|followers|người theo dõi|lượt thích|members|thành viên)',
+        html,
+        re.IGNORECASE,
+    )
+    return normalize.parse_compact_count(m.group(1)) if m else 0
+
+
+def _parse_top_videos_from_html(
+    html: str,
+    url: str,
+    is_yt: bool,
+    existing_thumbs: set[str],
+    need: int,
+) -> List[Dict[str, Any]]:
+    if need <= 0 or not html:
+        return []
+    found: List[Dict[str, Any]] = []
+    seen = set(existing_thumbs)
+    if is_yt:
+        for vid in re.findall(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"', html):
+            thumb = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+            if thumb in seen:
+                continue
+            seen.add(thumb)
+            found.append({
+                "title": "",
+                "url": f"https://www.youtube.com/watch?v={vid}",
+                "thumbnail_url": thumb,
+                "views": 0,
+            })
+            if len(found) >= need:
+                return found
+    else:
+        patterns = (
+            r'"(?:cover|originCover|dynamicCover|thumbnail_url|display_url)"\s*:\s*"(https?:[^"]+)"',
+            r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](https?://[^"\']+)["\']',
+        )
+        for pat in patterns:
+            for raw_u in re.findall(pat, html):
+                thumb = raw_u.replace("\\u002F", "/").replace("\\u0026", "&").replace("\\/", "/").strip()
+                if not thumb.startswith(("http://", "https://")) or thumb in seen:
+                    continue
+                seen.add(thumb)
+                found.append({"title": "", "url": url, "thumbnail_url": thumb, "views": 0})
+                if len(found) >= need:
+                    return found
+    return found
+
+
+def _fetch_channel_public_info(
+    url: str,
+    platform: str,
+    existing_thumbs: set[str],
+    need_videos: int,
+    timeout: float = 4.0,
+) -> Tuple[int, List[Dict[str, Any]]]:
+    """Single HTML fetch extracting both public follower count and up to `need_videos` thumbnails."""
+    if not url or not url.startswith("http"):
+        return 0, []
+    is_yt = platform == "youtube" or "youtube.com" in url
+    target_url = url.rstrip("/")
+    if is_yt and need_videos > 0 and not target_url.endswith(("/videos", "/shorts")):
+        target_url = f"{target_url}/videos"
+    headers = _channel_fetch_headers(url, is_yt)
+    read_limit = 262_144 if (is_yt or need_videos > 0) else 32_768
+    html = ""
+    count = 0
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(target_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read() if is_yt and need_videos == 0 else resp.read(read_limit)
+            html = raw.decode("utf-8", errors="ignore")
+            count = _parse_followers_from_html(html, is_yt)
+            if count > 0 or need_videos > 0:
+                break
+        except Exception:
+            pass
+        if attempt == 0:
+            time.sleep(0.3)
+    videos = _parse_top_videos_from_html(html, url, is_yt, existing_thumbs, need_videos) if html else []
+    return count, videos
 
 
 def _fetch_public_followers(url: str, timeout: float = 4.0, use_db_cache: bool = True) -> int:
@@ -26,79 +139,234 @@ def _fetch_public_followers(url: str, timeout: float = 4.0, use_db_cache: bool =
         cached = cache.read_cached_followers([url])
         if cached.get(url):
             return cached[url]
-
-    is_yt = "youtube.com" in url
-    if is_yt:
-        ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
-    elif "tiktok.com" in url:
-        ua = "facebookexternalhit/1.1"
-    else:
-        ua = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
-
-    count = 0
-    for attempt in range(2):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept-Language": "en-US,en;q=0.9"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read() if is_yt else resp.read(32_768)
-                html = raw.decode("utf-8", errors="ignore")
-            if is_yt:
-                m_yt = re.search(
-                    r'"metadataParts":\[\{"text":\{"content":"([0-9]+(?:[.,][0-9]+)*\s*[KMB]?)\s+subscribers"',
-                    html,
-                    re.IGNORECASE,
-                )
-                if m_yt:
-                    count = normalize.parse_compact_count(m_yt.group(1))
-            if not count:
-                m_json = re.search(r'"followerCount"\s*:\s*(\d+)', html)
-                if m_json:
-                    count = int(m_json.group(1))
-            if not count:
-                m = re.search(
-                    r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s+(?:subscribers|Followers|followers|người theo dõi|lượt thích|members|thành viên)',
-                    html,
-                    re.IGNORECASE,
-                )
-                if m:
-                    count = normalize.parse_compact_count(m.group(1))
-            if count > 0:
-                break
-        except Exception:
-            pass
-        if attempt == 0:
-            time.sleep(0.3)
-
+    count, _ = _fetch_channel_public_info(url, "", set(), 0, timeout=timeout)
     if use_db_cache and count > 0:
         cache.write_cached_followers([(url, count)])
     return count
 
 
 def _enrich_creator_followers(creators: List[Dict[str, Any]]) -> None:
-    """Batch-read cached follower counts, fetch missing ones, and batch-upsert."""
+    """Batch-read cached followers + top_videos, fetch missing in one HTML pass, and batch-upsert."""
     missing = [c for c in creators if not c.get("followers") and c.get("url")]
     if not missing:
         return
-    cached_map = cache.read_cached_followers([c["url"] for c in missing])
+    urls = [c["url"] for c in missing]
+    cached_map = cache.read_cached_followers(urls)
+    cached_vids_map = cache.read_cached_creator_top_videos(urls)
     for c in missing:
         hit = cached_map.get(c["url"])
         if hit:
             c["followers"] = hit
+        if cached_vids_map.get(c["url"]):
+            cur = [v for v in (c.get("top_videos") or []) if isinstance(v, dict)]
+            c["top_videos"] = _merge_top_videos(cur, cached_vids_map[c["url"]])
 
     still_missing = [c for c in missing if not c.get("followers")]
     if not still_missing:
         return
 
-    new_entries: List[Tuple[str, int]] = []
+    def _fetch_one(c: Dict[str, Any]) -> Tuple[int, List[Dict[str, Any]]]:
+        cur = [v for v in (c.get("top_videos") or []) if isinstance(v, dict)]
+        existing = {str(v.get("thumbnail_url") or "").strip() for v in cur if v.get("thumbnail_url")}
+        return _fetch_channel_public_info(c["url"], str(c.get("platform") or ""), existing, max(0, 3 - len(existing)))
+
+    new_followers: List[Tuple[str, int]] = []
+    new_videos: List[Tuple[str, List[Dict[str, Any]]]] = []
     with ThreadPoolExecutor(max_workers=min(6, len(still_missing))) as fpool:
-        results = fpool.map(lambda item: _fetch_public_followers(item["url"], use_db_cache=False), still_missing)
-        for c, cnt in zip(still_missing, results):
+        for c, (cnt, extra_vids) in zip(still_missing, fpool.map(_fetch_one, still_missing)):
             if cnt > 0:
                 c["followers"] = cnt
-                new_entries.append((c["url"], cnt))
+                new_followers.append((c["url"], cnt))
+            if extra_vids:
+                cur = [v for v in (c.get("top_videos") or []) if isinstance(v, dict)]
+                merged = _merge_top_videos(cur, extra_vids)
+                c["top_videos"] = merged
+                with_thumb = [v for v in merged if v.get("thumbnail_url")]
+                if with_thumb:
+                    new_videos.append((c["url"], with_thumb[:3]))
 
-    if new_entries:
-        cache.write_cached_followers(new_entries)
+    if new_followers:
+        cache.write_cached_followers(new_followers)
+    if new_videos:
+        cache.write_cached_creator_top_videos(new_videos)
+
+
+def _youtube_video_id(url: str) -> str:
+    m = re.search(r"(?:youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/)([A-Za-z0-9_-]{11})", url or "")
+    return m.group(1) if m else ""
+
+
+def _extract_video_frame_takes(
+    video_url: str,
+    existing_thumbs: set[str],
+    need: int,
+    timeout: float = 8.0,
+) -> List[Dict[str, Any]]:
+    """Extract up to `need` image takes from a discovered video URL (YouTube frames or yt-dlp+ffmpeg)."""
+    if not video_url or not video_url.startswith("http") or need <= 0:
+        return []
+    vid = _youtube_video_id(video_url)
+    if vid:
+        found: List[Dict[str, Any]] = []
+        for idx in (1, 2, 3):
+            thumb = f"https://i.ytimg.com/vi/{vid}/{idx}.jpg"
+            if thumb in existing_thumbs:
+                continue
+            existing_thumbs.add(thumb)
+            found.append({"title": "", "url": video_url, "thumbnail_url": thumb, "views": 0})
+            if len(found) >= need:
+                break
+        return found
+
+    yt_dlp = shutil.which("yt-dlp")
+    ffmpeg = shutil.which("ffmpeg")
+    if not yt_dlp or not ffmpeg:
+        return []
+    try:
+        res = subprocess.run(
+            [yt_dlp, "-g", "--no-warnings", "--no-playlist", "-f", "mp4/best", video_url],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        stream_url = next((ln.strip() for ln in (res.stdout or "").splitlines() if ln.strip().startswith("http")), "")
+        if not stream_url:
+            return []
+        found = []
+        for sec in (1, 3, 6):
+            if len(found) >= need:
+                break
+            ff = subprocess.run(
+                [
+                    ffmpeg, "-y", "-ss", str(sec), "-i", stream_url,
+                    "-frames:v", "1", "-vf", "scale=320:-1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+                ],
+                capture_output=True,
+                timeout=timeout,
+                check=False,
+            )
+            if ff.returncode == 0 and ff.stdout:
+                data_uri = f"data:image/jpeg;base64,{base64.b64encode(ff.stdout).decode('ascii')}"
+                if data_uri not in existing_thumbs:
+                    existing_thumbs.add(data_uri)
+                    found.append({"title": "", "url": video_url, "thumbnail_url": data_uri, "views": 0})
+        return found
+    except Exception:
+        return []
+
+
+def _fetch_channel_top_videos(
+    url: str,
+    platform: str,
+    existing_thumbs: set[str],
+    need: int,
+    video_urls: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    """Extract up to `need` images from the creator's discovered videos first, falling back to channel HTML."""
+    if not url or not url.startswith("http") or need <= 0:
+        return []
+    found: List[Dict[str, Any]] = []
+    seen = set(existing_thumbs)
+    if video_urls:
+        for v_url in video_urls:
+            if len(found) >= need:
+                break
+            takes = _extract_video_frame_takes(v_url, seen, need - len(found))
+            found.extend(takes)
+
+    if len(found) < need:
+        is_yt = platform == "youtube" or "youtube.com" in url
+        target_url = url.rstrip("/")
+        if is_yt and not target_url.endswith(("/videos", "/shorts")):
+            target_url = f"{target_url}/videos"
+        try:
+            req = urllib.request.Request(target_url, headers=_channel_fetch_headers(url, is_yt))
+            with urllib.request.urlopen(req, timeout=4.0) as resp:
+                raw = resp.read(262_144)
+            html = raw.decode("utf-8", errors="ignore")
+            found.extend(_parse_top_videos_from_html(html, url, is_yt, seen, need - len(found)))
+        except Exception:
+            pass
+    return found[:need]
+
+
+def _merge_top_videos(
+    primary: List[Dict[str, Any]],
+    extra: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Merge video dicts, keeping up to 3 with distinct non-empty thumbnail_url first."""
+    with_thumb: List[Dict[str, Any]] = []
+    without_thumb: List[Dict[str, Any]] = []
+    seen_thumbs: set[str] = set()
+    for v in [*primary, *extra]:
+        if not isinstance(v, dict):
+            continue
+        thumb = str(v.get("thumbnail_url") or "").strip()
+        if thumb:
+            if thumb not in seen_thumbs:
+                seen_thumbs.add(thumb)
+                with_thumb.append(v)
+        else:
+            without_thumb.append(v)
+    return (with_thumb + without_thumb)[:3]
+
+
+def _enrich_creator_top_videos(creators: List[Dict[str, Any]]) -> None:
+    """Ensure each creator has up to 3 top_videos with thumbnail_url, using Postgres cache first."""
+    urls = [str(c.get("url") or "") for c in creators if str(c.get("url") or "").startswith("http")]
+    cached_map = cache.read_cached_creator_top_videos(urls)
+
+    needing: List[Tuple[Dict[str, Any], set[str], int]] = []
+    cache_writes: List[Tuple[str, List[Dict[str, Any]]]] = []
+    for c in creators:
+        url = str(c.get("url") or "")
+        cur = [v for v in (c.get("top_videos") or []) if isinstance(v, dict)]
+        cached_vids = cached_map.get(url) or []
+        if cached_vids:
+            cur = _merge_top_videos(cur, cached_vids)
+            c["top_videos"] = cur
+        existing_thumbs = {str(v.get("thumbnail_url") or "").strip() for v in cur if v.get("thumbnail_url")}
+        need = 3 - len(existing_thumbs)
+        if need > 0 and url.startswith("http"):
+            needing.append((c, existing_thumbs, need))
+        elif existing_thumbs and len(existing_thumbs) > len(cached_vids) and url.startswith("http"):
+            cache_writes.append((url, [v for v in cur if v.get("thumbnail_url")][:3]))
+
+    if needing:
+        with ThreadPoolExecutor(max_workers=min(5, len(needing))) as pool:
+            results = pool.map(
+                lambda item: _fetch_channel_top_videos(
+                    item[0]["url"],
+                    str(item[0].get("platform") or ""),
+                    item[1],
+                    item[2],
+                    video_urls=[str(v.get("url") or "") for v in (item[0].get("top_videos") or []) if isinstance(v, dict) and v.get("url")],
+                ),
+                needing,
+            )
+            for (c, _, _), extra in zip(needing, results):
+                url = str(c.get("url") or "")
+                if extra:
+                    cur = [v for v in (c.get("top_videos") or []) if isinstance(v, dict)]
+                    c["top_videos"] = _merge_top_videos(cur, extra)
+                with_thumb = [v for v in (c.get("top_videos") or []) if isinstance(v, dict) and v.get("thumbnail_url")]
+                if with_thumb and len(with_thumb) > len(cached_map.get(url) or []):
+                    cache_writes.append((url, with_thumb[:3]))
+
+    if cache_writes:
+        cache.write_cached_creator_top_videos(cache_writes)
+
+
+def _resolve_keyword_agent_mode(mode: Optional[str], agent_id: Optional[str]) -> Optional[str]:
+    if mode:
+        return mode
+    try:
+        from backend.agent import get_backend_agent_mode
+
+        return get_backend_agent_mode()
+    except Exception:
+        return "acp" if agent_id else None
 
 
 def _run_acp_prompt(
@@ -109,20 +377,23 @@ def _run_acp_prompt(
     log: Optional[Callable[[str], None]] = None,
     ctx: Optional[runtime.EngineContext] = None,
     timeout_sec: float = 30.0,
+    mode: Optional[str] = None,
 ) -> Optional[str]:
-    """Run a single ACP/agent_runner prompt, returning raw text or None when unconfigured."""
+    """Run a single agent prompt via `ctx.agent_runner` or `tools.loop.agent` (`acp` or `cloud`)."""
     if ctx is not None and ctx.agent_runner is not None:
         return ctx.agent_runner(prompt)
-    if agent_id:
-        from backend.research_engine.research import _harness_lock, resolve_agent
-
-        with _harness_lock(log or (lambda _msg: None)):
-            preset = resolve_agent(agent_id, model=model)
-            client = ACPClient(preset["command"], cwd=cwd or Path.cwd(), timeout_sec=timeout_sec, log=log)
-            client.initialize()
-            sid = client.new_session()
-            return client.prompt(sid, prompt)
-    return None
+    resolved_mode = _resolve_keyword_agent_mode(mode, agent_id)
+    if resolved_mode is None or (resolved_mode == "acp" and not agent_id):
+        return None
+    return run_agent_prompt(
+        prompt,
+        mode=resolved_mode,
+        agent_id=agent_id,
+        model=None if resolved_mode == "cloud" else model,
+        cwd=cwd,
+        log=log,
+        timeout_sec=timeout_sec,
+    )
 
 
 def _parse_json_object(raw: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -185,8 +456,10 @@ def analyze_creator_relevance(
     ctx: Optional[runtime.EngineContext] = None,
     timeout_sec: float = 240.0,
     language: Optional[str] = None,
+    batch_size: int = 5,
+    on_batch: Optional[Callable[[List[Dict[str, Any]]], None]] = None,
 ) -> None:
-    """Ask ACP why each creator is relevant to keyword; mutates creators in place."""
+    """Ask ACP why each creator is relevant to keyword in batches; mutates creators in place."""
     if not creators:
         return
     _log = log or (lambda _msg: None)
@@ -197,29 +470,83 @@ def analyze_creator_relevance(
         if u and title:
             titles_by_url.setdefault(u, []).append(title)
 
-    items = [
-        {
-            "key": c["url"],
-            "name": c.get("name") or c.get("handle") or "",
-            "platform": c.get("platform") or "",
-            "followers": c.get("followers") or 0,
-            "titles": titles_by_url.get(c["url"], [])[:3],
-        }
-        for c in creators
-    ]
-    prompt = prompt_lib.build_creator_relevance_prompt(keyword, items, language=language)
-    try:
-        raw = _run_acp_prompt(prompt, agent_id=agent_id, model=model, cwd=cwd, log=_log, ctx=ctx, timeout_sec=timeout_sec)
-        parsed = _parse_json_object(raw)
-        if not parsed:
-            return
-        for c in creators:
-            entry = parsed.get(c["url"]) or parsed.get(c.get("handle", ""))
-            if isinstance(entry, dict):
-                c["relevance"] = str(entry.get("relevance") or "").strip()
-                c["why_relevant"] = str(entry.get("why_relevant") or "").strip()
-    except (ACPError, Exception) as exc:
-        _log(f"Bỏ qua phân tích độ liên quan qua ACP ({exc}).")
+    cached_rel = cache.read_cached_creator_relevance(keyword, [str(c.get("url") or "") for c in creators if c.get("url")])
+    analyzed: List[Dict[str, Any]] = []
+    uncached: List[Dict[str, Any]] = []
+    for c in creators:
+        hit = cached_rel.get(str(c.get("url") or ""))
+        if hit:
+            c["relevance"] = hit.get("relevance", "")
+            c["why_relevant"] = hit.get("why_relevant", "")
+            analyzed.append(c)
+        else:
+            uncached.append(c)
+
+    if analyzed and on_batch is not None:
+        try:
+            on_batch(list(analyzed))
+        except Exception:
+            pass
+
+    if not uncached:
+        return
+
+    step = max(1, int(batch_size or 5))
+    batches = [uncached[start : start + step] for start in range(0, len(uncached), step)]
+
+    def _run_one_batch(batch: List[Dict[str, Any]]) -> List[Tuple[str, str, str]]:
+        items = [
+            {
+                "key": c["url"],
+                "name": c.get("name") or c.get("handle") or "",
+                "platform": c.get("platform") or "",
+                "followers": c.get("followers") or 0,
+                "titles": titles_by_url.get(c["url"], [])[:3],
+            }
+            for c in batch
+        ]
+        prompt = prompt_lib.build_creator_relevance_prompt(keyword, items, language=language)
+        rel_writes: List[Tuple[str, str, str]] = []
+        try:
+            raw = _run_acp_prompt(
+                prompt, agent_id=agent_id, model=model, cwd=cwd, log=_log, ctx=ctx, timeout_sec=timeout_sec
+            )
+            parsed = _parse_json_object(raw)
+            if parsed:
+                for c in batch:
+                    entry = parsed.get(c["url"]) or parsed.get(c.get("handle", ""))
+                    if isinstance(entry, dict):
+                        c["relevance"] = str(entry.get("relevance") or "").strip()
+                        c["why_relevant"] = str(entry.get("why_relevant") or "").strip()
+                        if c.get("url") and (c["relevance"] or c["why_relevant"]):
+                            rel_writes.append((c["url"], c["relevance"], c["why_relevant"]))
+        except (ACPError, Exception) as exc:
+            _log(f"Bỏ qua phân tích độ liên quan qua ACP ({exc}).")
+        if rel_writes:
+            cache.write_cached_creator_relevance(keyword, rel_writes)
+        return rel_writes
+
+    workers = 1 if _resolve_keyword_agent_mode(None, agent_id) == "acp" else min(5, len(batches))
+    if workers <= 1:
+        for batch in batches:
+            _run_one_batch(batch)
+            analyzed.extend(batch)
+            if on_batch is not None:
+                try:
+                    on_batch(list(analyzed))
+                except Exception:
+                    pass
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as apool:
+            futs = [runtime.submit_with_context(apool, _run_one_batch, b) for b in batches]
+            for batch, fut in zip(batches, futs):
+                fut.result()
+                analyzed.extend(batch)
+                if on_batch is not None:
+                    try:
+                        on_batch(list(analyzed))
+                    except Exception:
+                        pass
 
 
 def _glasser_run_json(
@@ -247,6 +574,9 @@ def _glasser_run_json(
     )
 
 
+_OEMBED_CACHE: Dict[str, Tuple[str, str]] = {}
+
+
 def _infer_serper_author(url: str, real_platform: str, fallback_name: str) -> Tuple[str, str]:
     parsed = urlparse(url)
     parts = [p for p in parsed.path.split("/") if p]
@@ -268,14 +598,26 @@ def _infer_serper_author(url: str, real_platform: str, fallback_name: str) -> Tu
     if real_platform == "youtube":
         if parts and (parts[0].startswith("@") or parts[0] in {"channel", "c", "user"}):
             return platforms.social_handle(url)
-        try:
-            oembed_url = f"https://www.youtube.com/oembed?url={quote(url, safe=':/?=&')}&format=json"
-            with urllib.request.urlopen(oembed_url, timeout=3.0) as resp:
-                au = str(json.loads(resp.read().decode("utf-8")).get("author_url") or "")
-                if au:
-                    return platforms.social_handle(au)
-        except Exception:
-            pass
+        cached = _OEMBED_CACHE.get(url)
+        if cached is not None:
+            return cached if cached[1] else (fallback_name, "")
+        with runtime.SINGLE_FLIGHT.acquire(f"oembed:{url}"):
+            cached = _OEMBED_CACHE.get(url)
+            if cached is not None:
+                return cached if cached[1] else (fallback_name, "")
+            resolved: Tuple[str, str] = ("", "")
+            try:
+                oembed_url = f"https://www.youtube.com/oembed?url={quote(url, safe=':/?=&')}&format=json"
+                with urllib.request.urlopen(oembed_url, timeout=3.0) as resp:
+                    au = str(json.loads(resp.read().decode("utf-8")).get("author_url") or "")
+                    if au:
+                        resolved = platforms.social_handle(au)
+            except Exception:
+                pass
+            if len(_OEMBED_CACHE) > 1024:
+                _OEMBED_CACHE.clear()
+            _OEMBED_CACHE[url] = resolved
+            return resolved if resolved[1] else (fallback_name, "")
     return fallback_name, ""
 
 

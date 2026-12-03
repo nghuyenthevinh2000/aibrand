@@ -11,6 +11,13 @@ export type KeywordQuery = {
   text: string;
 };
 
+export type CreatorTopVideo = {
+  title?: string;
+  url?: string;
+  thumbnail_url?: string;
+  views?: number;
+};
+
 export type DiscoveredCreator = {
   name: string;
   handle: string;
@@ -21,6 +28,8 @@ export type DiscoveredCreator = {
   top_views: number;
   relevance?: string;
   why_relevant?: string;
+  top_videos?: CreatorTopVideo[];
+  top_thumbnails?: string[];
 };
 
 export type Topic = {
@@ -67,6 +76,7 @@ export type Sheet = {
   };
   queries?: KeywordQuery[];
   creators?: DiscoveredCreator[];
+  total_creators?: number;
   hashtags?: HashtagItem[];
   hashtag_list?: string[];
   topics: Topic[];

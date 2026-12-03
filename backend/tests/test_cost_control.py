@@ -101,9 +101,10 @@ def test_policy_guards_and_budget_circuit_breakers():
                 cost_control.check_call_allowed("scrapecreators", endpoint, payload={"url": bad_url})
             assert cost_control.check_call_allowed("scrapecreators", endpoint, payload={"url": good_url})[0] is True
 
-    # 2. keyword_search blocks transcript endpoint
+    # 2. keyword_search allows serper /search and blocks transcript endpoint
     with cost_control.cost_scope("u1", "keyword_search", job_id="j2"):
         assert cost_control.check_call_allowed("scrapecreators", "/v1/youtube/search")[0] is True
+        assert cost_control.check_call_allowed("serper", "/search")[0] is True
         with pytest.raises(cost_control.CostPolicyError):
             cost_control.check_call_allowed(
                 "scrapecreators",

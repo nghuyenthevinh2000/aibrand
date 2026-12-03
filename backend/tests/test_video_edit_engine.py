@@ -895,6 +895,59 @@ def test_cloud_transcriber_loads_env_and_parses_verbose_json(tmp_path, monkeypat
     }
 
 
+def test_qwen_chat_completion_uses_qwen_env_and_auto_model(tmp_path: Path, monkeypatch):
+    from tools.loop.viral_analyzer.video_research.transcriber.cloud import (
+        load_qwen_chat_config,
+        qwen_chat_completion,
+    )
+
+    for k in ("QWEN_API_KEY", "QWEN_OPENAI_COMPATIBLE_ENDPOINT", "QWEN_CHAT_MODEL", "ASR_API_KEY", "ASR_OPENAI_COMPATIBLE_ENDPOINT"):
+        monkeypatch.delenv(k, raising=False)
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        'QWEN_API_KEY="qwen-test-key"\n'
+        "QWEN_OPENAI_COMPATIBLE_ENDPOINT=https://token-plan.maas.qwencloudapi.com/compatible-mode/v1\n"
+        "QWEN_CHAT_MODEL=auto\n",
+        encoding="utf-8",
+    )
+    cfg = load_qwen_chat_config(env_files=[env_file])
+    assert cfg == {
+        "QWEN_API_KEY": "qwen-test-key",
+        "QWEN_OPENAI_COMPATIBLE_ENDPOINT": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
+        "QWEN_CHAT_MODEL": "auto",
+    }
+
+    captured = {}
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "model": "auto",
+                "choices": [{"message": {"content": "Focus on minimalist skincare."}}],
+            }).encode("utf-8")
+
+    def fake_urlopen(req, timeout=45.0):
+        captured["url"] = req.full_url
+        captured["auth"] = req.get_header("Authorization")
+        captured["body"] = json.loads(req.data.decode("utf-8"))
+        return FakeResp()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    out = qwen_chat_completion("minimalist skincare", system_prompt="Scout", env_files=[env_file])
+    assert captured["url"] == "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions"
+    assert captured["auth"] == "Bearer qwen-test-key"
+    assert captured["body"]["model"] == "auto"
+    assert captured["body"]["messages"][-1] == {"role": "user", "content": "minimalist skincare"}
+    assert out == {"model": "auto", "reply": "Focus on minimalist skincare."}
+
+
 def test_transcribe_client_audio_uses_cloud_when_configured(monkeypatch):
     from backend.video_engine.edit import _transcribe_client_audio
     from tools.loop.viral_analyzer.video_research.transcriber import cloud as cloud_mod

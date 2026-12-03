@@ -17,7 +17,15 @@ import urllib.parse
 import urllib.request
 import uuid
 
-_ENV_KEYS = ("ASR_API_KEY", "ASR_OPENAI_COMPATIBLE_ENDPOINT", "ASR_MODEL")
+from tools.loop.agent.cloud import load_qwen_chat_config, qwen_chat_completion
+
+_ENV_KEYS = (
+    "QWEN_API_KEY",
+    "QWEN_OPENAI_COMPATIBLE_ENDPOINT",
+    "ASR_API_KEY",
+    "ASR_OPENAI_COMPATIBLE_ENDPOINT",
+    "ASR_MODEL",
+)
 
 
 def _default_env_files() -> List[Path]:
@@ -30,8 +38,7 @@ def _default_env_files() -> List[Path]:
     ]
 
 
-def load_cloud_asr_config(env_files: Optional[List[Path]] = None) -> Dict[str, str]:
-    """Load ASR_API_KEY, ASR_OPENAI_COMPATIBLE_ENDPOINT, and ASR_MODEL without leaking secrets."""
+def _load_raw_env_config(env_files: Optional[List[Path]] = None) -> Dict[str, str]:
     cfg = {k: os.environ.get(k, "").strip() for k in _ENV_KEYS}
     for env_path in env_files if env_files is not None else _default_env_files():
         if all(cfg.values()):
@@ -55,10 +62,17 @@ def load_cloud_asr_config(env_files: Optional[List[Path]] = None) -> Dict[str, s
                         cfg[key] = cleaned
         except Exception:
             continue
-
-    if not cfg["ASR_MODEL"]:
-        cfg["ASR_MODEL"] = "whisper-1"
     return cfg
+
+
+def load_cloud_asr_config(env_files: Optional[List[Path]] = None) -> Dict[str, str]:
+    """Load Qwen/ASR API key, endpoint, and ASR_MODEL without leaking secrets."""
+    raw = _load_raw_env_config(env_files)
+    return {
+        "ASR_API_KEY": raw["QWEN_API_KEY"] or raw["ASR_API_KEY"],
+        "ASR_OPENAI_COMPATIBLE_ENDPOINT": raw["QWEN_OPENAI_COMPATIBLE_ENDPOINT"] or raw["ASR_OPENAI_COMPATIBLE_ENDPOINT"],
+        "ASR_MODEL": raw["ASR_MODEL"] or "whisper-1",
+    }
 
 
 def _build_transcriptions_url(endpoint: str) -> str:

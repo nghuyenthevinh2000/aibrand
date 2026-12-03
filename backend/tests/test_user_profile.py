@@ -97,3 +97,33 @@ def test_user_profile_store_memory_fallback(monkeypatch):
     assert saved_chat["name"] == "Linh"
     assert len(saved_chat["assistant_chat"]["brand_setup"]) == 2
     assert store.get_profile("test-user-1")["assistant_chat"]["brand_setup"][1]["saved"] is True
+
+    # Liked brands persistence & deduplication
+    saved_liked = store.save_profile("test-user-1", {
+        "brand": {
+            "liked_brands": [
+                {
+                    "name": "Dr YT",
+                    "handle": "dryt",
+                    "url": "https://www.youtube.com/@dryt",
+                    "platform": "youtube",
+                    "followers": 120000,
+                    "thumbnails": [
+                        "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+                        "https://i.ytimg.com/vi/def/hqdefault.jpg",
+                        "https://i.ytimg.com/vi/ghi/hqdefault.jpg",
+                        "https://i.ytimg.com/vi/extra/hqdefault.jpg",
+                    ],
+                },
+                {
+                    "name": "Dr YT Dup",
+                    "handle": "dryt",
+                    "url": "https://www.youtube.com/@dryt",
+                    "platform": "youtube",
+                },
+            ],
+        },
+    })
+    assert saved_liked["brand"]["identity"] == "Chuyên gia skincare tối giản"
+    assert len(saved_liked["brand"]["liked_brands"]) == 1
+    assert len(saved_liked["brand"]["liked_brands"][0]["thumbnails"]) == 3

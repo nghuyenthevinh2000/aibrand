@@ -14,6 +14,44 @@ function clientId(): string {
   return id;
 }
 
+export const TEMP_USER_ID_KEY = 'aibrand_temp_user_id';
+const TEMP_USER_TTL_MS = 30 * 60 * 1000;
+
+export function getTempUserId(): string | null {
+  try {
+    const id = localStorage.getItem(TEMP_USER_ID_KEY);
+    if (!id || !/^user-\d{10,16}$/.test(id)) return null;
+    const ts = Number(id.slice('user-'.length));
+    if (Number.isFinite(ts) && Date.now() - ts > TEMP_USER_TTL_MS) {
+      localStorage.removeItem(TEMP_USER_ID_KEY);
+      return null;
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+export function ensureTempUserId(): string {
+  const existing = getTempUserId();
+  if (existing) return existing;
+  const created = `user-${Date.now()}`;
+  try {
+    localStorage.setItem(TEMP_USER_ID_KEY, created);
+  } catch {
+    // ignore storage errors
+  }
+  return created;
+}
+
+export function clearTempUserId(): void {
+  try {
+    localStorage.removeItem(TEMP_USER_ID_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   headers.set('X-Client-Id', clientId());
@@ -27,6 +65,11 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
       }
     } catch {
       // Proceed without token if refresh fails
+    }
+  } else {
+    const tempId = getTempUserId();
+    if (tempId) {
+      headers.set('X-Temp-User-Id', tempId);
     }
   }
   return fetch(input, { ...init, headers });

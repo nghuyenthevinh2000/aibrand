@@ -1,0 +1,17 @@
+"""Unified agent interaction package supporting ACP (`acp.py`) and Cloud (`cloud.py`)."""
+
+from tools.loop.agent.acp import ACPClient, ACPError
+from tools.loop.agent.agent import VALID_AGENT_MODES, resolve_agent_mode, run_agent_prompt
+from tools.loop.agent.cloud import CloudAgentClient, CloudAgentError, load_qwen_chat_config, qwen_chat_completion
+
+__all__ = [
+    "ACPClient",
+    "ACPError",
+    "CloudAgentClient",
+    "CloudAgentError",
+    "VALID_AGENT_MODES",
+    "load_qwen_chat_config",
+    "qwen_chat_completion",
+    "resolve_agent_mode",
+    "run_agent_prompt",
+]

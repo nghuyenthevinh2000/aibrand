@@ -19,9 +19,11 @@ export type McpGuideCardProps = {
 type BrandAssistantProps = {
   activeView?: AnalyzerViewMode;
   showHistory?: boolean;
+  hideScoutForm?: boolean;
   blocked?: boolean;
   onSelectScout?: () => void;
   onSelectHistory?: () => void;
+  onContinueToResults?: () => void;
   onRunBrandAnalysis?: (focus: string, keywords: string[]) => void;
 };
 
@@ -124,9 +126,11 @@ export const McpGuideCard: React.FC<McpGuideCardProps> = ({
 export const BrandAssistant: React.FC<BrandAssistantProps> = ({
   activeView,
   showHistory = false,
+  hideScoutForm = false,
   blocked = false,
   onSelectScout,
   onSelectHistory,
+  onContinueToResults,
   onRunBrandAnalysis,
 }) => {
   const { locale, t } = useLocale();
@@ -171,7 +175,10 @@ export const BrandAssistant: React.FC<BrandAssistantProps> = ({
   };
 
   return (
-    <section className={`panel keyword-search-panel ${isHistory ? '' : 'brand-assistant-full'}`} id="brand-assistant">
+    <section
+      className={`panel keyword-search-panel ${isHistory || hideScoutForm ? '' : 'brand-assistant-full'}`}
+      id="brand-assistant"
+    >
       <div className="brand-mode-tabs" role="tablist">
         {onSelectScout && (
           <button
@@ -197,7 +204,13 @@ export const BrandAssistant: React.FC<BrandAssistantProps> = ({
         )}
       </div>
 
-      {currentView === 'scout' && (
+      {currentView === 'scout' && !hideScoutForm && onContinueToResults && (
+        <button type="button" className="scout-nav-btn scout-continue-btn" onClick={onContinueToResults}>
+          {m.scoutContinue}
+        </button>
+      )}
+
+      {currentView === 'scout' && !hideScoutForm && (
         <div className="brand-scout-center">
           <form className="brand-scout-box" onSubmit={handleScoutSubmit}>
             <label htmlFor="brand-scout-input" className="brand-scout-question">

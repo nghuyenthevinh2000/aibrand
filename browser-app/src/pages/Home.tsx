@@ -20,7 +20,7 @@ import {
   TERMINAL,
 } from '../analysis/format';
 import type { Job, JobKind, JobSummary, Topic } from '../analysis/types';
-import { apiFetch, apiJson } from '../api';
+import { apiFetch, apiJson, clearTempUserId, ensureTempUserId, getTempUserId } from '../api';
 import { BRAND_PROFILE_KEY, cacheBrandProfile } from '../brandProfile';
 import { AnalyzerTab } from '../components/AnalyzerTab';
 import { AuthModal } from '../components/AuthModal';
@@ -953,7 +953,22 @@ const Home: React.FC = () => {
     let ignore = false;
     setNotice(null);
     setError(null);
-    apiJson<{ topics?: TopicItem[] }>('/api/sources/topics')
+    const tempId = getTempUserId();
+    const claimPromise = tempId
+      ? apiJson<{ ok: boolean; profile?: { brand?: Parameters<typeof cacheBrandProfile>[0] } }>('/api/temp-user/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ temp_user_id: tempId }),
+        })
+          .then((res) => {
+            clearTempUserId();
+            if (res.profile?.brand) cacheBrandProfile(res.profile.brand);
+          })
+          .catch(() => {})
+      : Promise.resolve();
+
+    claimPromise
+      .then(() => apiJson<{ topics?: TopicItem[] }>('/api/sources/topics'))
       .then(async (data) => {
         let list = data.topics || [];
         // The default topic is permanent (the tour depends on it): recreate if missing.
@@ -1019,7 +1034,7 @@ const Home: React.FC = () => {
     const allQueries = [focus, ...keywords]
       .map((k) => k.trim())
       .filter((k) => {
-        if (!k) return false;
+        if (!k || /^https?:\/\//i.test(k)) return false;
         const low = k.toLowerCase();
         if (seen.has(low)) return false;
         seen.add(low);
@@ -1238,11 +1253,16 @@ const Home: React.FC = () => {
   }
 
   async function handleAddCreator(creator: { name: string; url: string; platform?: string }) {
+    const topicName = job?.filename || t.library.savedChannelsTopic;
     if (!user) {
-      setShowAuthModal(true);
+      ensureTempUserId();
+      await apiJson('/api/sources/topics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: topicName, url: creator.url, channel_name: creator.name }),
+      }).catch(() => {});
       return;
     }
-    const topicName = job?.filename || t.library.savedChannelsTopic;
     await postJson(
       '/api/sources/topics',
       { topic: topicName, url: creator.url, channel_name: creator.name },
@@ -2072,6 +2092,8 @@ const Home: React.FC = () => {
               onCopyTopic={handleCopyTopic}
               onCopyEdit={handleCopyEdit}
               onAddCreator={handleAddCreator}
+              isAuthenticated={Boolean(user)}
+              onOpenAuth={() => setShowAuthModal(true)}
               onRunBrandAnalysis={runBrandAnalysisFromKeywords}
               onAnalyzeCreators={(creators, sheetName) => {
                 const targets = creators.map((c) => ({ name: c.name, url: c.url }));

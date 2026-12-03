@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.errors import ErrorAggregator
-from tools.loop.viral_analyzer import normalize, profiling, runtime
+from tools.loop.viral_analyzer import hashtag_research, normalize, profiling, runtime
 from tools.loop.viral_analyzer.keyword_research import collect, config
 from tools.loop.viral_analyzer.keyword_research.campaign.generate import (
     build_prompt,
@@ -75,6 +75,7 @@ def run_viral_video_search(
     aggregator: Optional[ErrorAggregator] = None,
     ctx: Optional[runtime.EngineContext] = None,
     queries: Optional[List[Any]] = None,
+    on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     """Expand keyword (<=3 terms) unless pre-expanded `queries` are given, then search platforms."""
     opts = options or {}
@@ -122,6 +123,11 @@ def run_viral_video_search(
         }
 
     _log(f"Mở rộng từ khoá '{keyword}' -> {[q['text'] for q in queries]}")
+    if on_progress is not None:
+        try:
+            on_progress({"queries": queries, "creators": [], "reels": [], "source_breakdown": {}})
+        except Exception:
+            pass
 
     target_platforms = tuple(opts.get("platforms") or PLATFORMS)
     task_id = opts.get("glasser_task") or os.environ.get("GLASSER_TASK_ID") or None
@@ -129,13 +135,43 @@ def run_viral_video_search(
     seen_urls = set()
     source_breakdown: Dict[str, List[str]] = {"glasser_api": [], "cache": [], "empty": []}
 
-    tasks = [(q_obj["text"], platform) for q_obj in queries for platform in target_platforms]
+    include_hashtags = bool(opts.get("include_hashtags", True))
+    max_hashtags = max(0, int(opts.get("max_hashtags", 3)))
+    top_hashtags: List[Dict[str, Any]] = []
     include_pages = bool(opts.get("include_pages", True))
-    search_kwargs_extra: Dict[str, Any] = {"include_pages": include_pages}
+    search_kwargs_extra: Dict[str, Any] = {}
     if ctx is not None:
         search_kwargs_extra["ctx"] = eng_ctx
+
+    initial_tasks = [
+        (q_obj["text"], q_obj.get("kind") or "original", platform)
+        for q_obj in queries
+        for platform in target_platforms
+    ]
+    pool_workers = min(eng_ctx.max_workers, (len(initial_tasks) + (1 if include_hashtags and max_hashtags > 0 else 0)) or 1)
     with profiling.span("keyword", "search_fanout"):
-        with ThreadPoolExecutor(max_workers=min(eng_ctx.max_workers, len(tasks) or 1)) as pool:
+        with ThreadPoolExecutor(max_workers=pool_workers) as pool:
+            ht_future = None
+            if include_hashtags and max_hashtags > 0:
+                ht_future = eng_ctx.submit_fn(
+                    pool,
+                    hashtag_research.run_hashtag_research,
+                    keywords=[q["text"] for q in queries],
+                    run_dir=run_dir,
+                    limit=max(6, max_hashtags),
+                    options={
+                        "max_keywords": len(queries),
+                        "glasser_task": task_id,
+                        "use_db_cache": _glasser_run_json is collect._glasser_run_json,
+                        "filter_with_agent": _glasser_run_json is collect._glasser_run_json,
+                    },
+                    log=_log,
+                    job_id=job_id,
+                    aggregator=agg,
+                    glasser_fn=_glasser_run_json,
+                    ctx=eng_ctx,
+                )
+
             futures = [
                 (
                     q_text,
@@ -150,11 +186,54 @@ def run_viral_video_search(
                         task_id=task_id,
                         aggregator=agg,
                         glasser_fn=_glasser_run_json,
+                        include_pages=(include_pages and q_kind != "hashtag"),
                         **search_kwargs_extra,
                     ),
                 )
-                for q_text, platform in tasks
+                for q_text, q_kind, platform in initial_tasks
             ]
+
+            if ht_future is not None:
+                try:
+                    ht_res = ht_future.result()
+                    top_hashtags = list((ht_res.get("hashtags") or [])[:max_hashtags])
+                    existing_keys = {q["text"].lower() for q in queries}
+                    hashtag_queries = [
+                        {"kind": "hashtag", "text": str(h.get("hashtag") or "").strip()}
+                        for h in top_hashtags
+                        if str(h.get("hashtag") or "").strip()
+                        and str(h.get("hashtag") or "").strip().lower() not in existing_keys
+                    ]
+                    if hashtag_queries:
+                        _log(f"Hashtag viral liên quan: {[q['text'] for q in hashtag_queries]}")
+                        queries = _dedup_queries(queries + hashtag_queries, limit=len(queries) + max_hashtags)
+                        if on_progress is not None:
+                            try:
+                                on_progress({"queries": queries, "creators": [], "reels": [], "source_breakdown": {}})
+                            except Exception:
+                                pass
+                        for hq in hashtag_queries:
+                            for platform in target_platforms:
+                                futures.append((
+                                    hq["text"],
+                                    platform,
+                                    eng_ctx.submit_fn(
+                                        pool,
+                                        search_platform,
+                                        platform,
+                                        hq["text"],
+                                        cache_dir=cache_dir,
+                                        log=_log,
+                                        task_id=task_id,
+                                        aggregator=agg,
+                                        glasser_fn=_glasser_run_json,
+                                        include_pages=False,
+                                        **search_kwargs_extra,
+                                    ),
+                                ))
+                except Exception as exc:
+                    _log(f"Bỏ qua tìm kiếm hashtag nội bộ ({exc}).")
+
             for q_text, platform, fut in futures:
                 vids, src = fut.result()
                 tag = f"{platform}:{q_text}"
@@ -181,6 +260,12 @@ def run_viral_video_search(
         c_key = c_url or (f"{v.get('platform')}:{c_handle}" if c_handle else "")
         if not c_key:
             continue
+        top_vid_entry = {
+            "title": str(v.get("title") or "")[:140],
+            "url": str(v.get("url") or v.get("reel_url") or ""),
+            "thumbnail_url": str(v.get("thumbnail_url") or ""),
+            "views": _safe_int(v.get("views")),
+        }
         existing = creators_map.get(c_key)
         if not existing:
             creators_map[c_key] = {
@@ -191,11 +276,14 @@ def run_viral_video_search(
                 "followers": _safe_int(v.get("author_followers")),
                 "video_count": 1,
                 "top_views": v.get("views", 0),
+                "top_videos": [top_vid_entry],
             }
         else:
             existing["video_count"] += 1
             existing["followers"] = max(existing["followers"], _safe_int(v.get("author_followers")))
             existing["top_views"] = max(existing["top_views"], v.get("views", 0))
+            if len(existing["top_videos"]) < 3:
+                existing["top_videos"].append(top_vid_entry)
 
     creators = sorted(creators_map.values(), key=lambda c: c["top_views"], reverse=True)
     with profiling.span("keyword", "enrich_followers"):
@@ -205,6 +293,7 @@ def run_viral_video_search(
         c for c in creators
         if (c.get("url") or "").strip().startswith("http") and _safe_int(c.get("followers")) > 0
     ]
+    total_creators = len(creators)
     followers_by_url = {c["url"]: c["followers"] for c in creators}
     filtered_reels: List[Dict[str, Any]] = []
     for r in all_videos:
@@ -215,19 +304,54 @@ def run_viral_video_search(
             filtered_reels.append(r)
     all_videos = filtered_reels
 
+    if on_progress is not None:
+        try:
+            on_progress({
+                "queries": queries,
+                "creators": [],
+                "total_creators": total_creators,
+                "reels": all_videos,
+                "source_breakdown": source_breakdown,
+            })
+        except Exception:
+            pass
+
+    def _on_relevance_batch(analyzed_so_far: List[Dict[str, Any]]) -> None:
+        if on_progress is None:
+            return
+        ready_creators = [
+            c for c in analyzed_so_far if (c.get("relevance") or "").strip().lower() != "off_topic"
+        ]
+        ready_urls = {c["url"] for c in ready_creators}
+        ready_reels = [r for r in all_videos if (r.get("author_url") or "").strip() in ready_urls]
+        on_progress({
+            "queries": queries,
+            "creators": ready_creators,
+            "total_creators": total_creators,
+            "reels": ready_reels,
+            "source_breakdown": source_breakdown,
+        })
+
+    analyzed_so_far: List[Dict[str, Any]] = []
     with profiling.span("keyword", "analyze_relevance"):
-        collect.analyze_creator_relevance(
-            keyword=keyword,
-            creators=creators,
-            reels=all_videos,
-            agent_id=opts.get("agent"),
-            model=opts.get("agy_model") or opts.get("model"),
-            cwd=Path(run_dir),
-            log=_log,
-            ctx=ctx,
-            timeout_sec=float(opts.get("acp_timeout", 240)),
-            language=opts.get("language"),
-        )
+        for start in range(0, len(creators), 5):
+            batch = creators[start : start + 5]
+            collect._enrich_creator_top_videos(batch)
+            collect.analyze_creator_relevance(
+                keyword=keyword,
+                creators=batch,
+                reels=all_videos,
+                agent_id=opts.get("agent"),
+                model=opts.get("agy_model") or opts.get("model"),
+                cwd=Path(run_dir),
+                log=_log,
+                ctx=ctx,
+                timeout_sec=float(opts.get("acp_timeout", 240)),
+                language=opts.get("language"),
+                batch_size=5,
+            )
+            analyzed_so_far.extend(batch)
+            _on_relevance_batch(analyzed_so_far)
 
     off_topic_urls = {
         c["url"] for c in creators if (c.get("relevance") or "").strip().lower() == "off_topic"
@@ -241,6 +365,7 @@ def run_viral_video_search(
 
     return {
         "queries": queries,
+        "hashtags": top_hashtags,
         "reels": all_videos,
         "creators": creators,
         "source_breakdown": source_breakdown,

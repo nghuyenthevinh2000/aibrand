@@ -376,6 +376,30 @@ def normalize_profile_instagram(
     return out
 
 
+def _first_thumb(*candidates: Any) -> str:
+    """Return the first HTTP(S) image URL found across string, dict, or list candidates."""
+    for cand in candidates:
+        if isinstance(cand, str):
+            val = cand.strip()
+            if val.startswith(("http://", "https://")):
+                return val
+        elif isinstance(cand, dict):
+            url_list = cand.get("url_list")
+            if isinstance(url_list, list) and url_list:
+                hit = _first_thumb(*url_list)
+                if hit:
+                    return hit
+            for key in ("url", "src", "original_image_url", "resized_image_url"):
+                val = cand.get(key)
+                if isinstance(val, str) and val.strip().startswith(("http://", "https://")):
+                    return val.strip()
+        elif isinstance(cand, list) and cand:
+            hit = _first_thumb(*cand)
+            if hit:
+                return hit
+    return ""
+
+
 def normalize_search_youtube(
     data: Any,
     query: str,
@@ -402,12 +426,19 @@ def normalize_search_youtube(
             elif ch.get("id"):
                 raw_ch_url = f"https://www.youtube.com/channel/{ch['id']}"
         author_followers = parse_int(ch.get("subscriberCount") or ch.get("followers") or v.get("channelFollowers"))
+        thumb = _first_thumb(
+            v.get("thumbnailUrl"),
+            v.get("thumbnail"),
+            v.get("thumbnails"),
+            f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if vid else "",
+        )
         out.append({
             "video_id": vid,
             "title": str(v.get("title") or ""),
             "url": url,
             "reel_url": url,
             "video_url": "",
+            "thumbnail_url": thumb,
             "views": parse_int(v.get("viewCountInt") or v.get("views") or v.get("viewCount")),
             "likes": parse_int(v.get("likes") or v.get("likeCount")),
             "comments": parse_int(v.get("comments") or v.get("commentCount")),
@@ -452,12 +483,14 @@ def normalize_search_serper(
             if infer_author_fn is not None
             else (author_name, "")
         )
+        thumb = _first_thumb(v.get("imageUrl"), v.get("thumbnailUrl"), v.get("thumbnail"))
         out.append({
             "video_id": str(v.get("videoId") or ""),
             "title": str(v.get("title") or ""),
             "url": url,
             "reel_url": url,
             "video_url": str(v.get("videoUrl") or ""),
+            "thumbnail_url": thumb,
             "views": parse_int(v.get("views")),
             "likes": 0,
             "comments": 0,
@@ -489,12 +522,18 @@ def normalize_search_fb_ads(data: Any, query: str) -> List[Dict[str, Any]]:
         title = str(snap.get("title") or body.get("text") or v.get("page_name") or "")[:200]
         author_name = str(snap.get("page_name") or v.get("page_name") or "")
         author_url = str(snap.get("page_profile_uri") or "")
+        thumb = _first_thumb(
+            first_vid.get("video_preview_image_url"),
+            snap.get("images"),
+            v.get("image_url"),
+        )
         out.append({
             "video_id": vid,
             "title": title,
             "url": url,
             "reel_url": url,
             "video_url": str(first_vid.get("video_hd_url") or first_vid.get("video_sd_url") or ""),
+            "thumbnail_url": thumb,
             "views": 0,
             "likes": 0,
             "comments": 0,
@@ -533,12 +572,21 @@ def normalize_search_tiktok(
         if not url:
             continue
         stats = v.get("statistics") if isinstance(v.get("statistics"), dict) else {}
+        video_obj = v.get("video") if isinstance(v.get("video"), dict) else {}
+        thumb = _first_thumb(
+            video_obj.get("cover"),
+            video_obj.get("origin_cover"),
+            video_obj.get("dynamic_cover"),
+            v.get("cover"),
+            v.get("thumbnail"),
+        )
         out.append({
             "video_id": vid,
             "title": str(v.get("desc") or v.get("title") or ""),
             "url": url,
             "reel_url": url,
             "video_url": "",
+            "thumbnail_url": thumb,
             "views": parse_int(stats.get("play_count") or v.get("views") or v.get("play_count")),
             "likes": parse_int(stats.get("digg_count") or v.get("likes") or v.get("digg_count")),
             "comments": parse_int(stats.get("comment_count") or v.get("comments")),
@@ -575,12 +623,20 @@ def normalize_search_instagram(
         handle = str(user.get("username") or v.get("author_handle") or "").lstrip("@")
         cap = v.get("caption")
         title = str(cap.get("text") if isinstance(cap, dict) else (cap or v.get("title") or ""))[:200]
+        img_v2 = v.get("image_versions2") if isinstance(v.get("image_versions2"), dict) else {}
+        thumb = _first_thumb(
+            v.get("thumbnail_url"),
+            v.get("display_url"),
+            v.get("cover"),
+            img_v2.get("candidates"),
+        )
         out.append({
             "video_id": vid,
             "title": title,
             "url": url,
             "reel_url": url,
             "video_url": str(v.get("video_url") or ""),
+            "thumbnail_url": thumb,
             "views": parse_int(v.get("play_count") or v.get("view_count") or v.get("views")),
             "likes": parse_int(v.get("like_count") or v.get("likes")),
             "comments": parse_int(v.get("comment_count") or v.get("comments")),

@@ -762,7 +762,7 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(agent["command"], ["agy", "--model", "param-model", "acp"])
 
     def test_agent_binary_format_mismatch_and_fallback(self):
-        from backend.acp import ACPError
+        from tools.loop.agent.acp import ACPError
         from backend.errors import handle_acp_error
         from backend.research_engine import research
 
@@ -941,7 +941,7 @@ class BackendTests(unittest.TestCase):
         self.assertNotEqual(exec_err.code, "GLASSER_MISSING_API_KEY")
 
         # Test ACP auth handling
-        from backend.acp import ACPClient, ACPError
+        from tools.loop.agent.acp import ACPClient, ACPError
 
         a_err = handle_acp_error("ACP: auth required to proceed", agent_id="agy")
         self.assertEqual(a_err.code, "ACP_AUTH_REQUIRED")
@@ -1150,7 +1150,7 @@ class BackendTests(unittest.TestCase):
         self.assertIn("bếp", res["topics"][0]["prompt"])
 
     def test_acp_prompt_sends_image_blocks(self):
-        from backend.acp import ACPClient
+        from tools.loop.agent.acp import ACPClient
 
         client = object.__new__(ACPClient)
         client.timeout_sec = 1
@@ -1594,10 +1594,11 @@ class BackendTests(unittest.TestCase):
         ctx = runtime.EngineContext(agent_runner=fake_agent)
         with tempfile.TemporaryDirectory() as tmpdir, \
              mock.patch.object(keyword_search, "_glasser_run_json", side_effect=fake_glasser), \
-             mock.patch.object(keyword_search, "_enrich_creator_followers", side_effect=fake_enrich):
+             mock.patch.object(keyword_search, "_enrich_creator_followers", side_effect=fake_enrich), \
+             mock.patch.object(keyword_search.collect, "_enrich_creator_top_videos"):
             res = run_viral_video_search("gyno conditions", Path(tmpdir), ctx=ctx)
 
-        self.assertLessEqual(len(calls), 28)
+        self.assertLessEqual(len(calls), 55)
         self.assertEqual(len(res["queries"]), 3)
         # yt1 appears in both YouTube and Google results -> deduplicated
         urls = [r["url"] for r in res["reels"]]
@@ -1611,6 +1612,692 @@ class BackendTests(unittest.TestCase):
             self.assertGreater(c["followers"], 0)
             self.assertIn(c.get("relevance"), {"direct", "adjacent"})
             self.assertTrue(c.get("why_relevant"))
+
+    def test_keyword_search_streams_creators_every_5_analyzed(self):
+        from tools.loop.viral_analyzer.keyword_research import collect
+
+        creators = [
+            {
+                "name": f"Creator {i}",
+                "handle": f"creator_{i}",
+                "url": f"https://www.youtube.com/@creator_{i}",
+                "platform": "youtube",
+                "followers": 1000 + i,
+            }
+            for i in range(7)
+        ]
+        reels = [{"author_url": c["url"], "title": f"Video {i}"} for i, c in enumerate(creators)]
+
+        def fake_acp(prompt, **_kwargs):
+            out = {}
+            for c in creators:
+                if c["url"] in prompt:
+                    out[c["url"]] = {"relevance": "direct", "why_relevant": "Relevant"}
+            return json.dumps(out)
+
+        batches = []
+        with mock.patch.object(collect, "_run_acp_prompt", side_effect=fake_acp):
+            collect.analyze_creator_relevance(
+                "skincare",
+                creators,
+                reels,
+                batch_size=5,
+                on_batch=lambda ready: batches.append(len(ready)),
+            )
+
+        self.assertEqual(batches, [5, 7])
+
+    def test_keyword_search_enriches_up_to_3_top_video_thumbnails(self):
+        from tools.loop.viral_analyzer.keyword_research import collect
+
+        creators = [
+            {
+                "name": "Dr YT",
+                "handle": "dryt",
+                "url": "https://www.youtube.com/@dryt",
+                "platform": "youtube",
+                "followers": 1000,
+                "top_videos": [
+                    {
+                        "title": "First",
+                        "url": "https://www.youtube.com/watch?v=vid00000001",
+                        "thumbnail_url": "https://i.ytimg.com/vi/vid00000001/hqdefault.jpg",
+                        "views": 1000,
+                    }
+                ],
+            }
+        ]
+
+        class FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _n=-1):
+                return b'{"videoId":"vid00000001"}{"videoId":"vid00000002"}{"videoId":"vid00000003"}'
+
+        with mock.patch("urllib.request.urlopen", return_value=FakeResp()):
+            collect._enrich_creator_top_videos(creators)
+
+        thumbs = [v["thumbnail_url"] for v in creators[0]["top_videos"]]
+        self.assertEqual(len(thumbs), 3)
+        self.assertEqual(
+            thumbs,
+            [
+                "https://i.ytimg.com/vi/vid00000001/hqdefault.jpg",
+                "https://i.ytimg.com/vi/vid00000001/1.jpg",
+                "https://i.ytimg.com/vi/vid00000001/2.jpg",
+            ],
+        )
+
+    def test_keyword_search_caches_and_reuses_creator_top_videos(self):
+        from tools.loop.viral_analyzer import cache
+        from tools.loop.viral_analyzer.keyword_research import collect
+
+        store = {}
+
+        def fake_read(urls, **_kwargs):
+            return {u: list(store[u]) for u in urls if u in store}
+
+        def fake_write(entries):
+            for u, vids in entries:
+                store[u] = list(vids)
+
+        class FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _n=-1):
+                return b'{"videoId":"vid00000001"}{"videoId":"vid00000002"}{"videoId":"vid00000003"}'
+
+        url = "https://www.youtube.com/@cachedyt"
+        with (
+            mock.patch.object(cache, "read_cached_creator_top_videos", side_effect=fake_read),
+            mock.patch.object(cache, "write_cached_creator_top_videos", side_effect=fake_write),
+            mock.patch("urllib.request.urlopen", return_value=FakeResp()) as mock_open,
+        ):
+            first = [{"name": "Cached YT", "url": url, "platform": "youtube", "top_videos": []}]
+            collect._enrich_creator_top_videos(first)
+            self.assertEqual(mock_open.call_count, 1)
+            self.assertEqual(len(store.get(url, [])), 3)
+
+            second = [{"name": "Cached YT", "url": url, "platform": "youtube", "top_videos": []}]
+            collect._enrich_creator_top_videos(second)
+            self.assertEqual(mock_open.call_count, 1)
+            self.assertEqual(len(second[0]["top_videos"]), 3)
+
+    def test_keyword_search_caches_and_reuses_creator_relevance(self):
+        from tools.loop.viral_analyzer import cache
+        from tools.loop.viral_analyzer.keyword_research import collect
+
+        store = {}
+
+        def fake_read(keyword, urls, **_kwargs):
+            return {u: dict(store[(keyword, u)]) for u in urls if (keyword, u) in store}
+
+        def fake_write(keyword, entries):
+            for u, rel, why in entries:
+                store[(keyword, u)] = {"relevance": rel, "why_relevant": why}
+
+        acp_prompts = []
+
+        def fake_acp(prompt, **_kwargs):
+            acp_prompts.append(prompt)
+            out = {}
+            for idx in (1, 2):
+                u = f"https://www.youtube.com/@c{idx}"
+                if u in prompt:
+                    out[u] = {"relevance": "direct", "why_relevant": f"Why {idx}"}
+            return json.dumps(out)
+
+        c1 = {"name": "C1", "handle": "c1", "url": "https://www.youtube.com/@c1", "platform": "youtube"}
+        c2 = {"name": "C2", "handle": "c2", "url": "https://www.youtube.com/@c2", "platform": "youtube"}
+
+        with (
+            mock.patch.object(cache, "read_cached_creator_relevance", side_effect=fake_read),
+            mock.patch.object(cache, "write_cached_creator_relevance", side_effect=fake_write),
+            mock.patch.object(collect, "_run_acp_prompt", side_effect=fake_acp),
+        ):
+            collect.analyze_creator_relevance("skincare", [dict(c1)], [], batch_size=5)
+            self.assertEqual(len(acp_prompts), 1)
+            self.assertIn(("skincare", c1["url"]), store)
+
+            batches = []
+            second_run = [dict(c1), dict(c2)]
+            collect.analyze_creator_relevance(
+                "skincare",
+                second_run,
+                [],
+                batch_size=5,
+                on_batch=lambda ready: batches.append(len(ready)),
+            )
+
+        self.assertEqual(batches, [1, 2])
+        self.assertEqual(len(acp_prompts), 2)
+        self.assertNotIn(c1["url"], acp_prompts[1])
+        self.assertIn(c2["url"], acp_prompts[1])
+        self.assertEqual(second_run[0]["why_relevant"], "Why 1")
+        self.assertEqual(second_run[1]["why_relevant"], "Why 2")
+
+    def test_keyword_search_runs_internal_hashtag_discovery_and_searches_hashtags(self):
+        from tools.loop.viral_analyzer.keyword_research import pipeline as keyword_search, run_viral_video_search
+        from tools.loop.viral_analyzer import runtime
+
+        calls = []
+
+        def fake_glasser(provider, endpoint, version, payload, cache_dir, task_id=None, timeout=45.0):
+            calls.append((provider, endpoint, payload))
+            if provider == "tikhub" and endpoint == "/api/v1/tiktok/app/v3/fetch_hashtag_search_result":
+                return {
+                    "data": {
+                        "challenge_list": [
+                            {"challenge_info": {"cha_name": "skincarevietnam", "view_count": 500_000, "user_count": 1200}},
+                        ]
+                    }
+                }, "glasser_api", None
+            if provider == "tikhub" and endpoint == "/api/v1/instagram/v2/search_hashtags":
+                return {"data": {"items": [{"name": "skincarevietnam", "media_count": 25_000}]}}, "glasser_api", None
+            if provider == "scrapecreators" and endpoint == "/v1/tiktok/search/keyword":
+                kw = str(payload.get("query") or "")
+                if kw == "#skincarevietnam":
+                    return {
+                        "search_item_list": [
+                            {
+                                "aweme_info": {
+                                    "aweme_id": "tt_ht1",
+                                    "desc": "Viral #skincarevietnam routine",
+                                    "statistics": {"play_count": 90_000, "digg_count": 3000},
+                                    "author": {"unique_id": "htcreator", "nickname": "HT Creator"},
+                                }
+                            }
+                        ]
+                    }, "glasser_api", None
+                return {
+                    "search_item_list": [
+                        {
+                            "aweme_info": {
+                                "aweme_id": "tt_kw1",
+                                "desc": "Skincare routine",
+                                "statistics": {"play_count": 40_000, "digg_count": 1500},
+                                "author": {"unique_id": "kwcreator", "nickname": "KW Creator"},
+                            }
+                        }
+                    ]
+                }, "glasser_api", None
+            if provider == "serper" and endpoint == "/videos":
+                return {"videos": [{"title": "Google Video", "link": "https://www.youtube.com/watch?v=yt_ht1", "channel": "YT HT"}]}, "glasser_api", None
+            return {}, "glasser_api", None
+
+        def fake_enrich(creators):
+            for c in creators:
+                if c.get("url"):
+                    c["followers"] = 2000
+
+        def fake_agent(prompt):
+            out = {}
+            for handle in ("htcreator", "kwcreator"):
+                u = f"https://www.tiktok.com/@{handle}"
+                if u in prompt:
+                    out[u] = {"relevance": "direct", "why_relevant": "Relevant creator"}
+            return json.dumps(out)
+
+        ctx = runtime.EngineContext(agent_runner=fake_agent)
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             mock.patch.object(keyword_search, "_glasser_run_json", side_effect=fake_glasser), \
+             mock.patch.object(keyword_search, "_enrich_creator_followers", side_effect=fake_enrich), \
+             mock.patch.object(keyword_search.collect, "_enrich_creator_top_videos"):
+            res = run_viral_video_search(
+                "skincare",
+                Path(tmpdir),
+                queries=["skincare", "chăm sóc da"],
+                ctx=ctx,
+            )
+
+        self.assertEqual([h["hashtag"] for h in res.get("hashtags", [])], ["#skincarevietnam"])
+        self.assertEqual(
+            res["queries"],
+            [
+                {"kind": "original", "text": "skincare"},
+                {"kind": "expanded", "text": "chăm sóc da"},
+                {"kind": "hashtag", "text": "#skincarevietnam"},
+            ],
+        )
+        self.assertTrue(
+            any(ep == "/v1/tiktok/search/keyword" and pl.get("query") == "#skincarevietnam" for _, ep, pl in calls)
+        )
+        self.assertFalse(
+            any(pr == "serper" and ep == "/search" and "#skincarevietnam" in str(pl.get("q", "")) for pr, ep, pl in calls)
+        )
+        creator_handles = {c["handle"] for c in res["creators"]}
+        self.assertIn("htcreator", creator_handles)
+        self.assertIn("kwcreator", creator_handles)
+
+    def test_creator_cache_expires_after_one_month(self):
+        from tools.loop.viral_analyzer import cache
+
+        self.assertEqual(cache._CREATOR_CACHE_TTL_SECONDS, 30 * 86400)
+        now = 1_800_000_000.0
+        fresh_ts = now - (29 * 86400)
+        expired_ts = now - (31 * 86400)
+
+        rows = [
+            (
+                "creator_top_videos:https://www.youtube.com/@fresh",
+                json.dumps([{"thumbnail_url": "https://i.ytimg.com/vi/a/hqdefault.jpg"}]),
+                fresh_ts,
+            ),
+            (
+                "creator_top_videos:https://www.youtube.com/@old",
+                json.dumps([{"thumbnail_url": "https://i.ytimg.com/vi/b/hqdefault.jpg"}]),
+                expired_ts,
+            ),
+            (
+                "creator_rel:skincare:https://www.youtube.com/@fresh",
+                json.dumps({"relevance": "direct", "why_relevant": "Fresh"}),
+                fresh_ts,
+            ),
+            (
+                "creator_rel:skincare:https://www.youtube.com/@old",
+                json.dumps({"relevance": "direct", "why_relevant": "Expired"}),
+                expired_ts,
+            ),
+        ]
+        follower_rows = [
+            ("followers:https://www.youtube.com/@fresh", 5000, fresh_ts),
+            ("followers:https://www.youtube.com/@old", 9000, expired_ts),
+        ]
+
+        class FakeConn:
+            def __init__(self, result):
+                self._result = result
+
+            def execute(self, _sql, _params):
+                return self
+
+            def fetchall(self):
+                return self._result
+
+        from contextlib import contextmanager
+
+        @contextmanager
+        def fake_ro_json():
+            yield FakeConn(rows)
+
+        @contextmanager
+        def fake_ro_followers():
+            yield FakeConn(follower_rows)
+
+        with mock.patch("tools.loop.viral_analyzer.cache.time.time", return_value=now):
+            with mock.patch("backend.db.ro", fake_ro_json):
+                vids = cache.read_cached_creator_top_videos(
+                    ["https://www.youtube.com/@fresh", "https://www.youtube.com/@old"]
+                )
+                rels = cache.read_cached_creator_relevance(
+                    "skincare",
+                    ["https://www.youtube.com/@fresh", "https://www.youtube.com/@old"],
+                )
+            with mock.patch("backend.db.ro", fake_ro_followers):
+                fol = cache.read_cached_followers(
+                    ["https://www.youtube.com/@fresh", "https://www.youtube.com/@old"]
+                )
+
+        self.assertIn("https://www.youtube.com/@fresh", vids)
+        self.assertNotIn("https://www.youtube.com/@old", vids)
+        self.assertIn("https://www.youtube.com/@fresh", rels)
+        self.assertNotIn("https://www.youtube.com/@old", rels)
+        self.assertEqual(fol, {"https://www.youtube.com/@fresh": 5000})
+
+    def test_temp_user_saves_and_claims_on_login(self):
+        import io
+        from backend import server
+        from backend.profiles import PROFILE_STORE
+        from backend.user_profile import USER_PROFILE_STORE
+
+        class FakeHandler(server.Handler):
+            def __init__(self, path: str, body: dict, headers: dict):
+                raw = json.dumps(body).encode("utf-8")
+                self.command = "POST"
+                self.path = path
+                self.headers = {
+                    "Content-Type": "application/json",
+                    "Content-Length": str(len(raw)),
+                    **headers,
+                }
+                self.rfile = io.BytesIO(raw)
+                self.wfile = io.BytesIO()
+                self.client_address = ("127.0.0.1", 12345)
+                self.response_status = None
+                self.response_headers = {}
+
+            def send_response(self, code, message=None):
+                self.response_status = code
+
+            def send_header(self, keyword, value):
+                self.response_headers[keyword.lower()] = value
+
+            def end_headers(self):
+                pass
+
+        temp_id = "user-1700000000000"
+        real_uid = "real_uid_claim_test"
+
+        # 1. Temp user saves liked_brands via /api/user/profile and creator via /api/sources/topics
+        with mock.patch.object(USER_PROFILE_STORE, "save_profile", return_value={"user_id": temp_id}) as mock_save_prof:
+            h1 = FakeHandler(
+                "/api/user/profile",
+                {"brand": {"liked_brands": [{"name": "Dr Temp", "url": "https://www.youtube.com/@drtemp", "platform": "youtube"}]}},
+                {"X-Temp-User-Id": temp_id},
+            )
+            h1.do_POST()
+        self.assertEqual(h1.response_status, 200)
+        self.assertEqual(mock_save_prof.call_args[0][0], temp_id)
+
+        with mock.patch.object(PROFILE_STORE, "add_profile", return_value={"name": "skincare"}) as mock_add_prof, \
+             mock.patch.object(PROFILE_STORE, "list_topics", return_value=[]):
+            h2 = FakeHandler(
+                "/api/sources/topics",
+                {"topic": "skincare", "url": "https://www.youtube.com/@drtemp", "channel_name": "Dr Temp"},
+                {"X-Temp-User-Id": temp_id},
+            )
+            h2.do_POST()
+        self.assertEqual(h2.response_status, 200)
+        self.assertEqual(mock_add_prof.call_args.kwargs.get("user_id"), temp_id)
+
+        # 2. Authenticated user claims temp_user_id via POST /api/temp-user/claim
+        with mock.patch.object(USER_PROFILE_STORE, "claim_temp_profile", return_value={"user_id": real_uid, "brand": {"liked_brands": [{"name": "Dr Temp"}]}}) as mock_claim_prof, \
+             mock.patch.object(PROFILE_STORE, "claim_temp_topics", return_value=1) as mock_claim_topics:
+            h3 = FakeHandler(
+                "/api/temp-user/claim",
+                {"temp_user_id": temp_id},
+                {"X-User-Id": real_uid},
+            )
+            h3.do_POST()
+        payload = json.loads(h3.wfile.getvalue().decode("utf-8"))
+        self.assertEqual(h3.response_status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["merged_profiles"], 1)
+        mock_claim_prof.assert_called_once_with(temp_id, real_uid)
+        mock_claim_topics.assert_called_once_with(temp_id, real_uid)
+
+    def test_temp_user_cleanup_after_30_minutes(self):
+        from datetime import datetime, timedelta, timezone
+        from backend.user_profile import UserProfileStore
+
+        store = UserProfileStore()
+        now = datetime.now(timezone.utc)
+        old_iso = (now - timedelta(minutes=31)).isoformat(timespec="seconds")
+        fresh_iso = (now - timedelta(minutes=5)).isoformat(timespec="seconds")
+
+        store._memory_cache["user-1700000000001"] = {"user_id": "user-1700000000001", "updated_at": old_iso}
+        store._memory_cache["user-1700000000002"] = {"user_id": "user-1700000000002", "updated_at": fresh_iso}
+        store._memory_cache["real_user_123"] = {"user_id": "real_user_123", "updated_at": old_iso}
+
+        with mock.patch("backend.user_profile.tx", side_effect=RuntimeError("no db")):
+            deleted = store.cleanup_expired_temp_profiles(max_age_seconds=30 * 60)
+
+        self.assertEqual(deleted, 1)
+        self.assertNotIn("user-1700000000001", store._memory_cache)
+        self.assertIn("user-1700000000002", store._memory_cache)
+        self.assertIn("real_user_123", store._memory_cache)
+
+    def test_brand_scout_accepts_creator_link_and_determines_keywords(self):
+        import io
+        from backend import server
+        from tools.loop.viral_analyzer.profile_research import collect as profile_collect
+        from tools.loop.agent import cloud as cloud_mod
+
+        class FakeHandler(server.Handler):
+            def __init__(self, body: dict):
+                raw = json.dumps(body).encode("utf-8")
+                self.command = "POST"
+                self.path = "/api/brand-scout"
+                self.headers = {
+                    "X-Client-Id": "guest-client-1234",
+                    "Content-Type": "application/json",
+                    "Content-Length": str(len(raw)),
+                }
+                self.rfile = io.BytesIO(raw)
+                self.wfile = io.BytesIO()
+                self.client_address = ("127.0.0.1", 12345)
+                self.response_status = None
+                self.response_headers = {}
+
+            def send_response(self, code, message=None):
+                self.response_status = code
+
+            def send_header(self, keyword, value):
+                self.response_headers[keyword.lower()] = value
+
+            def end_headers(self):
+                pass
+
+        fake_reels = [
+            {"title": "Cách trị mụn ẩn tại nhà cho da dầu"},
+            {"title": "Review sữa rửa mặt dịu nhẹ không khô da"},
+        ]
+
+        with mock.patch.object(profile_collect, "fetch_target_reels", return_value=fake_reels) as mock_fetch, \
+             mock.patch.object(
+                 cloud_mod,
+                 "qwen_chat_completion",
+                 return_value={
+                     "model": "qwen-plus",
+                     "reply": json.dumps({
+                         "focus": "chăm sóc da dầu mụn",
+                         "keywords": ["trị mụn ẩn", "sữa rửa mặt dịu nhẹ", "skincare da dầu"],
+                     }),
+                 },
+             ) as mock_qwen:
+            h = FakeHandler({"focus": "https://www.tiktok.com/@drskincare", "language": "vi"})
+            h.do_POST()
+
+        payload = json.loads(h.wfile.getvalue().decode("utf-8"))
+        self.assertEqual(h.response_status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["focus"], "chăm sóc da dầu mụn")
+        self.assertEqual(payload["keywords"], ["trị mụn ẩn", "sữa rửa mặt dịu nhẹ", "skincare da dầu"])
+        mock_fetch.assert_called_once()
+        self.assertIn("Cách trị mụn ẩn tại nhà cho da dầu", mock_qwen.call_args[0][0])
+
+    def test_agent_mode_selector_acp_and_cloud_and_backend_default(self):
+        from backend import agent as backend_agent
+        from tools.loop.agent import agent as loop_agent
+        from tools.loop.agent import cloud as cloud_agent
+
+        self.assertEqual(backend_agent.get_backend_agent_mode(), "cloud")
+
+        with self.assertRaises(ValueError):
+            loop_agent.resolve_agent_mode("invalid")
+
+        with mock.patch.object(
+            cloud_agent,
+            "qwen_chat_completion",
+            return_value={"model": "auto", "reply": "cloud-ok"},
+        ) as mock_qwen:
+            res_cloud = loop_agent.run_agent_prompt("hello", mode="cloud")
+            res_backend = backend_agent.chat_completion("hello", system_prompt="sys")
+
+        self.assertEqual(res_cloud, "cloud-ok")
+        self.assertEqual(res_backend, {"model": "auto", "reply": "cloud-ok"})
+        self.assertEqual(mock_qwen.call_count, 2)
+
+        class FakeACP:
+            def __init__(self, cmd, **_kwargs):
+                self.cmd = cmd
+                self.closed = False
+
+            def initialize(self):
+                pass
+
+            def new_session(self):
+                return "s1"
+
+            def prompt(self, sid, text):
+                return f"acp:{sid}:{text}"
+
+            def close(self):
+                self.closed = True
+
+        from contextlib import nullcontext
+
+        with (
+            mock.patch("backend.research_engine.research._harness_lock", return_value=nullcontext()),
+            mock.patch("backend.research_engine.research.resolve_agent", return_value={"command": ["agy", "acp"]}),
+            mock.patch.object(loop_agent, "ACPClient", FakeACP),
+        ):
+            res_acp = loop_agent.run_agent_prompt("hello", mode="acp", agent_id="agy")
+
+        self.assertEqual(res_acp, "acp:s1:hello")
+
+    def test_glasser_json_treats_completed_empty_output_as_empty_dict(self):
+        from backend.telemetry import cost_control
+        from tools.loop.viral_analyzer import glasser
+
+        fake_res = {
+            "ok": False,
+            "returncode": 0,
+            "stdout": "Status:   COMPLETED\nonly a COMPLETED Run with output is saved",
+            "stderr": "",
+        }
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             mock.patch.object(glasser, "ensure_glasser_env"), \
+             mock.patch.object(glasser, "check_glasser_key", return_value=(True, "gl_test")), \
+             mock.patch.object(cost_control, "run_glasser_tracked", return_value=fake_res):
+            data, src, err = glasser.run_glasser_json(
+                "scrapecreators",
+                "/v2/instagram/reels/search",
+                4,
+                {"query": "skincare"},
+                Path(tmpdir),
+            )
+        self.assertEqual(data, {})
+        self.assertEqual(src, "glasser_api")
+        self.assertIsNone(err)
+
+    def test_keyword_search_allows_serper_images_and_extracts_3_video_takes(self):
+        from backend.telemetry.constants import ACTION_POLICIES
+        from tools.loop.viral_analyzer.keyword_research import collect
+
+        self.assertIn(("serper", "/images"), ACTION_POLICIES["keyword_search"].allowed_endpoints)
+
+        takes = collect._extract_video_frame_takes(
+            "https://www.youtube.com/watch?v=abcDEF12345",
+            set(),
+            3,
+        )
+        self.assertEqual(
+            [t["thumbnail_url"] for t in takes],
+            [
+                "https://i.ytimg.com/vi/abcDEF12345/1.jpg",
+                "https://i.ytimg.com/vi/abcDEF12345/2.jpg",
+                "https://i.ytimg.com/vi/abcDEF12345/3.jpg",
+            ],
+        )
+
+    def test_keyword_collect_prefers_backend_cloud_mode_over_agent_id(self):
+        from tools.loop.viral_analyzer.keyword_research import collect
+
+        with mock.patch.object(collect, "run_agent_prompt", return_value="cloud-reply") as mock_run:
+            out = collect._run_acp_prompt("hello", agent_id="agy", model="gemini-4-hydrogen-low")
+        self.assertEqual(out, "cloud-reply")
+        self.assertEqual(mock_run.call_args.kwargs["mode"], "cloud")
+        self.assertIsNone(mock_run.call_args.kwargs["model"])
+
+    def test_hashtag_relevance_rejects_unrelated_and_caches_discovery(self):
+        from backend import agent as backend_agent
+        from tools.loop.viral_analyzer import cache, hashtag_research
+
+        kws = ["Trợ lý AI thương hiệu", "trợ lý ảo trí tuệ nhân tạo cho thương hiệu"]
+        self.assertEqual(hashtag_research.score_hashtag_relevance("thoitrangtrituenhantao", kws), 0)
+        self.assertGreater(hashtag_research.score_hashtag_relevance("xaydungthuonghieuai", [*kws, "xây dựng thương hiệu"]), 0)
+
+        cands = [
+            {"hashtag": "#thoitrangai", "normalized": "thoitrangai"},
+            {"hashtag": "#thuonghieuai", "normalized": "thuonghieuai"},
+        ]
+        with mock.patch.object(
+            backend_agent,
+            "chat_completion",
+            return_value={"model": "auto", "reply": json.dumps({"keep": ["#thuonghieuai"]})},
+        ):
+            kept = hashtag_research._filter_hashtags_with_agent("Trợ lý AI thương hiệu", cands, 3)
+        self.assertEqual([c["hashtag"] for c in kept], ["#thuonghieuai"])
+
+        cached_payload = {"hashtags": [{"hashtag": "#thuonghieuai", "tag": "thuonghieuai"}], "hashtag_list": ["#thuonghieuai"]}
+        with mock.patch.object(cache, "read_cached_hashtag_discovery", return_value=cached_payload):
+            res = hashtag_research.run_hashtag_research(
+                ["Trợ lý AI thương hiệu"],
+                options={"use_db_cache": True},
+            )
+        self.assertEqual(res["hashtag_list"], ["#thuonghieuai"])
+
+    def test_keyword_pipeline_interleaves_3_images_and_relevance_in_batches_of_5(self):
+        from tools.loop.viral_analyzer import runtime
+        from tools.loop.viral_analyzer.keyword_research import pipeline as kw_pipeline
+
+        events = []
+
+        def fake_glasser(provider, endpoint, *_a, **_k):
+            if provider == "scrapecreators" and "youtube" in endpoint:
+                return {
+                    "videos": [
+                        {
+                            "id": f"yt{i:09d}",
+                            "title": f"Vid {i}",
+                            "url": f"https://www.youtube.com/watch?v=yt{i:09d}",
+                            "viewCountInt": 10_000 - i,
+                            "channel": {"title": f"C{i}", "url": f"https://www.youtube.com/@c{i}"},
+                        }
+                        for i in range(7)
+                    ]
+                }, "glasser_api", None
+            return {}, "glasser_api", None
+
+        def fake_followers(creators):
+            for c in creators:
+                c["followers"] = 1000
+
+        def fake_enrich_vids(batch):
+            events.append(("enrich", len(batch)))
+
+        def fake_rel(**kwargs):
+            events.append(("rel", len(kwargs["creators"])))
+            for c in kwargs["creators"]:
+                c["relevance"] = "direct"
+                c["why_relevant"] = "ok"
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             mock.patch.object(kw_pipeline, "_glasser_run_json", side_effect=fake_glasser), \
+             mock.patch.object(kw_pipeline, "_enrich_creator_followers", side_effect=fake_followers), \
+             mock.patch.object(kw_pipeline.collect, "_enrich_creator_top_videos", side_effect=fake_enrich_vids), \
+             mock.patch.object(kw_pipeline.collect, "analyze_creator_relevance", side_effect=fake_rel):
+            kw_pipeline.run_viral_video_search(
+                "skincare",
+                Path(tmpdir),
+                queries=["skincare"],
+                options={"include_hashtags": False, "platforms": ("youtube",)},
+                on_progress=lambda p: events.append(("progress", len(p.get("creators", [])))),
+                ctx=runtime.EngineContext(),
+            )
+
+        self.assertEqual(
+            events,
+            [
+                ("progress", 0),
+                ("progress", 0),
+                ("enrich", 5),
+                ("rel", 5),
+                ("progress", 5),
+                ("enrich", 2),
+                ("rel", 2),
+                ("progress", 7),
+            ],
+        )
 
     def test_social_handle_and_saved_reels_post(self):
         import io

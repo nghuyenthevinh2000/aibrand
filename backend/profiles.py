@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import os
@@ -371,6 +371,56 @@ class SocialProfileStore:
                         conn.execute("UPDATE topics SET user_id = %s WHERE user_id = %s", (user_id, src))
                         conn.execute("UPDATE profiles SET user_id = %s WHERE user_id = %s", (user_id, src))
                         break
+
+    def claim_temp_topics(self, temp_user_id: str, user_id: str) -> int:
+        """Merge temporary user topics and profiles into `user_id` and delete temp rows."""
+        if not temp_user_id or temp_user_id == user_id:
+            return 0
+        from backend.db import tx
+
+        with tx() as conn:
+            conn.execute(
+                """
+                INSERT INTO topics (user_id, slug, name, created_at)
+                SELECT %s, slug, name, created_at FROM topics WHERE user_id = %s
+                ON CONFLICT (user_id, slug) DO NOTHING
+                """,
+                (user_id, temp_user_id),
+            )
+            cur = conn.execute(
+                """
+                INSERT INTO profiles (user_id, topic_slug, name, url, handle, created_at)
+                SELECT %s, p.topic_slug, p.name, p.url, p.handle, p.created_at
+                FROM profiles p
+                WHERE p.user_id = %s
+                  AND NOT EXISTS (
+                      SELECT 1 FROM profiles e
+                      WHERE e.user_id = %s AND e.topic_slug = p.topic_slug AND e.url = p.url
+                  )
+                RETURNING id
+                """,
+                (user_id, temp_user_id, user_id),
+            )
+            merged_count = len(cur.fetchall())
+            conn.execute("DELETE FROM profiles WHERE user_id = %s", (temp_user_id,))
+            conn.execute("DELETE FROM topics WHERE user_id = %s", (temp_user_id,))
+            return merged_count
+
+    def cleanup_expired_temp_topics(self, max_age_seconds: int = 30 * 60) -> int:
+        """Delete unconverted temporary `user-<timestamp>` topics and profiles older than `max_age_seconds`."""
+        from backend.db import tx
+
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=max_age_seconds)).isoformat(timespec="seconds")
+        with tx() as conn:
+            conn.execute(
+                "DELETE FROM profiles WHERE user_id ~ '^user-[0-9]{10,16}$' AND created_at < %s",
+                (cutoff,),
+            )
+            cur = conn.execute(
+                "DELETE FROM topics WHERE user_id ~ '^user-[0-9]{10,16}$' AND created_at < %s RETURNING slug",
+                (cutoff,),
+            )
+            return len(cur.fetchall())
 
     def _ensure_seeds(self, user_id: str = "default") -> None:
         if user_id != "default":

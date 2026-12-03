@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from typing import Any, Dict, List, Optional
 
@@ -30,6 +30,53 @@ def normalize_language(value: Any) -> str:
 BRAND_FIELDS = ("identity", "audience", "differentiator", "tone")
 MAX_BRAND_KEYWORDS = 20
 MAX_BRAND_KEYWORD_LEN = 80
+MAX_LIKED_BRANDS = 100
+
+
+def normalize_liked_brands(value: Any, limit: int = MAX_LIKED_BRANDS) -> List[Dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    seen: set[str] = set()
+    result: List[Dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()[:500]
+        handle = str(item.get("handle") or "").strip()[:120]
+        name = str(item.get("name") or handle).strip()[:120]
+        platform = str(item.get("platform") or "web").strip()[:40]
+        if not name and not url:
+            continue
+        dedup_key = (url or f"{platform}:{handle or name}").lower()
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+        thumbs = [
+            str(t).strip()[:120_000]
+            for t in (item.get("thumbnails") or [])
+            if isinstance(t, str) and str(t).strip().startswith(("http://", "https://", "data:image/"))
+        ][:3]
+        entry: Dict[str, Any] = {
+            "name": name or url,
+            "handle": handle,
+            "url": url,
+            "platform": platform,
+        }
+        try:
+            followers = int(item.get("followers") or 0)
+        except (TypeError, ValueError):
+            followers = 0
+        if followers > 0:
+            entry["followers"] = followers
+        why = str(item.get("why_relevant") or "").strip()[:300]
+        if why:
+            entry["why_relevant"] = why
+        if thumbs:
+            entry["thumbnails"] = thumbs
+        result.append(entry)
+        if len(result) >= limit:
+            break
+    return result
 
 
 def normalize_brand_keywords(value: Any, limit: int = MAX_BRAND_KEYWORDS) -> List[str]:
@@ -59,6 +106,7 @@ def normalize_brand_profile(data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     raw = data if isinstance(data, dict) else {}
     normalized: Dict[str, Any] = {field: str(raw.get(field) or "").strip()[:500] for field in BRAND_FIELDS}
     normalized["keywords"] = normalize_brand_keywords(raw.get("keywords"))
+    normalized["liked_brands"] = normalize_liked_brands(raw.get("liked_brands"))
     return normalized
 
 
@@ -265,6 +313,55 @@ class UserProfileStore:
             pass
 
         return record
+
+    def claim_temp_profile(self, temp_user_id: str, user_id: str) -> Dict[str, Any]:
+        """Merge a temporary user's brand/liked_brands into `user_id` and delete the temp row."""
+        if not temp_user_id or temp_user_id == user_id:
+            return self.get_profile(user_id)
+        temp_prof = self.get_profile(temp_user_id)
+        temp_brand = temp_prof.get("brand") or {}
+        real_prof = self.get_profile(user_id)
+        real_brand = real_prof.get("brand") or {}
+
+        merged_brand: Dict[str, Any] = {
+            field: real_brand.get(field) or temp_brand.get(field) or ""
+            for field in BRAND_FIELDS
+        }
+        merged_brand["keywords"] = normalize_brand_keywords(
+            [*(real_brand.get("keywords") or []), *(temp_brand.get("keywords") or [])]
+        )
+        merged_brand["liked_brands"] = normalize_liked_brands(
+            [*(temp_brand.get("liked_brands") or []), *(real_brand.get("liked_brands") or [])]
+        )
+        saved = self.save_profile(user_id, {"brand": merged_brand})
+        self._memory_cache.pop(temp_user_id, None)
+        try:
+            with tx() as conn:
+                conn.execute("DELETE FROM user_profiles WHERE user_id = %s", (temp_user_id,))
+        except Exception:
+            pass
+        return saved
+
+    def cleanup_expired_temp_profiles(self, max_age_seconds: int = 30 * 60) -> int:
+        """Delete unconverted temporary `user-<timestamp>` profiles older than `max_age_seconds`."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=max_age_seconds)).isoformat(timespec="seconds")
+        expired_keys = [
+            uid for uid, prof in list(self._memory_cache.items())
+            if uid.startswith("user-") and str(prof.get("updated_at") or "") < cutoff
+        ]
+        for uid in expired_keys:
+            self._memory_cache.pop(uid, None)
+        deleted = len(expired_keys)
+        try:
+            with tx() as conn:
+                cur = conn.execute(
+                    "DELETE FROM user_profiles WHERE user_id ~ '^user-[0-9]{10,16}$' AND updated_at < %s RETURNING user_id",
+                    (cutoff,),
+                )
+                deleted = max(deleted, len(cur.fetchall()))
+        except Exception:
+            pass
+        return deleted
 
 
 USER_PROFILE_STORE = UserProfileStore()

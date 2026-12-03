@@ -12,14 +12,14 @@ import type { Job, JobKind, Sheet, Topic } from './types';
 
 type JobResultProps = {
   job: Job;
-  historyCount: number;
   copiedKey: string | null;
   copiedEditKey?: string | null;
   blocked?: boolean;
-  onBack: () => void;
   onCopyTopic: (topic: Topic, sheetName: string, key: string) => void;
   onCopyEdit?: (topic: Topic, sheetName: string, key: string) => void;
   onAddCreator?: (creator: { name: string; url: string; platform?: string }) => void;
+  isAuthenticated?: boolean;
+  onOpenAuth?: () => void;
   onAnalyzeCreators?: (creators: { name: string; url: string; platform?: string }[], sheetName: string) => void;
   onAnalyzeVideo?: (topic: Topic) => void;
 };
@@ -113,14 +113,14 @@ function estimateRunningSheetFraction(
 
 export const JobResult: React.FC<JobResultProps> = ({
   job,
-  historyCount,
   copiedKey,
   copiedEditKey,
   blocked = false,
-  onBack,
   onCopyTopic,
   onCopyEdit,
   onAddCreator,
+  isAuthenticated,
+  onOpenAuth,
   onAnalyzeCreators,
   onAnalyzeVideo,
 }) => {
@@ -191,6 +191,8 @@ export const JobResult: React.FC<JobResultProps> = ({
             index={index}
             blocked={blocked}
             onAddCreator={onAddCreator}
+            isAuthenticated={isAuthenticated}
+            onOpenAuth={onOpenAuth}
             onAnalyzeCreators={onAnalyzeCreators}
           />
         );
@@ -228,9 +230,6 @@ export const JobResult: React.FC<JobResultProps> = ({
     <>
       <div className="panel-head">
         <div>
-          <button type="button" className="history-back-btn" onClick={onBack}>
-            {m.historyBack(historyCount)}
-          </button>
           <h2>{m.resultsHeading}</h2>
           {job.created_at && <p className="muted count">{formatTime(job.created_at)}</p>}
         </div>

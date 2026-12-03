@@ -49,7 +49,7 @@ from typing import Optional
 import uuid
 import wave
 
-from backend.acp import ACPClient
+from tools.loop.agent.acp import ACPClient
 from backend.video_engine.templates import (
     extract_template_from_edit_config,
     sanitize_template_config,

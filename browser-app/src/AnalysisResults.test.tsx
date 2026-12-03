@@ -626,28 +626,28 @@ describe('Analysis results rendering', () => {
     expect(document.querySelector('details.keyword-subpanel')).toBeNull();
     const subpanels = document.querySelectorAll('.keyword-subpanel');
     expect(subpanels).toHaveLength(1);
-    expect(document.querySelector('.keyword-subpanel .creator-list')).toBeInTheDocument();
+    expect(document.querySelector('.keyword-subpanel .creator-swipe-gallery')).toBeInTheDocument();
+    expect(document.querySelector('.keyword-subpanel .creator-list')).toBeNull();
+    expect(document.querySelector('.keyword-subpanel-head button.ghost.small')).toBeNull();
     expect(document.querySelector('.topics-carousel')).not.toBeInTheDocument();
 
-    expect(screen.getByRole('button', { name: 'Thêm tất cả kênh' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Phân tích các kênh' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thêm tất cả kênh' })).toBeNull();
+    expect(document.querySelector('.keyword-subpanel-head button')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Lưu tất cả video' })).not.toBeInTheDocument();
 
-    const addCreatorBtns = screen.getAllByRole('button', { name: 'Thêm kênh' });
-    addCreatorBtns[0].click();
+    // Swiping right (Like) adds creator to Library (/api/sources/topics) and finishes deck
+    fireEvent.click(screen.getByRole('button', { name: 'Thích' }));
 
     await waitFor(() => {
       const postUrls = fetchSpy.mock.calls
         .filter(([, init]) => init?.method === 'POST')
         .map(([input]) => (typeof input === 'string' ? input : input instanceof Request ? input.url : String(input)));
       expect(postUrls.some((u) => u.includes('/api/sources/topics'))).toBe(true);
-      expect(screen.getByRole('button', { name: 'Thêm kênh' })).toHaveTextContent('+');
-      expect(screen.getByRole('button', { name: 'Thêm tất cả kênh' })).toHaveTextContent('+');
-      expect(screen.getByRole('button', { name: 'Thêm tất cả kênh' })).not.toHaveClass('copied');
     });
 
-    // Clicking Analyze starts a profile analysis job directly on the discovered creators
-    fireEvent.click(screen.getByRole('button', { name: 'Phân tích các kênh' }));
+    // Clicking Analyze at the end of swipe starts a profile analysis job on the liked creators
+    const analyzeLikedBtn = await screen.findByRole('button', { name: /Phân tích 1 kênh đã thích/i });
+    fireEvent.click(analyzeLikedBtn);
     await waitFor(() => {
       const postCalls = fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST');
       expect(
@@ -766,22 +766,20 @@ describe('Analysis results rendering', () => {
     expect(ytBtn).toHaveAttribute('aria-pressed', 'false');
     expect(ttBtn).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('link', { name: /Dr YT/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /TT Doc/i })).toBeInTheDocument();
 
-    // Filter to YouTube only
-    ytBtn.click();
+    // Filter to TikTok only -> shows TT Doc
+    ttBtn.click();
     await waitFor(() => {
-      expect(ytBtn).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByRole('link', { name: /Dr YT/i })).toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: /TT Doc/i })).not.toBeInTheDocument();
+      expect(ttBtn).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('link', { name: /TT Doc/i })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Dr YT/i })).not.toBeInTheDocument();
     });
 
-    // Toggle YouTube off -> restores all platforms
-    ytBtn.click();
+    // Toggle TikTok off -> restores Dr YT
+    ttBtn.click();
     await waitFor(() => {
-      expect(ytBtn).toHaveAttribute('aria-pressed', 'false');
+      expect(ttBtn).toHaveAttribute('aria-pressed', 'false');
       expect(screen.getByRole('link', { name: /Dr YT/i })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: /TT Doc/i })).toBeInTheDocument();
     });
   });
 
@@ -1433,7 +1431,26 @@ describe('Analysis results rendering', () => {
       logs: [],
     });
 
-    for (const kind of ['keyword', 'profile', 'reel', 'hashtag'] as const) {
+    const { container } = render(
+      <AnalyzerTab
+        blocked={false}
+        error={null}
+        starting={false}
+        jobId="job_kw_1"
+        job={makeJob('keyword')}
+        visibleHistory={historyItems}
+        onSelectJob={vi.fn()}
+        onDeleteJob={vi.fn()}
+        tourDemoId=""
+        copiedKey={null}
+        onCopyTopic={vi.fn()}
+        onAddCreator={vi.fn()}
+        onGoToLibrary={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('.sheet.mode-keyword')).toBeInTheDocument();
+
+    for (const kind of ['profile', 'reel', 'hashtag'] as const) {
       rerender(
         <AnalyzerTab
           {...commonProps}
@@ -1451,5 +1468,333 @@ describe('Analysis results rendering', () => {
         expect(document.querySelector('.creator-row')).toBeNull();
       }
     }
+  });
+
+  test('renders Tinder-style swipe deck with 3 top video pictures and saves liked choices to brand profile', async () => {
+    const swipeJob = {
+      id: 'job_kw_swipe',
+      job_kind: 'keyword' as const,
+      status: 'completed' as const,
+      filename: 'skincare',
+      created_at: '2026-12-03T10:00:00Z',
+      current_sheet: null,
+      sheets: [
+        {
+          name: 'skincare',
+          slug: 'skincare',
+          status: 'completed' as const,
+          targets: 2,
+          reels: 6,
+          pool_distribution: {},
+          queries: [{ kind: 'original', text: 'skincare' }],
+          creators: [
+            {
+              name: 'Glow Lab',
+              handle: 'glowlab',
+              url: 'https://www.youtube.com/@glowlab',
+              platform: 'youtube',
+              followers: 150000,
+              video_count: 3,
+              top_views: 95000,
+              why_relevant: 'Minimalist skincare routines.',
+              top_videos: [
+                {
+                  title: 'Morning routine',
+                  url: 'https://www.youtube.com/watch?v=vid1',
+                  thumbnail_url: 'https://i.ytimg.com/vi/vid1/hqdefault.jpg',
+                  views: 95000,
+                },
+                {
+                  title: 'Sunscreen test',
+                  url: 'https://www.youtube.com/watch?v=vid2',
+                  thumbnail_url: 'https://i.ytimg.com/vi/vid2/hqdefault.jpg',
+                  views: 62000,
+                },
+                {
+                  title: 'Cleanser review',
+                  url: 'https://www.youtube.com/watch?v=vid3',
+                  thumbnail_url: 'https://i.ytimg.com/vi/vid3/hqdefault.jpg',
+                  views: 41000,
+                },
+              ],
+            },
+            {
+              name: 'Derm Daily',
+              handle: 'dermdaily',
+              url: 'https://www.tiktok.com/@dermdaily',
+              platform: 'tiktok',
+              followers: 80000,
+              video_count: 1,
+              top_views: 50000,
+              why_relevant: 'Quick derm tips.',
+              top_videos: [
+                {
+                  title: 'Retinol 101',
+                  url: 'https://www.tiktok.com/@dermdaily/video/1',
+                  thumbnail_url: 'https://example.com/thumb1.jpg',
+                  views: 50000,
+                },
+              ],
+            },
+          ],
+          topics: [],
+          error: null,
+        },
+      ],
+      logs: [],
+    };
+
+    const fetchSpy = setupMockFetch({ job_kw_swipe: swipeJob });
+
+    render(
+      <MemoryRouter initialEntries={['/?tab=analyzer&job_id=job_kw_swipe']}>
+        <Home />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Glow Lab/i })).toBeInTheDocument();
+    });
+
+    const activeCard = document.querySelector('.creator-swipe-card:not(.is-next)')!;
+    expect(activeCard.querySelectorAll('.creator-swipe-thumb')).toHaveLength(3);
+    expect(activeCard.querySelectorAll('img')).toHaveLength(3);
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
+
+    // Swipe right (Like) on Glow Lab -> saves to /api/user/profile brand.liked_brands
+    fireEvent.click(screen.getByRole('button', { name: 'Thích' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Derm Daily/i })).toBeInTheDocument();
+      expect(screen.getByText('2 / 2')).toBeInTheDocument();
+      const profilePosts = fetchSpy.mock.calls.filter(([input, init]) => {
+        const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+        return url.includes('/api/user/profile') && init?.method === 'POST';
+      });
+      expect(profilePosts.length).toBeGreaterThanOrEqual(1);
+      const lastBody = JSON.parse(String(profilePosts[profilePosts.length - 1][1]?.body || '{}'));
+      expect(lastBody.brand.liked_brands).toHaveLength(1);
+      expect(lastBody.brand.liked_brands[0].name).toBe('Glow Lab');
+      expect(lastBody.brand.liked_brands[0].thumbnails).toHaveLength(3);
+    });
+
+    // Switch to Library tab and back to Analyzer tab -> unmounts & remounts CreatorSwipeDeck, preserving position (2 / 2, Derm Daily) and liked count
+    fireEvent.click(screen.getByRole('tab', { name: 'Thư viện' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Phân tích' }));
+    expect(screen.getByRole('link', { name: /Derm Daily/i })).toBeInTheDocument();
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+
+    // Swipe left (Skip) on Derm Daily -> finishes deck
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ qua' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Đã duyệt xong danh sách!')).toBeInTheDocument();
+      expect(screen.getByText('Đã lưu 1/2 kênh yêu thích vào Brand Profile.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Phân tích 1 kênh đã thích/i })).toBeInTheDocument();
+    });
+  });
+
+  test('logged-out swipe creates temp user-timestamp, saves liked creator, and prompts login at end of deck', async () => {
+    delete (globalThis as Record<string, unknown>).__E2E_TEST_USER__;
+    const { auth } = await import('./firebase');
+    Object.defineProperty(auth, 'currentUser', { get: () => null, configurable: true });
+    localStorage.removeItem('aibrand_temp_user_id');
+    localStorage.removeItem('aibrand_swipe_deck_guest-skincare');
+
+    const keywordJob = {
+      id: 'job_guest_swipe',
+      status: 'completed',
+      job_kind: 'keyword',
+      created_at: '2026-12-03T10:00:00Z',
+      filename: 'guest-skincare',
+      sheets: [
+        {
+          name: 'guest-skincare',
+          slug: 'guest-skincare',
+          status: 'completed',
+          reels: 3,
+          queries: [{ kind: 'original', text: 'skincare' }],
+          creators: [
+            {
+              name: 'Dr Guest',
+              handle: 'drguest',
+              url: 'https://www.youtube.com/@drguest',
+              platform: 'youtube',
+              followers: 50000,
+              video_count: 1,
+              top_views: 40000,
+              why_relevant: 'Skincare advice.',
+              top_videos: [],
+            },
+          ],
+          topics: [],
+          logs: [],
+        },
+      ],
+      logs: [],
+    };
+
+    const tempHeaders: string[] = [];
+    const savedPaths: string[] = [];
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+      const parsed = new URL(url, 'http://localhost');
+      const headers = new Headers(init?.headers);
+      const tempHdr = headers.get('X-Temp-User-Id');
+      if (tempHdr) tempHeaders.push(tempHdr);
+      if (init?.method === 'POST') savedPaths.push(parsed.pathname);
+
+      if (parsed.pathname === '/api/jobs/job_guest_swipe') {
+        return new Response(JSON.stringify(keywordJob), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (parsed.pathname === '/api/user/profile' || parsed.pathname === '/api/sources/topics') {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true, jobs: [], topics: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/?tab=analyzer&job_id=job_guest_swipe']}>
+        <Home />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Dr Guest/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Thích' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Đã duyệt xong danh sách!')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Đăng ký \/ Đăng nhập để lưu/i })).toBeInTheDocument();
+    });
+
+    const tempId = localStorage.getItem('aibrand_temp_user_id');
+    expect(tempId).toMatch(/^user-\d{10,16}$/);
+    expect(tempHeaders).toContain(tempId);
+    expect(savedPaths).toContain('/api/user/profile');
+    expect(savedPaths).toContain('/api/sources/topics');
+
+    fireEvent.click(screen.getByRole('button', { name: /Đăng ký \/ Đăng nhập để lưu/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Đăng nhập tài khoản' })).toBeInTheDocument();
+    });
+
+    fetchSpy.mockRestore();
+  });
+
+  test('allows unauthenticated Brand Scout funnel on analyzer tab and shows Brand Scout on library tab', async () => {
+    delete (globalThis as Record<string, unknown>).__E2E_TEST_USER__;
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+      const parsed = new URL(url, 'http://localhost');
+      if (parsed.pathname === '/api/brand-scout' && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({ ok: true, focus: 'cà phê đặc sản', model: 'auto', keywords: ['cà phê rang xay'] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      const guestJob = {
+        id: 'guest_kw_1',
+        job_kind: 'keyword',
+        status: 'running',
+        filename: 'cà phê đặc sản',
+        created_at: '2026-12-03T10:00:00Z',
+        current_sheet: 'cà phê đặc sản',
+        sheets: [
+          {
+            name: 'cà phê đặc sản',
+            slug: 'ca-phe-dac-san',
+            status: 'running',
+            targets: 2,
+            reels: 0,
+            pool_distribution: {},
+            topics: [],
+            error: null,
+          },
+        ],
+        logs: [],
+      };
+      if (parsed.pathname === '/api/jobs' && init?.method === 'POST') {
+        return new Response(JSON.stringify(guestJob), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (parsed.pathname === '/api/jobs/guest_kw_1') {
+        return new Response(JSON.stringify(guestJob), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/?tab=analyzer']}>
+        <Home />
+      </MemoryRouter>,
+    );
+
+    const input = await screen.findByLabelText(/Bạn muốn tập trung vào brand nào\?|What brand you want to focus\?/i);
+    expect(screen.queryByRole('heading', { name: 'Đăng nhập tài khoản' })).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'cà phê đặc sản' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Brand Scout' }));
+
+    await waitFor(() => {
+      const urls = fetchSpy.mock.calls.map(([u]) =>
+        typeof u === 'string' ? u : u instanceof Request ? u.url : String(u),
+      );
+      expect(urls.some((u) => u.includes('/api/brand-scout'))).toBe(true);
+      expect(urls.some((u) => u.includes('/api/jobs?job_kind=keyword'))).toBe(true);
+      expect(screen.getByRole('tab', { name: 'Brand Scout' })).toHaveAttribute('aria-selected', 'true');
+      expect(document.querySelector('#results-analysis .sheet.mode-keyword')).toBeInTheDocument();
+      expect(document.querySelector('#brand-assistant > div.brand-scout-center')).toBeNull();
+      expect(document.querySelector('.history-back-btn')).toBeNull();
+      expect(screen.getByRole('button', { name: '← Quay lại tìm kiếm' })).toBeInTheDocument();
+    });
+
+    // Clicking Back shows the form screen with Continue -> button
+    fireEvent.click(screen.getByRole('button', { name: '← Quay lại tìm kiếm' }));
+    expect(document.querySelector('#brand-assistant > div.brand-scout-center')).toBeInTheDocument();
+    expect(document.querySelector('#results-analysis')).toBeNull();
+    const continueBtn = screen.getByRole('button', { name: 'Tiếp tục xem phân tích →' });
+    fireEvent.click(continueBtn);
+    expect(document.querySelector('#results-analysis .sheet.mode-keyword')).toBeInTheDocument();
+    expect(document.querySelector('#brand-assistant > div.brand-scout-center')).toBeNull();
+
+    // Also shown on Library tab for signed-in users
+    (globalThis as Record<string, unknown>).__E2E_TEST_USER__ = {
+      uid: 'vitest_analysis_user',
+      email: 'test@example.com',
+      displayName: 'Test User',
+      metadata: { lastSignInTime: '2026-11-12T09:00:00Z' },
+      providerData: [],
+      getIdToken: async () => 'fake-token',
+    };
+    render(
+      <MemoryRouter initialEntries={['/?tab=library']}>
+        <Home />
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(document.querySelector('#library-brand-scout')).toBeInTheDocument();
+    });
   });
 });

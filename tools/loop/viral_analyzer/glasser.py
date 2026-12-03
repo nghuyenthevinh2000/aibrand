@@ -206,6 +206,14 @@ def _classify_glasser_failure(
     )
 
 
+def _is_empty_completed_run(res: Dict[str, Any]) -> bool:
+    output_text = f"{str(res.get('stdout') or '').strip()}\n{str(res.get('stderr') or '').strip()}".strip()
+    return res.get("returncode") == 0 and (
+        "only a COMPLETED Run with output is saved" in output_text
+        and ("Status:   COMPLETED" in output_text or '"status": "COMPLETED"' in output_text)
+    )
+
+
 def execute_glasser_query(
     profile_url: str,
     provider: str,
@@ -252,10 +260,7 @@ def execute_glasser_query(
             or "NO_RESULT" in output_text
             or "Response: HTTP 404" in output_text
             or '"http_status": 404' in output_text
-            or (
-                "only a COMPLETED Run with output is saved" in output_text
-                and ("Status:   COMPLETED" in output_text or '"status": "COMPLETED"' in output_text)
-            )
+            or _is_empty_completed_run(res)
         )
         if is_not_found:
             try:
@@ -346,6 +351,10 @@ def run_glasser_json(
                 if cache_file is not None:
                     runtime.atomic_write_json(cache_file, data)
                 return data, "glasser_api", None
+            if _is_empty_completed_run(res):
+                if cache_file is not None:
+                    runtime.atomic_write_json(cache_file, {})
+                return {}, "glasser_api", None
             return None, None, _classify_glasser_failure(
                 res,
                 handle=handle,

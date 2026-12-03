@@ -12,7 +12,7 @@ import subprocess
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from backend.acp import ACPClient, ACPError
+from tools.loop.agent.acp import ACPClient, ACPError
 from backend.video_engine import get_video_duration
 from tools.loop.viral_analyzer import profiling, runtime
 from tools.loop.viral_analyzer.platforms import (

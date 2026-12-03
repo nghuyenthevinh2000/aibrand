@@ -329,8 +329,10 @@ export const vi = {
     goToLibraryBtn: 'Chọn chủ đề trong Thư viện để chạy',
     brandAssistant: {
       scoutTab: 'Brand Scout',
+      scoutBack: '← Quay lại tìm kiếm',
+      scoutContinue: 'Tiếp tục xem phân tích →',
       scoutPrompt: 'Bạn muốn tập trung vào brand nào?',
-      scoutPlaceholder: 'VD: skincare tối giản, cà phê đặc sản, AI cho creator…',
+      scoutPlaceholder: 'VD: skincare tối giản, cà phê đặc sản, hoặc link kênh creator…',
       scoutSubmit: 'Brand Scout',
       scoutLoading: 'Đang phân tích…',
       scoutError: 'Không thể kết nối Brand Scout.',
@@ -466,6 +468,9 @@ export const vi = {
       swipeAnalyzeLikedBtn: (count: number): string => `Phân tích ${count} kênh đã thích`,
       swipeResetBtn: 'Quẹt lại từ đầu',
       swipeTopVideoFallback: 'Video nổi bật',
+      swipeAuthPrompt: (count: number): string =>
+        `Đăng ký hoặc đăng nhập để lưu ${count} creator đã thích vào tài khoản của bạn.`,
+      swipeAuthBtn: 'Đăng ký / Đăng nhập để lưu',
     },
     hashtagResult: {
       heading: 'Hashtag',

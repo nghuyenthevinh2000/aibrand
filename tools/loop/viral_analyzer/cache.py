@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -251,8 +252,14 @@ def write_cached_reels(
     write_cached_reels_batch([(handle, reels, status, profile_url, fetched_at)])
 
 
-def read_cached_followers(urls: List[str]) -> Dict[str, int]:
-    """Batch-read cached public follower counts keyed by creator URL."""
+_CREATOR_CACHE_TTL_SECONDS = 30 * 86400
+
+
+def read_cached_followers(
+    urls: List[str],
+    ttl_seconds: float = _CREATOR_CACHE_TTL_SECONDS,
+) -> Dict[str, int]:
+    """Batch-read cached public follower counts keyed by creator URL (1-month TTL)."""
     clean_urls = [u for u in dict.fromkeys(urls) if u]
     if not clean_urls:
         return {}
@@ -262,11 +269,14 @@ def read_cached_followers(urls: List[str]) -> Dict[str, int]:
 
         with ro() as conn:
             rows = conn.execute(
-                "SELECT handle, reel_count FROM profile_cache WHERE handle = ANY(%s)",
+                "SELECT handle, reel_count, fetched_at FROM profile_cache WHERE handle = ANY(%s)",
                 (keys,),
             ).fetchall()
+        now = time.time()
         out: Dict[str, int] = {}
-        for handle, cnt in rows:
+        for handle, cnt, fetched_at in rows:
+            if ttl_seconds > 0 and (now - float(fetched_at or 0)) > ttl_seconds:
+                continue
             val = int(cnt or 0)
             if val > 0 and isinstance(handle, str) and handle.startswith("followers:"):
                 out[handle[len("followers:"):]] = val
@@ -295,6 +305,156 @@ def write_cached_followers(entries: List[Tuple[str, int]]) -> None:
                 )
     except Exception:
         pass
+
+
+def _read_profile_cache_json(keys: List[str], ttl_seconds: float) -> Dict[str, Any]:
+    """Batch-read non-expired JSON payloads from `profile_cache` keyed by handle."""
+    if not keys:
+        return {}
+    try:
+        from backend.db import ro
+
+        with ro() as conn:
+            rows = conn.execute(
+                "SELECT handle, reels_json, fetched_at FROM profile_cache WHERE handle = ANY(%s)",
+                (keys,),
+            ).fetchall()
+        now = time.time()
+        out: Dict[str, Any] = {}
+        for handle, raw_json, fetched_at in rows:
+            if not isinstance(handle, str):
+                continue
+            if ttl_seconds > 0 and (now - float(fetched_at or 0)) > ttl_seconds:
+                continue
+            payload = json.loads(raw_json) if isinstance(raw_json, str) else raw_json
+            if payload is not None:
+                out[handle] = payload
+        return out
+    except Exception:
+        return {}
+
+
+def _write_profile_cache_json(rows: List[Tuple[str, str, str, str, int]]) -> None:
+    """Batch-upsert `(handle, profile_url, reels_json, status, reel_count)` into `profile_cache`."""
+    if not rows:
+        return
+    try:
+        from backend.db import tx
+
+        ts, iso = time.time(), now_iso()
+        with tx() as conn:
+            with conn.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO profile_cache (handle, profile_url, reels_json, status, reel_count, fetched_at, updated_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s) "
+                    "ON CONFLICT (handle) DO UPDATE SET "
+                    "profile_url = EXCLUDED.profile_url, reels_json = EXCLUDED.reels_json, "
+                    "status = EXCLUDED.status, reel_count = EXCLUDED.reel_count, "
+                    "fetched_at = EXCLUDED.fetched_at, updated_at = EXCLUDED.updated_at",
+                    [(h, u, rj, st, cnt, ts, iso) for h, u, rj, st, cnt in rows],
+                )
+    except Exception:
+        pass
+
+
+def read_cached_creator_top_videos(
+    urls: List[str],
+    ttl_seconds: float = _CREATOR_CACHE_TTL_SECONDS,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Batch-read cached creator top_videos (up to 3 with thumbnail_url) keyed by creator URL."""
+    clean_urls = [u for u in dict.fromkeys(urls) if u]
+    if not clean_urls:
+        return {}
+    prefix = "creator_top_videos:"
+    raw_map = _read_profile_cache_json([f"{prefix}{u}" for u in clean_urls], ttl_seconds)
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for handle, payload in raw_map.items():
+        if not handle.startswith(prefix) or not isinstance(payload, list):
+            continue
+        vids = [v for v in payload if isinstance(v, dict) and str(v.get("thumbnail_url") or "").strip()][:3]
+        if vids:
+            out[handle[len(prefix):]] = vids
+    return out
+
+
+def write_cached_creator_top_videos(entries: List[Tuple[str, List[Dict[str, Any]]]]) -> None:
+    """Batch-upsert creator top_videos (up to 3 with thumbnail_url) into `profile_cache`."""
+    rows: List[Tuple[str, str, str, str, int]] = []
+    for u, vids in entries:
+        if not u or not isinstance(vids, list):
+            continue
+        clean = [v for v in vids if isinstance(v, dict) and str(v.get("thumbnail_url") or "").strip()][:3]
+        if clean:
+            rows.append((f"creator_top_videos:{u}", u, json.dumps(clean, ensure_ascii=False), "creator_top_videos", len(clean)))
+    _write_profile_cache_json(rows)
+
+
+def read_cached_creator_relevance(
+    keyword: str,
+    urls: List[str],
+    ttl_seconds: float = _CREATOR_CACHE_TTL_SECONDS,
+) -> Dict[str, Dict[str, str]]:
+    """Batch-read cached creator relevance analysis for `(keyword, url)`."""
+    kw = re.sub(r"\s+", " ", (keyword or "")).strip().lower()
+    clean_urls = [u for u in dict.fromkeys(urls) if u]
+    if not kw or not clean_urls:
+        return {}
+    prefix = f"creator_rel:{kw}:"
+    raw_map = _read_profile_cache_json([f"{prefix}{u}" for u in clean_urls], ttl_seconds)
+    out: Dict[str, Dict[str, str]] = {}
+    for handle, payload in raw_map.items():
+        if not handle.startswith(prefix) or not isinstance(payload, dict):
+            continue
+        rel = str(payload.get("relevance") or "").strip()
+        why = str(payload.get("why_relevant") or "").strip()
+        if rel or why:
+            out[handle[len(prefix):]] = {"relevance": rel, "why_relevant": why}
+    return out
+
+
+def write_cached_creator_relevance(keyword: str, entries: List[Tuple[str, str, str]]) -> None:
+    """Batch-upsert creator relevance `(url, relevance, why_relevant)` into `profile_cache`."""
+    kw = re.sub(r"\s+", " ", (keyword or "")).strip().lower()
+    if not kw:
+        return
+    rows: List[Tuple[str, str, str, str, int]] = []
+    for u, rel, why in entries:
+        rel_s, why_s = str(rel or "").strip(), str(why or "").strip()
+        if u and (rel_s or why_s):
+            payload = json.dumps({"relevance": rel_s, "why_relevant": why_s}, ensure_ascii=False)
+            rows.append((f"creator_rel:{kw}:{u}", u, payload, "creator_rel", 1))
+    _write_profile_cache_json(rows)
+
+
+def read_cached_hashtag_discovery(
+    cache_key: str,
+    ttl_seconds: float = 7 * 86400,
+) -> Optional[Dict[str, Any]]:
+    """Read cached hashtag discovery result keyed by normalized seed keywords."""
+    clean = re.sub(r"\s+", " ", (cache_key or "")).strip().lower()
+    if not clean:
+        return None
+    full_key = f"hashtag_disc:{clean}"
+    payload = _read_profile_cache_json([full_key], ttl_seconds).get(full_key)
+    return payload if isinstance(payload, dict) and isinstance(payload.get("hashtags"), list) else None
+
+
+def write_cached_hashtag_discovery(cache_key: str, result: Dict[str, Any]) -> None:
+    """Persist filtered hashtag discovery result into `profile_cache`."""
+    clean = re.sub(r"\s+", " ", (cache_key or "")).strip().lower()
+    if not clean or not isinstance(result, dict):
+        return
+    hashtags = result.get("hashtags") or []
+    if not hashtags:
+        return
+    payload = json.dumps(
+        {
+            "hashtags": hashtags,
+            "hashtag_list": result.get("hashtag_list") or [h.get("hashtag") for h in hashtags if h.get("hashtag")],
+        },
+        ensure_ascii=False,
+    )
+    _write_profile_cache_json([(f"hashtag_disc:{clean}", clean, payload, "hashtag_disc", len(hashtags))])
 
 
 # -- Video & Snapshot Persistence --------------------------------------------

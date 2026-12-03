@@ -24,7 +24,9 @@ type AnalyzerTabProps = {
   copiedEditKey?: string | null;
   onCopyTopic: (topic: Topic, sheetName: string, key: string) => void;
   onCopyEdit?: (topic: Topic, sheetName: string, key: string) => void;
-  onAddCreator: (creator: { name: string; url: string; platform?: string }) => void;
+  onAddCreator?: (creator: { name: string; url: string; platform?: string }) => void;
+  isAuthenticated?: boolean;
+  onOpenAuth?: () => void;
   onRunBrandAnalysis?: (focus: string, keywords: string[]) => void;
   onAnalyzeCreators?: (creators: { name: string; url: string; platform?: string }[], sheetName: string) => void;
   onAnalyzeVideo?: (topic: Topic) => void;
@@ -48,7 +50,9 @@ type ResultsSectionProps = {
   copiedEditKey?: string | null;
   onCopyTopic: (topic: Topic, sheetName: string, key: string) => void;
   onCopyEdit?: (topic: Topic, sheetName: string, key: string) => void;
-  onAddCreator: (creator: { name: string; url: string; platform?: string }) => void;
+  onAddCreator?: (creator: { name: string; url: string; platform?: string }) => void;
+  isAuthenticated?: boolean;
+  onOpenAuth?: () => void;
   onRunBrandAnalysis?: (focus: string, keywords: string[]) => void;
   onAnalyzeCreators?: (creators: { name: string; url: string; platform?: string }[], sheetName: string) => void;
   onAnalyzeVideo?: (topic: Topic) => void;
@@ -74,6 +78,8 @@ const ResultsSection: React.FC<ResultsSectionProps> = ({
   onCopyTopic,
   onCopyEdit,
   onAddCreator,
+  isAuthenticated,
+  onOpenAuth,
   onAnalyzeCreators,
   onAnalyzeVideo,
   highlighted = false,
@@ -172,14 +178,14 @@ const ResultsSection: React.FC<ResultsSectionProps> = ({
       ) : (
         <JobResult
           job={activeJob}
-          historyCount={items.length}
           copiedKey={copiedKey}
           copiedEditKey={copiedEditKey}
           blocked={blocked}
-          onBack={() => onSelectJob(null)}
           onCopyTopic={onCopyTopic}
           onCopyEdit={onCopyEdit}
           onAddCreator={onAddCreator}
+          isAuthenticated={isAuthenticated}
+          onOpenAuth={onOpenAuth}
           onAnalyzeCreators={onAnalyzeCreators}
           onAnalyzeVideo={onAnalyzeVideo}
         />
@@ -203,6 +209,8 @@ export const AnalyzerTab: React.FC<AnalyzerTabProps> = ({
   onCopyTopic,
   onCopyEdit,
   onAddCreator,
+  isAuthenticated,
+  onOpenAuth,
   onRunBrandAnalysis,
   onAnalyzeCreators,
   onAnalyzeVideo,
@@ -212,6 +220,7 @@ export const AnalyzerTab: React.FC<AnalyzerTabProps> = ({
   const { t } = useLocale();
   const m = t.analyzer;
   const [activeView, setActiveView] = useState<AnalyzerViewMode>(() => (jobId || starting ? 'history' : 'scout'));
+  const [showScoutResults, setShowScoutResults] = useState(true);
   const isKeywordJob = (job?.job_kind ?? 'profile') === 'keyword';
   const effectiveView: AnalyzerViewMode =
     forceView === 'scout'
@@ -223,22 +232,28 @@ export const AnalyzerTab: React.FC<AnalyzerTabProps> = ({
           : starting || Boolean(jobId)
             ? 'history'
             : activeView;
+  const hasScoutAnalysis = starting || Boolean(jobId && (!job || isKeywordJob));
   const showResults =
     effectiveView === 'history' ||
-    (effectiveView === 'scout' && (starting || Boolean(jobId && (!job || isKeywordJob))));
+    (effectiveView === 'scout' && hasScoutAnalysis && showScoutResults);
 
   return (
     <>
       <BrandAssistant
         activeView={effectiveView}
         showHistory={effectiveView === 'history'}
+        hideScoutForm={effectiveView === 'scout' && showResults}
         blocked={blocked}
         onSelectScout={() => {
           setActiveView('scout');
           if (jobId && job?.job_kind !== 'keyword') onSelectJob(null);
         }}
         onSelectHistory={() => setActiveView('history')}
-        onRunBrandAnalysis={onRunBrandAnalysis}
+        onContinueToResults={hasScoutAnalysis && !showScoutResults ? () => setShowScoutResults(true) : undefined}
+        onRunBrandAnalysis={(focus, keywords) => {
+          setShowScoutResults(true);
+          onRunBrandAnalysis?.(focus, keywords);
+        }}
       />
 
       {showResults && (
@@ -258,6 +273,16 @@ export const AnalyzerTab: React.FC<AnalyzerTabProps> = ({
             </section>
           ) : (
             <>
+              {effectiveView === 'scout' && hasScoutAnalysis && (
+                <button type="button" className="scout-nav-btn" onClick={() => setShowScoutResults(false)}>
+                  {m.brandAssistant.scoutBack}
+                </button>
+              )}
+              {effectiveView === 'history' && job && (
+                <button type="button" className="history-back-btn" onClick={() => onSelectJob(null)}>
+                  {t.analysis.historyBack(visibleHistory.length)}
+                </button>
+              )}
               <ResultsSection
                 id="results-analysis"
                 title={m.brandAssistant.historyTab}
@@ -275,6 +300,8 @@ export const AnalyzerTab: React.FC<AnalyzerTabProps> = ({
                 onCopyTopic={onCopyTopic}
                 onCopyEdit={onCopyEdit}
                 onAddCreator={onAddCreator}
+                isAuthenticated={isAuthenticated}
+                onOpenAuth={onOpenAuth}
                 onAnalyzeCreators={onAnalyzeCreators}
                 onAnalyzeVideo={onAnalyzeVideo}
               />

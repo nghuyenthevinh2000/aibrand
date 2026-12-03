@@ -1,6 +1,9 @@
 import { IonIcon } from '@ionic/react';
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
+import { ensureTempUserId } from '../../api';
+import { loadCachedBrand, saveBrandProfile, type LikedBrand } from '../../brandProfile';
+import { auth } from '../../firebase';
 import { useLocale } from '../../locales';
 import {
   cleanTopicTitle,
@@ -12,7 +15,7 @@ import {
   sortPlatformCounts,
   TERMINAL,
 } from '../format';
-import type { JobSummary, Sheet } from '../types';
+import type { CreatorTopVideo, DiscoveredCreator, JobSummary, Sheet } from '../types';
 
 import './KeywordHistoryMode.css';
 
@@ -103,6 +106,8 @@ type KeywordJobSheetProps = {
   sheet: Sheet;
   index: number;
   blocked?: boolean;
+  isAuthenticated?: boolean;
+  onOpenAuth?: () => void;
   onAddCreator?: (creator: { name: string; url: string; platform?: string }) => void;
   onAnalyzeCreators?: (creators: { name: string; url: string; platform?: string }[], sheetName: string) => void;
 };
@@ -113,10 +118,452 @@ const KIND_LABELS: Record<string, string> = {
   vi: 'VI',
 };
 
+function deriveYouTubeThumb(url?: string): string {
+  if (!url) return '';
+  const m = url.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+  return m ? `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg` : '';
+}
+
+function getCreatorTopSlots(creator: DiscoveredCreator, sheet: Sheet): CreatorTopVideo[] {
+  const slots: CreatorTopVideo[] = [];
+  for (const v of creator.top_videos ?? []) {
+    if (slots.length >= 3) break;
+    slots.push({
+      title: v.title || '',
+      url: v.url || '',
+      thumbnail_url: v.thumbnail_url || deriveYouTubeThumb(v.url),
+      views: v.views || 0,
+    });
+  }
+  if (slots.length < 3 && creator.top_thumbnails?.length) {
+    for (const thumb of creator.top_thumbnails) {
+      if (slots.length >= 3) break;
+      if (thumb && !slots.some((s) => s.thumbnail_url === thumb)) {
+        slots.push({ thumbnail_url: thumb });
+      }
+    }
+  }
+  if (slots.length < 3 && sheet.topics?.length) {
+    const cKey = (creator.url || '').toLowerCase();
+    const cHandle = (creator.handle || '').toLowerCase();
+    for (const topic of sheet.topics) {
+      if (slots.length >= 3) break;
+      const tUrl = (topic.author_url || '').toLowerCase();
+      const tHandle = (topic.author_handle || '').toLowerCase();
+      if ((cKey && tUrl === cKey) || (cHandle && tHandle === cHandle)) {
+        const vidUrl = topic.reel_url || topic.source_urls?.[0] || '';
+        if (!slots.some((s) => s.url && s.url === vidUrl)) {
+          slots.push({
+            title: topic.title || '',
+            url: vidUrl,
+            thumbnail_url: deriveYouTubeThumb(vidUrl),
+            views: topic.views || 0,
+          });
+        }
+      }
+    }
+  }
+  while (slots.length < 3) {
+    slots.push({});
+  }
+  return slots;
+}
+
+function creatorKey(c: DiscoveredCreator): string {
+  return (c.url || `${c.platform}:${c.handle || c.name}`).toLowerCase();
+}
+
+function toLikedBrand(c: DiscoveredCreator, slots: CreatorTopVideo[]): LikedBrand {
+  const thumbnails = slots
+    .map((s) => s.thumbnail_url || '')
+    .filter((u) => /^https?:\/\//i.test(u))
+    .slice(0, 3);
+  return {
+    name: c.name || `@${c.handle}`,
+    handle: c.handle,
+    url: c.url,
+    platform: c.platform || 'web',
+    ...(c.followers && c.followers > 0 ? { followers: c.followers } : {}),
+    ...(c.why_relevant ? { why_relevant: c.why_relevant } : {}),
+    ...(thumbnails.length > 0 ? { thumbnails } : {}),
+  };
+}
+
+type SwipeState = {
+  decisions: Record<string, boolean>;
+  order: string[];
+};
+
+function loadSwipeState(storageKey: string): SwipeState {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SwipeState>;
+      if (parsed && typeof parsed.decisions === 'object' && parsed.decisions && Array.isArray(parsed.order)) {
+        return { decisions: parsed.decisions, order: parsed.order };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { decisions: {}, order: [] };
+}
+
+function saveSwipeState(storageKey: string, state: SwipeState): void {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const CreatorSwipeDeck: React.FC<{
+  creators: DiscoveredCreator[];
+  totalCreators?: number;
+  sheet: Sheet;
+  blocked: boolean;
+  isRunning: boolean;
+  isAuthenticated?: boolean;
+  onOpenAuth?: () => void;
+  onAddCreator?: (creator: { name: string; url: string; platform?: string }) => void;
+  onAnalyzeCreators?: (creators: { name: string; url: string; platform?: string }[], sheetName: string) => void;
+}> = ({ creators, totalCreators, sheet, blocked, isRunning, isAuthenticated = false, onOpenAuth, onAddCreator, onAnalyzeCreators }) => {
+  const { t } = useLocale();
+  const km = t.analysis.keywordResult;
+  const storageKey = `aibrand_swipe_deck_${sheet.slug || sheet.name}`;
+
+  const [swipeState, setSwipeState] = useState<SwipeState>(() => loadSwipeState(storageKey));
+  const [dragOffset, setDragOffset] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({});
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const startXRef = useRef<number | null>(null);
+
+  const unswipedCreators = useMemo(
+    () => creators.filter((c) => !(creatorKey(c) in swipeState.decisions)),
+    [creators, swipeState.decisions],
+  );
+  const currentIndex = creators.length - unswipedCreators.length;
+  const displayTotal = totalCreators && totalCreators > creators.length ? totalCreators : creators.length;
+  const activeCreator = unswipedCreators[0];
+  const nextCreator = unswipedCreators[1];
+
+  const likedCreators = useMemo(
+    () => creators.filter((c) => swipeState.decisions[creatorKey(c)] === true),
+    [creators, swipeState.decisions],
+  );
+  const likedWithUrl = useMemo(() => likedCreators.filter((c) => !!c.url), [likedCreators]);
+
+  const activeSlots = useMemo(
+    () => (activeCreator ? getCreatorTopSlots(activeCreator, sheet) : []),
+    [activeCreator, sheet],
+  );
+  const nextSlots = useMemo(() => (nextCreator ? getCreatorTopSlots(nextCreator, sheet) : []), [nextCreator, sheet]);
+
+  const persistLikedBrand = (creator: DiscoveredCreator, slots: CreatorTopVideo[], add: boolean) => {
+    if (add && !auth.currentUser) {
+      ensureTempUserId();
+    }
+    const current = loadCachedBrand().liked_brands ?? [];
+    const targetKey = creatorKey(creator);
+    const filtered = current.filter((b) => {
+      const k = (b.url || `${b.platform}:${b.handle || b.name}`).toLowerCase();
+      return k !== targetKey;
+    });
+    const nextLiked = add ? [toLikedBrand(creator, slots), ...filtered] : filtered;
+    void saveBrandProfile({ liked_brands: nextLiked }).catch(() => {
+      // localStorage cache already updated optimistically
+    });
+  };
+
+  const updateSwipeState = (next: SwipeState) => {
+    setSwipeState(next);
+    saveSwipeState(storageKey, next);
+  };
+
+  const commitSwipe = (liked: boolean) => {
+    if (!activeCreator) return;
+    const key = creatorKey(activeCreator);
+    setDragOffset(0);
+    setIsDragging(false);
+    startXRef.current = null;
+    updateSwipeState({
+      decisions: { ...swipeState.decisions, [key]: liked },
+      order: [...swipeState.order.filter((k) => k !== key), key],
+    });
+    if (liked) {
+      persistLikedBrand(activeCreator, activeSlots, true);
+      if (activeCreator.url) {
+        onAddCreator?.({
+          name: activeCreator.name || activeCreator.handle,
+          url: activeCreator.url,
+          platform: activeCreator.platform,
+        });
+      }
+      setSavedNotice(km.swipeSavedToast(activeCreator.name || `@${activeCreator.handle}`));
+    } else {
+      setSavedNotice(null);
+    }
+  };
+
+  const handleUndo = () => {
+    if (swipeState.order.length === 0) return;
+    const lastKey = swipeState.order[swipeState.order.length - 1];
+    const wasLiked = swipeState.decisions[lastKey] === true;
+    const nextDecisions = { ...swipeState.decisions };
+    delete nextDecisions[lastKey];
+    updateSwipeState({
+      decisions: nextDecisions,
+      order: swipeState.order.slice(0, -1),
+    });
+    setDragOffset(0);
+    setSavedNotice(null);
+    if (wasLiked) {
+      const targetCreator = creators.find((c) => creatorKey(c) === lastKey);
+      if (targetCreator) {
+        persistLikedBrand(targetCreator, [], false);
+      }
+    }
+  };
+
+  const handleReset = () => {
+    updateSwipeState({ decisions: {}, order: [] });
+    setDragOffset(0);
+    setSavedNotice(null);
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('a, button')) return;
+    startXRef.current = e.clientX;
+    setIsDragging(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported in jsdom
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (startXRef.current === null) return;
+    setDragOffset(e.clientX - startXRef.current);
+  };
+
+  const onPointerEnd = () => {
+    if (startXRef.current === null) return;
+    if (dragOffset >= 80) {
+      commitSwipe(true);
+    } else if (dragOffset <= -80) {
+      commitSwipe(false);
+    } else {
+      setDragOffset(0);
+      setIsDragging(false);
+      startXRef.current = null;
+    }
+  };
+
+  const renderGallery = (creator: DiscoveredCreator, slots: CreatorTopVideo[]) => (
+    <div className="creator-swipe-gallery">
+      {slots.map((slot, idx) => {
+        const thumbKey = `${creatorKey(creator)}:${idx}:${slot.thumbnail_url || ''}`;
+        const showImg = Boolean(slot.thumbnail_url && !brokenThumbs[thumbKey]);
+        return (
+          <div key={idx} className={`creator-swipe-thumb slot-${idx}`}>
+            {showImg ? (
+              <img
+                src={slot.thumbnail_url}
+                alt={slot.title || creator.name || `@${creator.handle}`}
+                loading="lazy"
+                onError={() => setBrokenThumbs((prev) => ({ ...prev, [thumbKey]: true }))}
+              />
+            ) : (
+              <div className="swipe-thumb-fallback">
+                <IonIcon icon={getPlatformIcon(creator.platform || 'web')} aria-hidden="true" />
+                <span className="swipe-thumb-title">{slot.title || km.swipeTopVideoFallback}</span>
+              </div>
+            )}
+            {typeof slot.views === 'number' && slot.views > 0 && (
+              <span className="swipe-thumb-views">{formatCompact(slot.views)}</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  if (!activeCreator) {
+    if (isRunning) {
+      return (
+        <div className="creator-swipe-done">
+          <strong>{km.swipeStreamingHeading}</strong>
+          <p className="muted">{km.swipeStreamingSummary(likedCreators.length, creators.length)}</p>
+        </div>
+      );
+    }
+    return (
+      <div className="creator-swipe-done">
+        <strong>{km.swipeDoneHeading}</strong>
+        <p className="muted">{km.swipeDoneSummary(likedCreators.length, creators.length)}</p>
+        {likedCreators.length > 0 && (
+          <div className="creator-swipe-liked-pills">
+            {likedCreators.map((c) => (
+              <span key={creatorKey(c)} className="pool">
+                ♥ {c.name || `@${c.handle}`}
+              </span>
+            ))}
+          </div>
+        )}
+        {!isAuthenticated && likedCreators.length > 0 && (
+          <div className="alert warn creator-swipe-auth-prompt">
+            <span>{km.swipeAuthPrompt(likedCreators.length)}</span>
+            {onOpenAuth && (
+              <button type="button" className="primary small" onClick={onOpenAuth}>
+                {km.swipeAuthBtn}
+              </button>
+            )}
+          </div>
+        )}
+        <div className="creator-swipe-done-actions">
+          {isAuthenticated && onAnalyzeCreators && likedWithUrl.length > 0 && (
+            <button
+              type="button"
+              className="topic-run-btn"
+              disabled={blocked}
+              onClick={() =>
+                onAnalyzeCreators(
+                  likedWithUrl.map((c) => ({
+                    name: c.name || c.handle,
+                    url: c.url,
+                    platform: c.platform,
+                  })),
+                  sheet.name,
+                )
+              }
+            >
+              ▶ {km.swipeAnalyzeLikedBtn(likedWithUrl.length)}
+            </button>
+          )}
+          <button type="button" className="ghost small" onClick={handleReset}>
+            ↺ {km.swipeResetBtn}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="creator-swipe-shell">
+      <div className="creator-swipe-status muted">
+        <span>
+          {currentIndex + 1} / {displayTotal}
+          {isRunning && creators.length < displayTotal ? ` (${creators.length} ready)` : isRunning ? '+' : ''}
+        </span>
+      </div>
+
+      <div className="creator-swipe-stage">
+        {nextCreator && (
+          <div className="creator-swipe-card is-next" aria-hidden="true">
+            {renderGallery(nextCreator, nextSlots)}
+          </div>
+        )}
+
+        <div
+          className={`creator-swipe-card ${isDragging ? 'is-dragging' : ''}`}
+          style={{
+            transform: dragOffset
+              ? `translateX(${dragOffset}px) rotate(${(dragOffset * 0.04).toFixed(2)}deg)`
+              : undefined,
+          }}
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              commitSwipe(true);
+            } else if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              commitSwipe(false);
+            }
+          }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerEnd}
+          onPointerCancel={onPointerEnd}
+        >
+          {dragOffset > 24 && <span className="swipe-stamp like">{km.swipeLikeStamp}</span>}
+          {dragOffset < -24 && <span className="swipe-stamp skip">{km.swipeSkipStamp}</span>}
+
+          {renderGallery(activeCreator, activeSlots)}
+
+          <div className="creator-swipe-info">
+            <div className="creator-row-main">
+              {activeCreator.url ? (
+                <a href={activeCreator.url} target="_blank" rel="noreferrer" className="creator-link creator-name">
+                  {activeCreator.name || `@${activeCreator.handle}`} ↗
+                </a>
+              ) : (
+                <span className="creator-name">{activeCreator.name || `@${activeCreator.handle}`}</span>
+              )}
+              <span className="pool">{activeCreator.platform}</span>
+            </div>
+            <div className="creator-swipe-metrics muted">
+              <span>
+                {activeCreator.followers && activeCreator.followers > 0
+                  ? km.followers(formatCompact(activeCreator.followers))
+                  : '—'}
+              </span>
+              {activeCreator.top_views > 0 && (
+                <>
+                  <span>·</span>
+                  <span>{t.analysis.viewsShort(formatCompact(activeCreator.top_views))}</span>
+                </>
+              )}
+            </div>
+            {activeCreator.why_relevant && <p className="creator-why muted">{activeCreator.why_relevant}</p>}
+          </div>
+        </div>
+      </div>
+
+      <div className="creator-swipe-actions">
+        <button
+          type="button"
+          className="swipe-action-btn skip"
+          aria-label={km.swipeSkipBtn}
+          title={km.swipeSkipBtn}
+          onClick={() => commitSwipe(false)}
+        >
+          ✕
+        </button>
+        <button
+          type="button"
+          className="swipe-action-btn undo"
+          aria-label={km.swipeUndoBtn}
+          title={km.swipeUndoBtn}
+          disabled={swipeState.order.length === 0}
+          onClick={handleUndo}
+        >
+          ↺
+        </button>
+        <button
+          type="button"
+          className="swipe-action-btn like"
+          aria-label={km.swipeLikeBtn}
+          title={km.swipeLikeBtn}
+          onClick={() => commitSwipe(true)}
+        >
+          ♥
+        </button>
+      </div>
+
+      <p className="creator-swipe-hint muted">{savedNotice || km.swipeHint}</p>
+    </div>
+  );
+};
+
 export const KeywordJobSheet: React.FC<KeywordJobSheetProps> = ({
   sheet,
   index,
   blocked = false,
+  isAuthenticated = Boolean(auth.currentUser),
+  onOpenAuth,
   onAddCreator,
   onAnalyzeCreators,
 }) => {
@@ -133,6 +580,14 @@ export const KeywordJobSheet: React.FC<KeywordJobSheetProps> = ({
   });
 
   const [selectedPlatforms, setSelectedPlatforms] = useState<Set<string>>(() => new Set());
+  const [dismissedError, setDismissedError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDismissedError(null);
+  }, [sheet.slug, sheet.error]);
+
+  const activeErrorPopup = sheet.error && sheet.error !== dismissedError ? sheet.error : null;
+
   const togglePlatform = (platform: string) => {
     setSelectedPlatforms((prev) => {
       const next = new Set(prev);
@@ -147,7 +602,7 @@ export const KeywordJobSheet: React.FC<KeywordJobSheetProps> = ({
       ? relevantCreators.filter((c) => selectedPlatforms.has(c.platform || 'facebook'))
       : relevantCreators;
 
-  const creatorsWithUrl = filteredCreators.filter((c) => !!c.url);
+  const deckKey = `${sheet.slug}:${Array.from(selectedPlatforms).sort().join(',')}`;
 
   return (
     <div className="sheet mode-keyword">
@@ -160,7 +615,6 @@ export const KeywordJobSheet: React.FC<KeywordJobSheetProps> = ({
         <span className={`badge ${sheet.status}`}>{sheet.status}</span>
       </div>
 
-      {sheet.error && <div className="alert error">{sheet.error}</div>}
       {sheet.notice && <div className="alert warn">{sheet.notice}</div>}
       {sheet.status === 'completed' && sheet.reels === 0 && !sheet.error && !sheet.notice && (
         <div className="alert warn">{m.keywordEmptyText}</div>
@@ -206,86 +660,63 @@ export const KeywordJobSheet: React.FC<KeywordJobSheetProps> = ({
             <div className="keyword-subpanel-head">
               <span className="sheet-title">
                 <strong>{km.creatorsHeading}</strong>
-                <small className="muted">{km.creatorsCount(filteredCreators.length)}</small>
+                <small className="muted">
+                  {km.creatorsCount(
+                    sheet.total_creators && sheet.total_creators > filteredCreators.length
+                      ? sheet.total_creators
+                      : filteredCreators.length,
+                  )}
+                </small>
               </span>
-              {onAnalyzeCreators && creatorsWithUrl.length > 0 && (
-                <button
-                  type="button"
-                  className="topic-run-btn"
-                  disabled={blocked}
-                  aria-label={km.analyzeCreatorsAria}
-                  title={km.analyzeCreatorsTitle}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onAnalyzeCreators(
-                      creatorsWithUrl.map((c) => ({
-                        name: c.name || c.handle,
-                        url: c.url,
-                        platform: c.platform,
-                      })),
-                      sheet.name,
-                    );
-                  }}
-                >
-                  ▶
-                </button>
-              )}
-              {onAddCreator && creatorsWithUrl.length > 0 && (
-                <button
-                  type="button"
-                  className="ghost small"
-                  aria-label={km.addAllCreatorsAria}
-                  title={km.addAllCreatorsTitle}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    creatorsWithUrl.forEach((c) => {
-                      onAddCreator({ name: c.name || c.handle, url: c.url, platform: c.platform });
-                    });
-                  }}
-                >
-                  +
-                </button>
-              )}
             </div>
-            <div className="creator-list">
-              {filteredCreators.map((c) => (
-                <div key={c.url || `${c.platform}:${c.handle}`} className="creator-row">
-                  <div className="creator-row-main">
-                    {c.url ? (
-                      <a href={c.url} target="_blank" rel="noreferrer" className="creator-link creator-name">
-                        {c.name || `@${c.handle}`} ↗
-                      </a>
-                    ) : (
-                      <span className="creator-name">{c.name || `@${c.handle}`}</span>
-                    )}
-                    <span className="pool">{c.platform}</span>
-                  </div>
-                  <div className="creator-row-meta">
-                    <span className="muted">
-                      {c.followers && c.followers > 0 ? km.followers(formatCompact(c.followers)) : '—'}
-                    </span>
-                    <button
-                      type="button"
-                      className="ghost small"
-                      aria-label={km.addCreatorAria}
-                      title={!c.url ? km.noCreatorUrlTitle : km.addCreatorTitle}
-                      disabled={!onAddCreator || !c.url}
-                      onClick={() =>
-                        c.url && onAddCreator?.({ name: c.name || c.handle, url: c.url, platform: c.platform })
-                      }
-                    >
-                      +
-                    </button>
-                  </div>
-                  {c.why_relevant && <div className="creator-why muted">{c.why_relevant}</div>}
-                </div>
-              ))}
-            </div>
+
+            <CreatorSwipeDeck
+              key={deckKey}
+              creators={filteredCreators}
+              totalCreators={sheet.total_creators}
+              sheet={sheet}
+              blocked={blocked}
+              isRunning={sheet.status === 'running'}
+              isAuthenticated={isAuthenticated}
+              onOpenAuth={onOpenAuth}
+              onAddCreator={onAddCreator}
+              onAnalyzeCreators={onAnalyzeCreators}
+            />
           </div>
         )}
       </div>
+
+      {activeErrorPopup && (
+        <div className="payment-backdrop" onClick={() => setDismissedError(activeErrorPopup)}>
+          <div
+            className="payment-sheet"
+            role="alertdialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="payment-sheet-head">
+              <div className="payment-sheet-title">
+                <span className="payment-cart-icon">⚠️</span>
+                <h3>{t.library.linkErrorTitle}</h3>
+              </div>
+              <button
+                type="button"
+                className="payment-close-btn"
+                aria-label={t.common.close}
+                onClick={() => setDismissedError(activeErrorPopup)}
+              >
+                ✕
+              </button>
+            </div>
+            <p className="muted payment-subtext">{activeErrorPopup}</p>
+            <div className="payment-sheet-buttons">
+              <button type="button" className="primary" onClick={() => setDismissedError(activeErrorPopup)}>
+                {t.common.close}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

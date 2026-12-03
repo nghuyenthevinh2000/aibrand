@@ -325,8 +325,10 @@ export const en: LocaleMessages = {
     goToLibraryBtn: 'Choose a topic in Library to run',
     brandAssistant: {
       scoutTab: 'Brand Scout',
+      scoutBack: '← Back to search',
+      scoutContinue: 'Continue to analysis →',
       scoutPrompt: 'What brand you want to focus?',
-      scoutPlaceholder: 'E.g. minimalist skincare, specialty coffee, AI for creators…',
+      scoutPlaceholder: 'E.g. minimalist skincare, specialty coffee, or a creator channel link…',
       scoutSubmit: 'Brand Scout',
       scoutLoading: 'Scouting…',
       scoutError: 'Could not reach Brand Scout.',
@@ -462,6 +464,9 @@ export const en: LocaleMessages = {
       swipeAnalyzeLikedBtn: (count: number) => `Analyze ${count} liked channels`,
       swipeResetBtn: 'Swipe again',
       swipeTopVideoFallback: 'Top video',
+      swipeAuthPrompt: (count: number) =>
+        `Sign up or log in to save ${count} liked creators to your permanent account.`,
+      swipeAuthBtn: 'Sign up / Log in to save',
     },
     hashtagResult: {
       heading: 'Hashtags',

@@ -58,20 +58,8 @@ describe('BrandAssistant MCP connect guide', () => {
     expect(onOpenMcpOAuth).toHaveBeenCalledTimes(1);
   });
 
-  test('renders Brand Scout tab with centered focus input and wires submission to /api/brand-scout', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          ok: true,
-          focus: 'skincare tối giản',
-          model: 'auto',
-          keywords: ['skincare tối giản', 'minimalist skincare', 'chăm da 3 bước'],
-          reply: 'skincare tối giản, minimalist skincare, chăm da 3 bước',
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    );
-
+  test('renders Brand Scout tab with centered focus input and wires submission directly to brand analysis', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const onRunBrandAnalysis = vi.fn();
 
     render(
@@ -95,20 +83,10 @@ describe('BrandAssistant MCP connect guide', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Brand Scout' }));
 
     await waitFor(() => {
-      expect(onRunBrandAnalysis).toHaveBeenCalledWith('skincare tối giản', [
-        'skincare tối giản',
-        'minimalist skincare',
-        'chăm da 3 bước',
-      ]);
+      expect(onRunBrandAnalysis).toHaveBeenCalledWith('skincare tối giản', []);
     });
     expect(document.querySelector('#brand-assistant > div.brand-scout-center > div.brand-scout-result')).toBeNull();
-    expect(fetchSpy).toHaveBeenCalledWith(
-      '/api/brand-scout',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ focus: 'skincare tối giản', language: 'vi' }),
-      }),
-    );
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   test('opens MCP integration guide popup from button in profile panel', async () => {

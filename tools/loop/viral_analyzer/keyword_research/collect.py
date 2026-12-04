@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, urlparse
 import urllib.request
 
+from tools.loop.agent import decisions
 from tools.loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
 from backend.errors import ErrorAggregator, handle_glasser_error
 from tools.loop.viral_analyzer import cache, glasser, normalize, platforms, runtime
@@ -400,8 +401,9 @@ def expand_keyword(
     log: Optional[Callable[[str], None]] = None,
     ctx: Optional[runtime.EngineContext] = None,
     language: Optional[str] = None,
+    count: int = 3,
 ) -> List[Dict[str, str]]:
-    """Expand keyword into at most 3 queries: [original, abbreviation, vi]."""
+    """Expand keyword into [original] + up to `count` same-language anchor-preserving terms."""
     kw = re.sub(r"\s+", " ", (keyword or "")).strip()
     if not kw:
         return []
@@ -417,20 +419,49 @@ def expand_keyword(
             {"kind": "vi", "text": vi},
         ])
 
-    prompt = prompt_lib.build_expand_keyword_prompt(kw, language=language)
+    has_vi = bool(re.search(r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", kw, re.I))
+    lang = language or ("vi" if has_vi else "en")
+    prompt = prompt_lib.build_expand_keyword_prompt(kw, language=lang, count=count)
 
+    anchor = ""
     try:
         raw = _run_agent_prompt(prompt, agent_id=agent_id, model=model, cwd=cwd, log=_log, ctx=ctx, timeout_sec=90.0)
         parsed = _parse_json_object(raw)
         if parsed:
-            if parsed.get("abbreviation"):
-                queries.append({"kind": "abbreviation", "text": str(parsed["abbreviation"])})
-            if parsed.get("vi"):
-                queries.append({"kind": "vi", "text": str(parsed["vi"])})
+            anchor = str(parsed.get("anchor") or parsed.get("focus") or "").strip()
+            for item in parsed.get("keywords") or []:
+                text = str(item or "").strip()
+                if text:
+                    queries.append({"kind": "expanded", "text": text})
+            for legacy_key in ("abbreviation", "vi"):
+                if parsed.get(legacy_key):
+                    queries.append({"kind": legacy_key, "text": str(parsed[legacy_key])})
     except Exception as exc:
         _log(f"Bỏ qua mở rộng từ khoá qua agent ({exc}); dùng từ khoá gốc.")
 
-    return config.dedup_queries(queries, limit=3)
+    deduped = config.dedup_queries(queries, limit=1 + max(0, count))
+    if anchor and deduped:
+        deduped[0]["anchor"] = anchor
+    return deduped
+
+
+_CREATOR_SCORE_CRITERIA = [
+    "Off-topic: creator content and titles are unrelated to the search keyword.",
+    "Tangential: loosely connected niche or only occasional overlap with the keyword.",
+    "Adjacent: closely related niche or complementary audience for the keyword.",
+    "Direct: creator's main niche and video titles directly match the search keyword.",
+]
+_LABEL_TO_SCORE = {"direct": 90, "adjacent": 65, "tangential": 35, "off_topic": 10}
+
+
+def _score_to_relevance(score: int) -> str:
+    if score >= 75:
+        return "direct"
+    if score >= 45:
+        return "adjacent"
+    if score >= 20:
+        return "tangential"
+    return "off_topic"
 
 
 def analyze_creator_relevance(
@@ -447,7 +478,7 @@ def analyze_creator_relevance(
     batch_size: int = 5,
     on_batch: Optional[Callable[[List[Dict[str, Any]]], None]] = None,
 ) -> None:
-    """Ask agent why each creator is relevant to keyword in batches; mutates creators in place."""
+    """Score each creator's relevance (0-100) to keyword via Jev in batches; mutates creators in place."""
     if not creators:
         return
     _log = log or (lambda _msg: None)
@@ -463,9 +494,9 @@ def analyze_creator_relevance(
     uncached: List[Dict[str, Any]] = []
     for c in creators:
         hit = cached_rel.get(str(c.get("url") or ""))
-        if hit:
+        if hit and hit.get("relevance_score") is not None:
             c["relevance"] = hit.get("relevance", "")
-            c["why_relevant"] = hit.get("why_relevant", "")
+            c["relevance_score"] = int(hit["relevance_score"])
             analyzed.append(c)
         else:
             uncached.append(c)
@@ -482,7 +513,7 @@ def analyze_creator_relevance(
     step = max(1, int(batch_size or 5))
     batches = [uncached[start : start + step] for start in range(0, len(uncached), step)]
 
-    def _run_one_batch(batch: List[Dict[str, Any]]) -> List[Tuple[str, str, str]]:
+    def _run_one_batch(batch: List[Dict[str, Any]]) -> List[Tuple[str, str, str, int]]:
         items = [
             {
                 "key": c["url"],
@@ -493,21 +524,50 @@ def analyze_creator_relevance(
             }
             for c in batch
         ]
-        prompt = prompt_lib.build_creator_relevance_prompt(keyword, items, language=language)
-        rel_writes: List[Tuple[str, str, str]] = []
+        rel_writes: List[Tuple[str, str, str, int]] = []
         try:
-            raw = _run_agent_prompt(
-                prompt, agent_id=agent_id, model=model, cwd=cwd, log=_log, ctx=ctx, timeout_sec=timeout_sec
-            )
-            parsed = _parse_json_object(raw)
-            if parsed:
+            if ctx is not None and ctx.agent_runner is not None:
+                prompt = prompt_lib.build_creator_relevance_prompt(keyword, items, language=language)
+                raw = _run_agent_prompt(
+                    prompt, agent_id=agent_id, model=model, cwd=cwd, log=_log, ctx=ctx, timeout_sec=timeout_sec
+                )
+                parsed = _parse_json_object(raw) or {}
                 for c in batch:
                     entry = parsed.get(c["url"]) or parsed.get(c.get("handle", ""))
                     if isinstance(entry, dict):
-                        c["relevance"] = str(entry.get("relevance") or "").strip()
-                        c["why_relevant"] = str(entry.get("why_relevant") or "").strip()
-                        if c.get("url") and (c["relevance"] or c["why_relevant"]):
-                            rel_writes.append((c["url"], c["relevance"], c["why_relevant"]))
+                        rel = str(entry.get("relevance") or "").strip()
+                        raw_sc = entry.get("relevance_score")
+                        sc = max(0, min(100, int(raw_sc))) if raw_sc is not None else _LABEL_TO_SCORE.get(rel.lower(), 0)
+                        c["relevance"] = rel or _score_to_relevance(sc)
+                        c["relevance_score"] = sc
+                        if c.get("url") and c["relevance"]:
+                            rel_writes.append((c["url"], c["relevance"], "", sc))
+            else:
+                questions = {
+                    c["url"]: {
+                        "type": "score",
+                        "instructions": (
+                            f"How relevant is creator `{c['url']}` in `creators` (name, platform, followers, recent video titles) "
+                            "to `keyword`?"
+                        ),
+                        "criteria": _CREATOR_SCORE_CRITERIA,
+                    }
+                    for c in batch
+                    if c.get("url")
+                }
+                answers = decisions.system_one(
+                    {"keyword": keyword, "creators": items},
+                    questions,
+                    timeout=min(timeout_sec, 90.0),
+                )
+                for c in batch:
+                    ans = answers.get(c.get("url", ""))
+                    if isinstance(ans, dict):
+                        sc = max(0, min(100, round(float(ans.get("score", 0.0)) / 3.0 * 100)))
+                        c["relevance_score"] = sc
+                        c["relevance"] = _score_to_relevance(sc)
+                        if c.get("url"):
+                            rel_writes.append((c["url"], c["relevance"], "", sc))
         except Exception as exc:
             _log(f"Bỏ qua phân tích độ liên quan qua agent ({exc}).")
         if rel_writes:

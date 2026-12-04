@@ -417,3 +417,26 @@
 .sheet.mode-keyword .creator-link:hover {
   text-decoration: underline;
 }
+
+.sheet.mode-keyword .creator-rel-score {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.sheet.mode-keyword .creator-rel-score.is-high {
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.14);
+}
+
+.sheet.mode-keyword .creator-rel-score.is-mid {
+  color: #0369a1;
+  background: rgba(2, 132, 199, 0.14);
+}
+
+.sheet.mode-keyword .creator-rel-score.is-low {
+  color: #b45309;
+  background: rgba(217, 119, 6, 0.14);
+}

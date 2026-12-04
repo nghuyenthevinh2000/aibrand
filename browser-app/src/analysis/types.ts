@@ -27,7 +27,7 @@ export type DiscoveredCreator = {
   video_count: number;
   top_views: number;
   relevance?: string;
-  why_relevant?: string;
+  relevance_score?: number;
   top_videos?: CreatorTopVideo[];
   top_thumbnails?: string[];
 };

@@ -87,6 +87,8 @@ services:
       - GLASSER_API_KEY=${GLASSER_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - TYPESAFE_API_KEY=${TYPESAFE_API_KEY:-}
       - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/aibrand
       - BLOB_ENDPOINT=http://rustfs:9000
       - BLOB_PUBLIC_ENDPOINT=${BLOB_PUBLIC_ENDPOINT:-http://localhost:9000}

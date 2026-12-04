@@ -252,39 +252,25 @@ def test_analyze_video_structure_fetches_transcripts_once_for_analyzed_reels(tmp
         for i in range(8)
     ]
 
-    class FakeACP:
-        def __init__(self, *args, **kwargs):
-            self.stderr_tail = ""
-
-        def initialize(self):
-            return {}
-
-        def new_session(self):
-            return "sess-1"
-
-        def prompt(self, _sid, _prompt):
-            return json.dumps([
-                {
-                    "title": f"Topic {i}",
-                    "hook": "Hook",
-                    "angle": "Angle",
-                    "why_viral": "Why",
-                    "outline": ["1", "2", "3"],
-                    "format": "Reels 30s UGC",
-                    "source_urls": [reels[i]["url"]],
-                }
-                for i in range(5)
-            ])
-
-        def close(self):
-            pass
+    reply = json.dumps([
+        {
+            "title": f"Topic {i}",
+            "hook": "Hook",
+            "angle": "Angle",
+            "why_viral": "Why",
+            "outline": ["1", "2", "3"],
+            "format": "Reels 30s UGC",
+            "source_urls": [reels[i]["url"]],
+        }
+        for i in range(5)
+    ])
 
     fetch_calls = []
 
     def fake_fetch(items, **_kwargs):
         fetch_calls.append(len(items))
 
-    with patch.object(reel_research, "ACPClient", FakeACP):
+    with patch.object(reel_research, "run_agent_prompt", return_value=reply):
         with patch.object(reel_research, "fetch_top_reels_transcripts", side_effect=fake_fetch):
             topics, err = reel_research.analyze_video_structure(
                 agent_id="agy",
@@ -294,7 +280,7 @@ def test_analyze_video_structure_fetches_transcripts_once_for_analyzed_reels(tmp
                 cwd=tmp_path,
                 timeout_sec=10.0,
                 log=lambda _m: None,
-                mode="acp",
+                mode="cloud",
             )
 
     assert err is None

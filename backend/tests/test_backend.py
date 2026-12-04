@@ -1591,11 +1591,15 @@ class BackendTests(unittest.TestCase):
 
         from tools.loop.viral_analyzer import runtime
 
+        from tools.loop.agent import decisions
+
         ctx = runtime.EngineContext(agent_runner=fake_agent)
         with tempfile.TemporaryDirectory() as tmpdir, \
              mock.patch.object(keyword_search, "_glasser_run_json", side_effect=fake_glasser), \
              mock.patch.object(keyword_search, "_enrich_creator_followers", side_effect=fake_enrich), \
-             mock.patch.object(keyword_search.collect, "_enrich_creator_top_videos"):
+             mock.patch.object(keyword_search.collect, "_enrich_creator_top_videos"), \
+             mock.patch.object(decisions, "load_gemini_api_key", return_value="test-key"), \
+             mock.patch.object(decisions, "system_one", return_value={"#skincarevietnam": {"type": "score", "score": 2.4}}):
             res = run_viral_video_search("gyno conditions", Path(tmpdir), ctx=ctx)
 
         self.assertLessEqual(len(calls), 55)
@@ -1611,7 +1615,7 @@ class BackendTests(unittest.TestCase):
             self.assertTrue(c["url"].startswith("http"))
             self.assertGreater(c["followers"], 0)
             self.assertIn(c.get("relevance"), {"direct", "adjacent"})
-            self.assertTrue(c.get("why_relevant"))
+            self.assertIsInstance(c.get("relevance_score"), int)
 
     def test_keyword_search_streams_creators_every_5_analyzed(self):
         from tools.loop.viral_analyzer.keyword_research import collect
@@ -1628,15 +1632,11 @@ class BackendTests(unittest.TestCase):
         ]
         reels = [{"author_url": c["url"], "title": f"Video {i}"} for i, c in enumerate(creators)]
 
-        def fake_acp(prompt, **_kwargs):
-            out = {}
-            for c in creators:
-                if c["url"] in prompt:
-                    out[c["url"]] = {"relevance": "direct", "why_relevant": "Relevant"}
-            return json.dumps(out)
+        def fake_jev(_state, questions, **_kwargs):
+            return {u: {"type": "score", "score": 2.7} for u in questions}
 
         batches = []
-        with mock.patch.object(collect, "_run_agent_prompt", side_effect=fake_acp):
+        with mock.patch.object(collect.decisions, "system_one", side_effect=fake_jev):
             collect.analyze_creator_relevance(
                 "skincare",
                 creators,
@@ -1741,19 +1741,19 @@ class BackendTests(unittest.TestCase):
             return {u: dict(store[(keyword, u)]) for u in urls if (keyword, u) in store}
 
         def fake_write(keyword, entries):
-            for u, rel, why in entries:
-                store[(keyword, u)] = {"relevance": rel, "why_relevant": why}
+            for item in entries:
+                u, rel, why = item[0], item[1], item[2]
+                sc = item[3] if len(item) > 3 else None
+                store[(keyword, u)] = {"relevance": rel, "why_relevant": why, **({"relevance_score": sc} if sc is not None else {})}
 
-        acp_prompts = []
+        jev_calls = []
 
-        def fake_acp(prompt, **_kwargs):
-            acp_prompts.append(prompt)
-            out = {}
-            for idx in (1, 2):
-                u = f"https://www.youtube.com/@c{idx}"
-                if u in prompt:
-                    out[u] = {"relevance": "direct", "why_relevant": f"Why {idx}"}
-            return json.dumps(out)
+        def fake_jev(_state, questions, **_kwargs):
+            jev_calls.append(list(questions.keys()))
+            return {
+                u: {"type": "score", "score": 2.7 if u.endswith("c1") else 2.4}
+                for u in questions
+            }
 
         c1 = {"name": "C1", "handle": "c1", "url": "https://www.youtube.com/@c1", "platform": "youtube"}
         c2 = {"name": "C2", "handle": "c2", "url": "https://www.youtube.com/@c2", "platform": "youtube"}
@@ -1761,10 +1761,10 @@ class BackendTests(unittest.TestCase):
         with (
             mock.patch.object(cache, "read_cached_creator_relevance", side_effect=fake_read),
             mock.patch.object(cache, "write_cached_creator_relevance", side_effect=fake_write),
-            mock.patch.object(collect, "_run_agent_prompt", side_effect=fake_acp),
+            mock.patch.object(collect.decisions, "system_one", side_effect=fake_jev),
         ):
             collect.analyze_creator_relevance("skincare", [dict(c1)], [], batch_size=5)
-            self.assertEqual(len(acp_prompts), 1)
+            self.assertEqual(len(jev_calls), 1)
             self.assertIn(("skincare", c1["url"]), store)
 
             batches = []
@@ -1778,11 +1778,11 @@ class BackendTests(unittest.TestCase):
             )
 
         self.assertEqual(batches, [1, 2])
-        self.assertEqual(len(acp_prompts), 2)
-        self.assertNotIn(c1["url"], acp_prompts[1])
-        self.assertIn(c2["url"], acp_prompts[1])
-        self.assertEqual(second_run[0]["why_relevant"], "Why 1")
-        self.assertEqual(second_run[1]["why_relevant"], "Why 2")
+        self.assertEqual(len(jev_calls), 2)
+        self.assertNotIn(c1["url"], jev_calls[1])
+        self.assertIn(c2["url"], jev_calls[1])
+        self.assertEqual(second_run[0]["relevance_score"], 90)
+        self.assertEqual(second_run[1]["relevance_score"], 80)
 
     def test_keyword_search_runs_internal_hashtag_discovery_and_searches_hashtags(self):
         from tools.loop.viral_analyzer.keyword_research import pipeline as keyword_search, run_viral_video_search
@@ -1846,11 +1846,15 @@ class BackendTests(unittest.TestCase):
                     out[u] = {"relevance": "direct", "why_relevant": "Relevant creator"}
             return json.dumps(out)
 
+        from tools.loop.agent import decisions
+
         ctx = runtime.EngineContext(agent_runner=fake_agent)
         with tempfile.TemporaryDirectory() as tmpdir, \
              mock.patch.object(keyword_search, "_glasser_run_json", side_effect=fake_glasser), \
              mock.patch.object(keyword_search, "_enrich_creator_followers", side_effect=fake_enrich), \
-             mock.patch.object(keyword_search.collect, "_enrich_creator_top_videos"):
+             mock.patch.object(keyword_search.collect, "_enrich_creator_top_videos"), \
+             mock.patch.object(decisions, "load_gemini_api_key", return_value="test-key"), \
+             mock.patch.object(decisions, "system_one", return_value={"#skincarevietnam": {"type": "score", "score": 2.4}}):
             res = run_viral_video_search(
                 "skincare",
                 Path(tmpdir),
@@ -2046,40 +2050,20 @@ class BackendTests(unittest.TestCase):
         self.assertIn("real_user_123", store._memory_cache)
 
     def test_brand_scout_accepts_creator_link_and_determines_keywords(self):
-        import io
-        from backend import server
+        from backend.research_engine import research
         from tools.loop.viral_analyzer.profile_research import collect as profile_collect
         from tools.loop.agent import cloud as cloud_mod
-
-        class FakeHandler(server.Handler):
-            def __init__(self, body: dict):
-                raw = json.dumps(body).encode("utf-8")
-                self.command = "POST"
-                self.path = "/api/brand-scout"
-                self.headers = {
-                    "X-Client-Id": "guest-client-1234",
-                    "Content-Type": "application/json",
-                    "Content-Length": str(len(raw)),
-                }
-                self.rfile = io.BytesIO(raw)
-                self.wfile = io.BytesIO()
-                self.client_address = ("127.0.0.1", 12345)
-                self.response_status = None
-                self.response_headers = {}
-
-            def send_response(self, code, message=None):
-                self.response_status = code
-
-            def send_header(self, keyword, value):
-                self.response_headers[keyword.lower()] = value
-
-            def end_headers(self):
-                pass
 
         fake_reels = [
             {"title": "Cách trị mụn ẩn tại nhà cho da dầu"},
             {"title": "Review sữa rửa mặt dịu nhẹ không khô da"},
         ]
+        captured = {}
+
+        def fake_search(**kwargs):
+            captured["keyword"] = kwargs["keyword"]
+            captured["queries"] = kwargs["queries"]
+            return {"queries": kwargs["queries"] or [], "creators": [], "reels": [], "hashtags": [], "hashtag_list": [], "topics": []}
 
         with mock.patch.object(profile_collect, "fetch_target_reels", return_value=fake_reels) as mock_fetch, \
              mock.patch.object(
@@ -2088,19 +2072,29 @@ class BackendTests(unittest.TestCase):
                  return_value={
                      "model": "qwen-plus",
                      "reply": json.dumps({
-                         "focus": "chăm sóc da dầu mụn",
+                         "anchor": "chăm sóc da dầu mụn",
                          "keywords": ["trị mụn ẩn", "sữa rửa mặt dịu nhẹ", "skincare da dầu"],
                      }),
                  },
-             ) as mock_qwen:
-            h = FakeHandler({"focus": "https://www.tiktok.com/@drskincare", "language": "vi"})
-            h.do_POST()
+             ) as mock_qwen, \
+             mock.patch.object(research, "run_viral_video_search", side_effect=fake_search), \
+             mock.patch.object(research.STORE, "update"), \
+             mock.patch.object(research.STORE, "log"), \
+             mock.patch.object(research.STORE, "patch_sheet"):
+            with tempfile.TemporaryDirectory() as tmpdir:
+                research._process_sheet_inner(
+                    job_id="job_creator_scout",
+                    index=1,
+                    total=1,
+                    sheet={"name": "https://www.tiktok.com/@drskincare", "slug": "dr", "targets": [{"name": "https://www.tiktok.com/@drskincare", "url": "https://www.tiktok.com/@drskincare"}]},
+                    run_dir=Path(tmpdir),
+                    options={"language": "vi"},
+                    actor_profile=None,
+                    job_kind="keyword",
+                )
 
-        payload = json.loads(h.wfile.getvalue().decode("utf-8"))
-        self.assertEqual(h.response_status, 200)
-        self.assertTrue(payload["ok"])
-        self.assertEqual(payload["focus"], "chăm sóc da dầu mụn")
-        self.assertEqual(payload["keywords"], ["trị mụn ẩn", "sữa rửa mặt dịu nhẹ", "skincare da dầu"])
+        self.assertEqual(captured["keyword"], "chăm sóc da dầu mụn")
+        self.assertEqual([q["text"] for q in captured["queries"]], ["chăm sóc da dầu mụn", "trị mụn ẩn", "sữa rửa mặt dịu nhẹ", "skincare da dầu"])
         mock_fetch.assert_called_once()
         self.assertIn("Cách trị mụn ẩn tại nhà cho da dầu", mock_qwen.call_args[0][0])
 
@@ -2233,23 +2227,26 @@ class BackendTests(unittest.TestCase):
         self.assertIsNone(mock_run.call_args.kwargs["model"])
 
     def test_hashtag_relevance_rejects_unrelated_and_caches_discovery(self):
-        from backend import agent as backend_agent
         from tools.loop.viral_analyzer import cache, hashtag_research
-
-        kws = ["Trợ lý AI thương hiệu", "trợ lý ảo trí tuệ nhân tạo cho thương hiệu"]
-        self.assertEqual(hashtag_research.score_hashtag_relevance("thoitrangtrituenhantao", kws), 0)
-        self.assertGreater(hashtag_research.score_hashtag_relevance("xaydungthuonghieuai", [*kws, "xây dựng thương hiệu"]), 0)
 
         cands = [
             {"hashtag": "#thoitrangai", "normalized": "thoitrangai"},
             {"hashtag": "#thuonghieuai", "normalized": "thuonghieuai"},
         ]
-        with mock.patch.object(
-            backend_agent,
-            "chat_completion",
-            return_value={"model": "auto", "reply": json.dumps({"keep": ["#thuonghieuai"]})},
-        ):
-            kept = hashtag_research._filter_hashtags_with_agent("Trợ lý AI thương hiệu", cands, 3)
+        fake_resp = mock.MagicMock()
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.read.return_value = json.dumps({
+            "answers": {
+                "q_0": {"type": "score", "score": 0.1},
+                "q_1": {"type": "score", "score": 2.1},
+            }
+        }).encode("utf-8")
+        with mock.patch.object(hashtag_research.decisions, "load_gemini_api_key", return_value="test-key"), \
+             mock.patch("urllib.request.urlopen", return_value=fake_resp):
+            _anchors, scores = hashtag_research.judge_hashtags_with_agent(
+                ["Trợ lý AI thương hiệu"], [c["hashtag"] for c in cands]
+            )
+            kept = [c for c in cands if scores.get(c["normalized"], 0.0) >= 1.5]
         self.assertEqual([c["hashtag"] for c in kept], ["#thuonghieuai"])
 
         cached_payload = {"hashtags": [{"hashtag": "#thuonghieuai", "tag": "thuonghieuai"}], "hashtag_list": ["#thuonghieuai"]}
@@ -2293,7 +2290,7 @@ class BackendTests(unittest.TestCase):
             events.append(("rel", len(kwargs["creators"])))
             for c in kwargs["creators"]:
                 c["relevance"] = "direct"
-                c["why_relevant"] = "ok"
+                c["relevance_score"] = 90
 
         with tempfile.TemporaryDirectory() as tmpdir, \
              mock.patch.object(kw_pipeline, "_glasser_run_json", side_effect=fake_glasser), \

@@ -142,36 +142,12 @@ export const BrandAssistant: React.FC<BrandAssistantProps> = ({
   const [scouting, setScouting] = useState(false);
   const [scoutError, setScoutError] = useState<string | null>(null);
 
-  const handleScoutSubmit = async (e: React.FormEvent) => {
+  const handleScoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const focus = focusInput.trim();
     if (!focus || scouting || blocked) return;
-    setScouting(true);
     setScoutError(null);
-    try {
-      const res = await apiJson<{
-        ok: boolean;
-        focus?: string;
-        model?: string;
-        keywords?: string[];
-        reply?: string;
-        error?: string;
-      }>('/api/brand-scout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ focus, language: locale }),
-      });
-      const keywords = Array.isArray(res.keywords) ? res.keywords.filter(Boolean) : [];
-      if (!res.ok || (keywords.length === 0 && !res.reply)) {
-        throw new Error(res.error || m.scoutError);
-      }
-      const resolvedFocus = res.focus || focus;
-      onRunBrandAnalysis?.(resolvedFocus, keywords);
-    } catch (err: unknown) {
-      setScoutError(err instanceof Error ? err.message : m.scoutError);
-    } finally {
-      setScouting(false);
-    }
+    onRunBrandAnalysis?.(focus, []);
   };
 
   return (

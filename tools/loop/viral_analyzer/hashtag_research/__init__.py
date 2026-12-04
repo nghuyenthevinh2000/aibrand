@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import re
-import sys
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 import unicodedata
 
 from backend.errors import ErrorAggregator, handle_glasser_error
+from tools.loop.agent import decisions
 from tools.loop.viral_analyzer import glasser, normalize, runtime
 
 HASHTAG_PLATFORMS = ("tiktok", "instagram")
@@ -172,88 +171,71 @@ _NORMALIZERS: Dict[str, Callable[[Any, str], List[Dict[str, Any]]]] = {
 }
 
 
-_STOP_TOKENS = frozenset({"cho", "cua", "va", "voi", "la", "cac", "nhung", "tu", "trong", "the", "and", "for", "with", "from"})
+_SCORE_CRITERIA = [
+    "Unrelated topic/niche (clothing like 'áo dài', songs/quotes like 'ai thấu hiểu lòng tôi', places, people, shops), or fewer than 2 true anchor concepts from a multi-word seed.",
+    "Matches only 1 anchor concept (or shares letters/pronoun 'ai'='who' without the seed's true meaning); missing a second anchor concept.",
+    "Clearly contains at least 2 anchor concepts with their TRUE meaning (or the anchor for a 1-word seed) when read as real words (e.g. #thuonghieuai, #trolyai).",
+    "Captures the full seed phrase meaning whole, including all anchor concepts (e.g. #aitrolycanhan, #batdongsanvinhomes).",
+]
 
 
-def _kw_tokens(phrase: str) -> List[str]:
-    return [
-        w for w in re.split(r"[^a-z0-9]+", strip_accents(phrase).lower())
-        if len(w) >= 2 and w not in _STOP_TOKENS
-    ]
+def _judge_chunk(
+    keywords: Sequence[str],
+    tags: Sequence[str],
+    api_key: str,
+    timeout: float,
+) -> Dict[str, float]:
+    """Batch-score one chunk of tags against seeds via TypeSafe Jev Score primitive."""
+    questions = {
+        tag: {
+            "type": "score",
+            "instructions": (
+                f"Segment `{tag}` into real Vietnamese/English words (accents stripped, e.g. 'aithauhieulongtoi' = 'ai thấu hiểu lòng tôi', "
+                "'aodaithuonghieu' = 'áo dài thương hiệu', 'trolaihuethuong' = 'trở lại Huế thương'; do NOT guess typos). "
+                "Check each word's TRUE meaning against `seeds` (Vietnamese pronoun 'ai'='who' or 'aodai'='áo dài' is NOT Artificial Intelligence 'AI'). "
+                "For multi-word seeds, require at least 2 anchor concepts with matching meaning (not just 1 like #tiepluathuonghieu); otherwise score 0."
+            ),
+            "criteria": _SCORE_CRITERIA,
+        }
+        for tag in tags
+    }
+    answers = decisions.system_one(
+        {"seeds": list(keywords)},
+        questions,
+        timeout=timeout,
+        api_key=api_key,
+    )
+    return {
+        normalize_tag(tag): round(float(ans.get("score", 0.0)), 2)
+        for tag, ans in answers.items()
+        if isinstance(ans, dict) and normalize_tag(tag)
+    }
 
 
-def score_hashtag_relevance(tag: str, keywords: Sequence[str]) -> int:
-    """Score how relevant a hashtag is to seed keywords; 0 filters unrelated noise."""
-    norm = normalize_tag(tag)
-    if not norm or not keywords:
-        return 0
-
-    seed_tokens: List[str] = []
-    seed_bigrams: List[str] = []
-    single_word_stems: List[str] = []
-    seen_tokens = set()
-
-    primary_tokens = set(_kw_tokens(keywords[0]))
-    for kw in keywords:
-        words = _kw_tokens(kw)
-        if len(words) == 1:
-            single_word_stems.append(words[0])
-        for w in words:
-            if w not in seen_tokens:
-                seen_tokens.add(w)
-                seed_tokens.append(w)
-        for idx in range(len(words) - 1):
-            bg = words[idx] + words[idx + 1]
-            if bg not in seed_bigrams:
-                seed_bigrams.append(bg)
-
-    matched_tokens = [tok for tok in seed_tokens if tok in norm]
-    matched_bigrams = [bg for bg in seed_bigrams if bg in norm]
-    matched_single = any(norm == stem or stem in norm for stem in single_word_stems)
-    has_acronym = any(len(tok) == 3 and tok in norm for tok in seed_tokens)
-    hits_primary = any(tok in norm for tok in primary_tokens) if primary_tokens else True
-
-    # Multi-word queries must anchor on the primary seed topic or match >= 2 distinct seed tokens
-    if not (matched_single or (hits_primary and (matched_bigrams or len(matched_tokens) >= 2)) or (has_acronym and hits_primary and len(norm) <= 24)):
-        return 0
-    return len(matched_tokens) + len(matched_bigrams) + (1 if hits_primary else 0)
-
-
-def _filter_hashtags_with_agent(
-    seed_focus: str,
-    candidates: List[Dict[str, Any]],
-    limit: int,
-) -> List[Dict[str, Any]]:
-    """Use cloud agent (Qwen auto) to drop off-topic hashtags when configured; fall back safely."""
-    if not candidates or not seed_focus:
-        return candidates[:limit]
-    pool = candidates[: max(limit, 12)]
-    tags_text = ", ".join(str(c.get("hashtag") or "") for c in pool if c.get("hashtag"))
-    if not tags_text:
-        return candidates[:limit]
-    try:
-        from backend.agent import chat_completion
-
-        prompt = (
-            f"Seed topic: {seed_focus}\n"
-            f"Candidate hashtags: {tags_text}\n"
-            'Return ONLY valid JSON: {"keep": ["#tag1", ...]} containing ONLY hashtags genuinely relevant to the seed topic. '
-            "Drop unrelated niches (e.g., fashion, gaming, food when the seed is not about them)."
-        )
-        res = chat_completion(prompt, timeout=15.0)
-        raw = str(res.get("reply") or "")
-        match = re.search(r"\{[\s\S]*\}", raw)
-        if not match:
-            return candidates[:limit]
-        parsed = json.loads(match.group(0))
-        keep_raw = parsed.get("keep") if isinstance(parsed, dict) else None
-        if not isinstance(keep_raw, list) or not keep_raw:
-            return candidates[:limit]
-        keep_norm = {normalize_tag(str(t)) for t in keep_raw if normalize_tag(str(t))}
-        filtered = [c for c in pool if c.get("normalized") in keep_norm or normalize_tag(str(c.get("hashtag") or "")) in keep_norm]
-        return filtered[:limit] if filtered else candidates[:limit]
-    except Exception:
-        return candidates[:limit]
+def judge_hashtags_with_agent(
+    keywords: Sequence[str],
+    tags: Sequence[str],
+    timeout: float = 90.0,
+    chunk: int = 10,
+) -> Optional[Tuple[List[str], Dict[str, float]]]:
+    """Score hashtag relevance (0-3) via TypeSafe Jev in parallel chunks; None if all fail."""
+    if not tags or not keywords:
+        return None
+    api_key = decisions.load_gemini_api_key()
+    if not api_key:
+        return None
+    groups = [tags[i:i + chunk] for i in range(0, len(tags), chunk)]
+    scores: Dict[str, float] = {}
+    ok = False
+    with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+        for fut in [pool.submit(_judge_chunk, keywords, g, api_key, timeout) for g in groups]:
+            try:
+                sc = fut.result()
+            except Exception:
+                continue
+            ok = True
+            scores.update(sc)
+    return ([], scores) if ok else None
 
 
 def search_platform_hashtags(
@@ -316,7 +298,6 @@ def run_hashtag_research(
     platforms: Sequence[str] = HASHTAG_PLATFORMS,
     extra_stems: Optional[Sequence[str]] = None,
     count: int = 20,
-    min_relevance: int = 1,
     min_views: int = DEFAULT_MIN_VIEWS,
     limit: int = 30,
     options: Optional[Dict[str, Any]] = None,
@@ -414,9 +395,18 @@ def run_hashtag_research(
     merged: Dict[str, Dict[str, Any]] = {}
     by_platform: Dict[str, Dict[str, Dict[str, Any]]] = {p: {} for p in target_platforms}
 
+    top = sorted(
+        {it["normalized"]: it for it in raw_items if (it["views"] + it["posts"]) >= int(min_views)}.values(),
+        key=lambda it: it["views"] + it["posts"],
+        reverse=True,
+    )[:60]
+    judge_seeds = parse_keywords(opts.get("judge_keywords"), limit=len(parsed_keywords)) or parsed_keywords
+    judged = judge_hashtags_with_agent(judge_seeds, [it["hashtag"] for it in top])
+    anchors, verdicts = judged if judged is not None else ([], {})
+
     for item in raw_items:
-        rel = score_hashtag_relevance(item["tag"], parsed_keywords)
-        if rel < min_relevance:
+        rel = verdicts.get(item["normalized"], 0.0)
+        if rel < 1.5:
             continue
         norm = item["normalized"]
         plat = item["platform"]
@@ -466,10 +456,7 @@ def run_hashtag_research(
         key=lambda x: (len(x["platforms"]) > 1, x["relevance_score"], x["combined_views"]),
         reverse=True,
     )
-    if opts.get("filter_with_agent"):
-        ranked = _filter_hashtags_with_agent(parsed_keywords[0], ranked, max(1, limit))
-    else:
-        ranked = ranked[: max(1, limit)]
+    ranked = ranked[: max(1, limit)]
 
     by_platform_sorted = {
         plat: sorted(
@@ -484,11 +471,15 @@ def run_hashtag_research(
     out = {
         "keywords": parsed_keywords,
         "queries": queries_by_platform,
+        "anchors": anchors,
         "hashtags": ranked,
         "hashtag_list": [entry["hashtag"] for entry in ranked],
         "by_platform": by_platform_sorted,
         "source_breakdown": source_breakdown,
-        "error": errors[0]["message"] if (errors and not ranked) else None,
+        "error": (
+            "Agent không đánh giá được độ liên quan của hashtag." if judged is None and raw_items
+            else errors[0]["message"] if (errors and not ranked) else None
+        ),
         "errors": errors,
     }
     if use_db_cache and disc_cache_key and ranked:
@@ -496,41 +487,3 @@ def run_hashtag_research(
 
         cache.write_cached_hashtag_discovery(disc_cache_key, out)
     return out
-
-
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="python3 -m tools.loop.viral_analyzer.hashtag_research",
-        description="Research and rank #hashtags across TikTok and Instagram.",
-    )
-    parser.add_argument("--keywords", required=True, help="Comma-separated seed keywords (max 3)")
-    parser.add_argument("--platforms", default="tiktok,instagram", help="Comma-separated platforms")
-    parser.add_argument("--extra-stems", help="Optional comma-separated extra stems (e.g. batdongsan)")
-    parser.add_argument("--run-dir", default="local/hashtag-research", help="Cache directory")
-    parser.add_argument("--count", type=int, default=20, help="TikTok hashtags per query")
-    parser.add_argument("--min-views", type=int, default=DEFAULT_MIN_VIEWS, help="Min combined views/posts filter")
-    parser.add_argument("--limit", type=int, default=30, help="Max ranked hashtags to return")
-    parser.add_argument("--output", help="Optional JSON output file")
-    args = parser.parse_args(argv)
-
-    result = run_hashtag_research(
-        keywords=args.keywords,
-        run_dir=Path(args.run_dir),
-        platforms=[p.strip() for p in args.platforms.split(",") if p.strip()],
-        extra_stems=[s.strip() for s in (args.extra_stems or "").split(",") if s.strip()] or None,
-        count=args.count,
-        min_views=args.min_views,
-        limit=args.limit,
-    )
-    payload = {"ok": not result.get("error"), **result}
-    rendered = json.dumps(payload, ensure_ascii=False, indent=2)
-    if args.output:
-        out_path = Path(args.output)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(rendered, encoding="utf-8")
-    print(rendered)
-    return 0 if payload["ok"] else 2
-
-
-if __name__ == "__main__":
-    sys.exit(main())

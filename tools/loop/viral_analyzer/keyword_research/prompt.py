@@ -14,20 +14,22 @@ def resolve_language(language: Optional[str] = None) -> str:
     return "vi"
 
 
-def build_expand_keyword_prompt(keyword: str, language: Optional[str] = None) -> str:
-    """Return EN or VI prompt for expanding a search keyword into 2 related terms."""
+def build_expand_keyword_prompt(keyword: str, language: Optional[str] = None, count: int = 3) -> str:
+    """Return EN or VI prompt: identify anchor word(s), then return `count` same-language terms."""
     if resolve_language(language) == "en":
         return (
-            f'Expand the search keyword "{keyword}" into JSON with two short search terms:\n'
-            '{"abbreviation": "<medical/slang full form or acronym, or empty>", '
-            '"vi": "<natural Vietnamese translation, or empty>"}\n'
-            "Return ONLY valid JSON."
+            f'Expand the search keyword "{keyword}".\n'
+            "Step 1: identify at least 2 core anchor words/concepts defining the domain (e.g. 'AI' + 'brand' in 'AI brand assistant', 'VinHome' + 'real estate' in 'VinHome real estate').\n"
+            f"Step 2: return {count} concise search terms in the SAME language as the input keyword. "
+            "Every term MUST keep at least 2 anchor words/concepts (or direct synonyms) and preserve the whole phrase meaning.\n"
+            'Return ONLY valid JSON: {"anchor": "...", "keywords": ["kw1", "kw2", "kw3"]}.'
         )
     return (
-        f'Mở rộng từ khoá tìm kiếm "{keyword}" thành JSON gồm hai cụm từ tìm kiếm ngắn:\n'
-        '{"abbreviation": "<dạng đầy đủ hoặc từ viết tắt chuyên ngành/slang, hoặc rỗng>", '
-        '"vi": "<bản dịch tiếng Việt tự nhiên, hoặc rỗng>"}\n'
-        "CHỈ trả về JSON hợp lệ."
+        f'Mở rộng từ khoá tìm kiếm "{keyword}".\n'
+        "Bước 1: xác định ít nhất 2 từ khoá neo (anchor) định nghĩa lĩnh vực cốt lõi (vd: 'AI' + 'thương hiệu' trong 'Trợ lý AI thương hiệu', 'VinHome' + 'bất động sản' trong 'bất động sản VinHome').\n"
+        f"Bước 2: trả về {count} cụm từ tìm kiếm ngắn CÙNG ngôn ngữ với từ khoá gốc. "
+        "Mọi cụm từ BẮT BUỘC giữ ít nhất 2 từ khoá neo (hoặc từ đồng nghĩa trực tiếp như 'trí tuệ nhân tạo' cho 'AI') và giữ trọn ý nghĩa gốc.\n"
+        'CHỈ trả về JSON hợp lệ: {"anchor": "...", "keywords": ["kw1", "kw2", "kw3"]}.'
     )
 
 
@@ -42,12 +44,12 @@ def build_creator_relevance_prompt(
         return (
             f'Assess how each creator relates to the search keyword "{keyword}" based on their profile and matched video titles.\n'
             "Return ONLY a JSON object mapping each `key` to "
-            '{"relevance": "direct|adjacent|tangential|off_topic", "why_relevant": "<1 concise English sentence explaining why relevant>"}.\n'
+            '{"relevance": "direct|adjacent|tangential|off_topic", "relevance_score": 0}.\n'
             f"Creators:\n{payload}"
         )
     return (
         f'Đánh giá mức độ liên quan của từng creator với từ khoá tìm kiếm "{keyword}" dựa trên hồ sơ và các tiêu đề video khớp.\n'
         "CHỈ trả về một JSON object ánh xạ mỗi `key` tới "
-        '{"relevance": "direct|adjacent|tangential|off_topic", "why_relevant": "<1 câu ngắn gọn bằng tiếng Việt giải thích vì sao liên quan>"}.\n'
+        '{"relevance": "direct|adjacent|tangential|off_topic", "relevance_score": 0}.\n'
         f"Creators:\n{payload}"
     )

@@ -58,17 +58,16 @@ def run_agent_prompt(
 
     if not agent_id:
         return None
-    from backend.research_engine.research import _harness_lock, resolve_agent
+    from backend.research_engine.research import resolve_agent
 
-    with _harness_lock(log or (lambda _msg: None)):
-        preset = resolve_agent(agent_id, model=model)
-        acp_client = ACPClient(preset["command"], cwd=cwd or Path.cwd(), timeout_sec=timeout_sec, log=log)
-        try:
-            acp_client.initialize()
-            sid = acp_client.new_session()
-            return acp_client.prompt(sid, prompt)
-        finally:
-            acp_client.close()
+    preset = resolve_agent(agent_id, model=model)
+    acp_client = ACPClient(preset["command"], cwd=cwd or Path.cwd(), timeout_sec=timeout_sec, log=log)
+    try:
+        acp_client.initialize()
+        sid = acp_client.new_session()
+        return acp_client.prompt(sid, prompt)
+    finally:
+        acp_client.close()
 
 
 __all__ = [

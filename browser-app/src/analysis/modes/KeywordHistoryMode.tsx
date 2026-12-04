@@ -184,7 +184,7 @@ function toLikedBrand(c: DiscoveredCreator, slots: CreatorTopVideo[]): LikedBran
     url: c.url,
     platform: c.platform || 'web',
     ...(c.followers && c.followers > 0 ? { followers: c.followers } : {}),
-    ...(c.why_relevant ? { why_relevant: c.why_relevant } : {}),
+    ...(c.relevance_score != null ? { relevance_score: c.relevance_score } : {}),
     ...(thumbnails.length > 0 ? { thumbnails } : {}),
   };
 }
@@ -511,6 +511,19 @@ const CreatorSwipeDeck: React.FC<{
                 <span className="creator-name">{activeCreator.name || `@${activeCreator.handle}`}</span>
               )}
               <span className="pool">{activeCreator.platform}</span>
+              {activeCreator.relevance_score != null && (
+                <span
+                  className={`creator-rel-score ${
+                    activeCreator.relevance_score >= 85
+                      ? 'is-high'
+                      : activeCreator.relevance_score >= 70
+                        ? 'is-mid'
+                        : 'is-low'
+                  }`}
+                >
+                  {activeCreator.relevance_score}/100
+                </span>
+              )}
             </div>
             <div className="creator-swipe-metrics muted">
               <span>
@@ -525,7 +538,6 @@ const CreatorSwipeDeck: React.FC<{
                 </>
               )}
             </div>
-            {activeCreator.why_relevant && <p className="creator-why muted">{activeCreator.why_relevant}</p>}
           </div>
         </div>
       </div>
@@ -580,7 +592,9 @@ export const KeywordJobSheet: React.FC<KeywordJobSheetProps> = ({
   const km = m.keywordResult;
   const queries = sheet.queries ?? [];
   const creators = sheet.creators ?? [];
-  const relevantCreators = creators.filter((c) => (c.relevance || '').toLowerCase() !== 'off_topic');
+  const relevantCreators = creators.filter(
+    (c) => (c.relevance || '').toLowerCase() !== 'off_topic' && (c.relevance_score == null || c.relevance_score > 50),
+  );
   const visibleCreators = !isAuthenticated ? relevantCreators.slice(0, GUEST_CHANNEL_LIMIT) : relevantCreators;
   const creatorsLimited =
     !isAuthenticated &&

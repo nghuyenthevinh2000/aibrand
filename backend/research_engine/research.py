@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 import json
 import logging
 import os
@@ -16,8 +15,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend import blobs
-from backend.telemetry import profiling
-from tools.loop.agent.acp import ACPClient, ACPError
+from tools.loop.agent.acp import ACPError
 from backend.errors import (
     AppError,
     ErrorAggregator,
@@ -176,28 +174,6 @@ def resolve_agent(agent_id: str, model: Optional[str] = None) -> Dict[str, Any]:
                     result["command"] = ["agy", "--model", selected_model, "acp"]
             return result
     raise ACPError(f"Harness không hợp lệ: {agent_id}")
-
-
-@contextmanager
-def _harness_lock(log: Callable[[str], None]):
-    """One harness session across all workers: serialized via Postgres advisory lock."""
-    import psycopg
-    from backend.db import get_dsn
-
-    with psycopg.connect(get_dsn(), autocommit=True) as conn:
-        with profiling.span("worker", "acp_lock_wait"):
-            cur = conn.execute("SELECT pg_try_advisory_lock(hashtext('harness_lock'))")
-            got_lock = cur.fetchone()[0]
-            if not got_lock:
-                log("Harness đang bận với job khác; chờ tới lượt...")
-                conn.execute("SELECT pg_advisory_lock(hashtext('harness_lock'))")
-        try:
-            yield
-        finally:
-            try:
-                conn.execute("SELECT pg_advisory_unlock(hashtext('harness_lock'))")
-            except Exception:
-                pass
 
 
 # -- Jobs --------------------------------------------------------------------
@@ -456,14 +432,45 @@ def _process_sheet_inner(
                 patch_kw["total_creators"] = partial.get("total_creators")
             STORE.patch_sheet(job_id, sheet["slug"], **patch_kw)
 
+        kw_keyword = sheet_name
+        kw_queries = provided_queries if len(provided_queries) > 1 else None
+        from backend.social_profiles import is_social_url
+
+        if is_social_url(sheet_name):
+            from types import SimpleNamespace
+            from tools.loop.viral_analyzer import platforms
+            from tools.loop.viral_analyzer.keyword_research import expand_keyword
+            from tools.loop.viral_analyzer.profile_research.collect import fetch_target_reels
+
+            handle, canonical = platforms.social_handle(sheet_name)
+            try:
+                creator_reels = fetch_target_reels(
+                    {"url": canonical or sheet_name, "handle": handle},
+                    config=SimpleNamespace(glasser_task=options.get("glasser_task") or os.environ.get("GLASSER_TASK_ID") or None),
+                    cache_dir=None,
+                )
+            except Exception:
+                creator_reels = []
+            sample_titles = [
+                re.sub(r"\s+", " ", str(r.get("title") or r.get("caption") or r.get("description") or "")).strip()[:160]
+                for r in creator_reels[:15]
+            ]
+            sample_titles = [t for t in sample_titles if t]
+            titles_text = "\n".join(f"- {t}" for t in sample_titles) if sample_titles else "(no video titles available)"
+            prompt_input = f"Creator URL: {canonical or sheet_name}\nHandle: {handle}\nRecent videos:\n{titles_text}"
+            expanded = expand_keyword(prompt_input, language=user_language if not sample_titles else None, log=log)
+            exp_terms = [q for q in expanded if q.get("kind") != "original"]
+            kw_keyword = (expanded[0].get("anchor") if expanded else None) or (exp_terms[0]["text"] if exp_terms else handle or sheet_name)
+            kw_queries = [{"kind": "original", "text": kw_keyword}, *exp_terms] if exp_terms else None
+
         kw_res = run_viral_video_search(
-            keyword=sheet_name,
+            keyword=kw_keyword,
             run_dir=run_dir,
             options={**options, "agent": agent_choice, "language": user_language},
             log=log,
             job_id=job_id,
             aggregator=aggregator,
-            queries=provided_queries or None,
+            queries=kw_queries,
             on_progress=_on_keyword_progress,
         )
         queries = kw_res.get("queries", [])

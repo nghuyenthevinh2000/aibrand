@@ -561,7 +561,7 @@ describe('Analysis results rendering', () => {
               video_count: 1,
               top_views: 50000,
               relevance: 'direct',
-              why_relevant: 'Covers gynecomastia directly.',
+              relevance_score: 92,
             },
             {
               name: 'Off Topic Creator',
@@ -619,7 +619,7 @@ describe('Analysis results rendering', () => {
     expect(screen.getByText('120K followers')).toBeInTheDocument();
     expect(screen.queryByText('direct')).not.toBeInTheDocument();
     expect(screen.queryByText(/Off Topic Creator/)).not.toBeInTheDocument();
-    expect(screen.getByText('Covers gynecomastia directly.')).toBeInTheDocument();
+    expect(screen.getByText('92/100')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Copy cho AI/i })).not.toBeInTheDocument();
 
     expect(document.querySelector('#results-analysis > details > div > details > summary')).toBeNull();
@@ -687,7 +687,7 @@ describe('Analysis results rendering', () => {
               video_count: 1,
               top_views: 50000,
               relevance: 'direct',
-              why_relevant: 'Covers gynecomastia directly.',
+              relevance_score: 92,
             },
             {
               name: 'Off Topic Creator',
@@ -1761,7 +1761,6 @@ describe('Analysis results rendering', () => {
       const urls = fetchSpy.mock.calls.map(([u]) =>
         typeof u === 'string' ? u : u instanceof Request ? u.url : String(u),
       );
-      expect(urls.some((u) => u.includes('/api/brand-scout'))).toBe(true);
       expect(urls.some((u) => u.includes('/api/jobs?job_kind=keyword'))).toBe(true);
       expect(screen.getByRole('tab', { name: 'Brand Scout' })).toHaveAttribute('aria-selected', 'true');
       expect(document.querySelector('#results-analysis .sheet.mode-keyword')).toBeInTheDocument();

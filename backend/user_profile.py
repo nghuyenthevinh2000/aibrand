@@ -66,9 +66,12 @@ def normalize_liked_brands(value: Any, limit: int = MAX_LIKED_BRANDS) -> List[Di
             followers = 0
         if followers > 0:
             entry["followers"] = followers
-        why = str(item.get("why_relevant") or "").strip()[:300]
-        if why:
-            entry["why_relevant"] = why
+        rel_score = item.get("relevance_score")
+        if rel_score is not None:
+            try:
+                entry["relevance_score"] = max(0, min(100, int(rel_score)))
+            except (TypeError, ValueError):
+                pass
         if thumbs:
             entry["thumbnails"] = thumbs
         result.append(entry)

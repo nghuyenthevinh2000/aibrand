@@ -393,7 +393,7 @@ def read_cached_creator_relevance(
     keyword: str,
     urls: List[str],
     ttl_seconds: float = _CREATOR_CACHE_TTL_SECONDS,
-) -> Dict[str, Dict[str, str]]:
+) -> Dict[str, Dict[str, Any]]:
     """Batch-read cached creator relevance analysis for `(keyword, url)`."""
     kw = re.sub(r"\s+", " ", (keyword or "")).strip().lower()
     clean_urls = [u for u in dict.fromkeys(urls) if u]
@@ -401,27 +401,36 @@ def read_cached_creator_relevance(
         return {}
     prefix = f"creator_rel:{kw}:"
     raw_map = _read_profile_cache_json([f"{prefix}{u}" for u in clean_urls], ttl_seconds)
-    out: Dict[str, Dict[str, str]] = {}
+    out: Dict[str, Dict[str, Any]] = {}
     for handle, payload in raw_map.items():
         if not handle.startswith(prefix) or not isinstance(payload, dict):
             continue
         rel = str(payload.get("relevance") or "").strip()
         why = str(payload.get("why_relevant") or "").strip()
-        if rel or why:
-            out[handle[len(prefix):]] = {"relevance": rel, "why_relevant": why}
+        score = payload.get("relevance_score")
+        if rel or why or score is not None:
+            entry: Dict[str, Any] = {"relevance": rel, "why_relevant": why}
+            if score is not None:
+                entry["relevance_score"] = int(score)
+            out[handle[len(prefix):]] = entry
     return out
 
 
-def write_cached_creator_relevance(keyword: str, entries: List[Tuple[str, str, str]]) -> None:
-    """Batch-upsert creator relevance `(url, relevance, why_relevant)` into `profile_cache`."""
+def write_cached_creator_relevance(keyword: str, entries: List[Tuple[Any, ...]]) -> None:
+    """Batch-upsert creator relevance into `profile_cache`."""
     kw = re.sub(r"\s+", " ", (keyword or "")).strip().lower()
     if not kw:
         return
     rows: List[Tuple[str, str, str, str, int]] = []
-    for u, rel, why in entries:
+    for item in entries:
+        u, rel, why = item[0], item[1], item[2]
+        score = item[3] if len(item) > 3 else None
         rel_s, why_s = str(rel or "").strip(), str(why or "").strip()
-        if u and (rel_s or why_s):
-            payload = json.dumps({"relevance": rel_s, "why_relevant": why_s}, ensure_ascii=False)
+        if u and (rel_s or why_s or score is not None):
+            doc: Dict[str, Any] = {"relevance": rel_s, "why_relevant": why_s}
+            if score is not None:
+                doc["relevance_score"] = int(score)
+            payload = json.dumps(doc, ensure_ascii=False)
             rows.append((f"creator_rel:{kw}:{u}", u, payload, "creator_rel", 1))
     _write_profile_cache_json(rows)
 

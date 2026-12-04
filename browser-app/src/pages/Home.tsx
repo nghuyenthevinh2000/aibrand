@@ -169,7 +169,7 @@ function buildTourDemoKeywordJob(m: LocaleMessages['tour']): Job {
             video_count: 12,
             top_views: 140000,
             relevance: 'direct',
-            why_relevant: m.demoCreator1Why,
+            relevance_score: 94,
           },
           {
             name: m.demoCreator2Name,
@@ -180,7 +180,7 @@ function buildTourDemoKeywordJob(m: LocaleMessages['tour']): Job {
             video_count: 12,
             top_views: 88000,
             relevance: 'direct',
-            why_relevant: m.demoCreator2Why,
+            relevance_score: 88,
           },
         ],
         topics: [],
@@ -1032,7 +1032,7 @@ const Home: React.FC = () => {
     const allQueries = [focus, ...keywords]
       .map((k) => k.trim())
       .filter((k) => {
-        if (!k || /^https?:\/\//i.test(k)) return false;
+        if (!k) return false;
         const low = k.toLowerCase();
         if (seen.has(low)) return false;
         seen.add(low);
@@ -1043,30 +1043,13 @@ const Home: React.FC = () => {
     run([{ name: focus, slug: focus, targets }], focus, 'keyword');
   };
 
-  async function handleLibraryScoutSubmit(e: React.FormEvent) {
+  function handleLibraryScoutSubmit(e: React.FormEvent) {
     e.preventDefault();
     const focus = libraryScoutFocus.trim();
     if (!focus || libraryScouting || blocked) return;
-    setLibraryScouting(true);
     setError(null);
-    try {
-      const res = await apiJson<{ ok: boolean; focus?: string; keywords?: string[]; error?: string }>(
-        '/api/brand-scout',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ focus, language: locale }),
-        },
-      );
-      const keywords = Array.isArray(res.keywords) ? res.keywords.filter(Boolean) : [];
-      if (!res.ok) throw new Error(res.error || t.analyzer.brandAssistant.scoutError);
-      setLibraryScoutFocus('');
-      runBrandAnalysisFromKeywords(res.focus || focus, keywords);
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setLibraryScouting(false);
-    }
+    setLibraryScoutFocus('');
+    runBrandAnalysisFromKeywords(focus, []);
   }
 
   useEffect(() => {

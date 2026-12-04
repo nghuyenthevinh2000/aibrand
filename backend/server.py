@@ -90,7 +90,11 @@ def _limit_guest_keyword_job(job: Dict[str, Any]) -> None:
         creators = sheet.get("creators")
         if not isinstance(creators, list):
             continue
-        relevant = [c for c in creators if (c.get("relevance") or "").lower() != "off_topic"]
+        relevant = [
+            c for c in creators
+            if (c.get("relevance") or "").lower() != "off_topic"
+            and (c.get("relevance_score") is None or int(c["relevance_score"]) > 50)
+        ]
         total = max(int(sheet.get("total_creators") or 0), len(relevant))
         if total > GUEST_KEYWORD_CHANNEL_LIMIT or len(relevant) > GUEST_KEYWORD_CHANNEL_LIMIT:
             sheet["creators"] = relevant[:GUEST_KEYWORD_CHANNEL_LIMIT]
@@ -105,7 +109,6 @@ else:
 _LOG_LOCK = threading.Lock()
 _CLAIM_LOCK = threading.Lock()
 _CLAIMED_EMAIL_TS: Dict[tuple[str, str], float] = {}
-_BRAND_SCOUT_CACHE: Dict[tuple[str, str], tuple[float, Dict[str, Any]]] = {}
 _CLAIMED_LEGACY: set[str] = set()
 _HEALTH_LOCK = threading.Lock()
 _HEALTH_CACHE: tuple[float, Optional[Dict[str, Any]]] = (0.0, None)
@@ -1177,139 +1180,6 @@ class Handler(BaseHTTPRequestHandler):
                 _json(self, 200, {"ok": True, "profile": prof, "merged_profiles": merged_profiles})
             except Exception as exc:
                 _json(self, 400, {"error": str(exc)})
-            return
-        if parsed.path == "/api/brand-scout":
-            _user_id = self._user_id() or f"guest:{self._client_id()}"
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
-                focus = str(body.get("focus") or body.get("brand") or body.get("query") or "").strip()
-                if not focus:
-                    _json(self, 400, {"error": "Vui lòng nhập thương hiệu hoặc lĩnh vực muốn tập trung."})
-                    return
-                scout_lang = str(body.get("language") or "vi").strip().lower()
-                scout_cache_key = (focus.lower(), scout_lang)
-                cached_scout = _BRAND_SCOUT_CACHE.get(scout_cache_key)
-                if cached_scout and (time.monotonic() - cached_scout[0]) < 3600.0:
-                    _json(self, 200, cached_scout[1])
-                    return
-                from backend.agent import chat_completion as qwen_chat_completion
-                from backend.social_profiles import is_social_url
-
-                resolved_focus = focus
-                qwen_input = focus
-                if is_social_url(focus):
-                    from types import SimpleNamespace
-                    from backend.telemetry import cost_control
-                    from tools.loop.viral_analyzer import platforms
-                    from tools.loop.viral_analyzer.profile_research.collect import fetch_target_reels
-
-                    handle, canonical = platforms.social_handle(focus)
-                    reels: List[Dict[str, Any]] = []
-                    try:
-                        with cost_control.cost_scope(_user_id, "profile_research"):
-                            reels = fetch_target_reels(
-                                {"url": canonical or focus, "handle": handle},
-                                config=SimpleNamespace(glasser_task=os.environ.get("GLASSER_TASK_ID") or None),
-                                cache_dir=None,
-                            )
-                    except Exception:
-                        reels = []
-
-                    sample_titles = [
-                        re.sub(r"\s+", " ", str(r.get("title") or r.get("caption") or r.get("description") or "")).strip()[:160]
-                        for r in reels[:15]
-                    ]
-                    sample_titles = [t for t in sample_titles if t]
-                    req_lang = str(body.get("language") or "vi").strip().lower()
-                    titles_text = "\n".join(f"- {t}" for t in sample_titles) if sample_titles else "(no video titles available)"
-                    qwen_input = f"Creator URL: {canonical or focus}\nHandle: {handle}\nRecent videos:\n{titles_text}"
-                    is_vi_creator = (
-                        any(
-                            re.search(
-                                r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]",
-                                t,
-                                re.IGNORECASE,
-                            )
-                            for t in sample_titles
-                        )
-                        or (not sample_titles and req_lang.startswith("vi"))
-                    )
-                    if is_vi_creator:
-                        system_prompt = (
-                            "Bạn là trợ lý phân tích creator cho Brand Scout. "
-                            "Dựa vào thông tin kênh và tiêu đề video gần đây của creator, hãy xác định 1 cụm từ chủ đề chính (focus) "
-                            "và 8 từ khoá tìm kiếm ngắn gọn bằng tiếng Việt để tìm các creator cùng ngách. "
-                            'Chỉ trả về JSON hợp lệ: {"focus": "chủ đề chính", "keywords": ["kw1", "kw2", ...]}. Không giải thích thêm.'
-                        )
-                    else:
-                        system_prompt = (
-                            "You are a creator niche analyst for Brand Scout. "
-                            "Based on the creator's handle and recent video titles, determine 1 concise main niche topic (focus) "
-                            "and 8 concise search keywords in the SAME language as the creator's content to find similar creators. "
-                            'Return ONLY valid JSON: {"focus": "main topic", "keywords": ["kw1", "kw2", ...]}. No explanations.'
-                        )
-                    res = qwen_chat_completion(qwen_input, system_prompt=system_prompt)
-                else:
-                    is_vi_input = bool(
-                        re.search(
-                            r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]",
-                            focus,
-                            re.IGNORECASE,
-                        )
-                    )
-                    if is_vi_input:
-                        system_prompt = (
-                            "Bạn là trợ lý mở rộng từ khoá cho Brand Scout. "
-                            "Từ khoá gốc của người dùng là tiếng Việt, vì vậy TẤT CẢ 8 từ khoá mở rộng BẮT BUỘC phải bằng tiếng Việt "
-                            "(từ đồng nghĩa tiếng Việt, cách tìm phổ biến, ngách liên quan bằng tiếng Việt). KHÔNG dùng tiếng Anh. "
-                            'Chỉ trả về JSON hợp lệ: {"keywords": ["kw1", "kw2", ...]}. Không giải thích thêm.'
-                        )
-                    else:
-                        system_prompt = (
-                            "You are a keyword expansion assistant for Brand Scout. "
-                            "Expand the user's input into 8 concise search keywords in the SAME language as the input keyword "
-                            "(synonyms, abbreviations, sub-niches). Do not translate to another language. "
-                            'Return ONLY valid JSON: {"keywords": ["kw1", "kw2", ...]}. No explanations.'
-                        )
-                    res = qwen_chat_completion(qwen_input, system_prompt=system_prompt)
-
-                raw_reply = res["reply"]
-                keywords: List[str] = []
-                try:
-                    cleaned_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_reply.strip(), flags=re.IGNORECASE)
-                    parsed_kw = json.loads(cleaned_json)
-                    if isinstance(parsed_kw, dict):
-                        if is_social_url(focus) and isinstance(parsed_kw.get("focus"), str) and parsed_kw["focus"].strip():
-                            resolved_focus = parsed_kw["focus"].strip()
-                        if isinstance(parsed_kw.get("keywords"), list):
-                            keywords = [str(k).strip() for k in parsed_kw["keywords"] if str(k).strip()]
-                    elif isinstance(parsed_kw, list):
-                        keywords = [str(k).strip() for k in parsed_kw if str(k).strip()]
-                except Exception:
-                    keywords = [
-                        re.sub(r"^[\-\*\d\.\)\s]+", "", line).strip()
-                        for line in re.split(r"[\n,]+", raw_reply)
-                        if re.sub(r"^[\-\*\d\.\)\s]+", "", line).strip()
-                    ]
-                if is_social_url(focus) and resolved_focus == focus:
-                    resolved_focus = keywords[0] if keywords else focus
-                scout_payload = {
-                    "ok": True,
-                    "focus": resolved_focus,
-                    "model": res["model"],
-                    "keywords": keywords[:12],
-                    "reply": ", ".join(keywords[:12]) if keywords else raw_reply,
-                }
-                if keywords:
-                    if len(_BRAND_SCOUT_CACHE) > 512:
-                        _BRAND_SCOUT_CACHE.clear()
-                    _BRAND_SCOUT_CACHE[scout_cache_key] = (time.monotonic(), scout_payload)
-                _json(self, 200, scout_payload)
-            except ValueError as exc:
-                _json(self, 503, {"error": str(exc)})
-            except Exception as exc:
-                _json(self, 502, {"error": str(exc)})
             return
         if parsed.path == "/api/videos":
             user_id = self._user_id()

@@ -188,25 +188,14 @@ def run_critical_path_benchmark(
         html_fetches["oembed"] = 0
         acp_batches["count"] = 0
 
-        # Stage 1: Brand Scout (keyword or creator link -> Qwen)
+        # Stage 1: Keyword expansion (via expand_keyword)
         t0 = time.perf_counter()
-        seed_input = "https://www.tiktok.com/@drskincare" if creator_link_mode else "chăm sóc da dầu"
-        with (
-            mock.patch.object(prof_collect, "fetch_target_reels", side_effect=fake_profile_reels),
-            mock.patch.object(cloud_mod, "qwen_chat_completion", side_effect=fake_qwen),
-        ):
-            h_scout = _make_post_handler(
-                server,
-                "/api/brand-scout",
-                {"focus": seed_input, "language": "vi"},
-                {"X-Client-Id": "bench-client-1234"},
-            )
-            h_scout.do_POST()
+        seed_input = "chăm sóc da dầu"
+        with mock.patch.object(cloud_mod, "qwen_chat_completion", side_effect=fake_qwen):
+            exp = kw_pipeline.expand_keyword(seed_input, language="vi")
         stages["1_brand_scout_ms"] = (time.perf_counter() - t0) * 1000.0
-        scout_payload = json.loads(h_scout.wfile.getvalue().decode("utf-8"))
-        assert h_scout.response_status == 200 and scout_payload["ok"]
-        resolved_focus = scout_payload["focus"]
-        expanded_keywords = scout_payload["keywords"]
+        resolved_focus = seed_input
+        expanded_keywords = [q["text"] for q in exp if q.get("kind") != "original"]
 
         # Wrap internal stages of run_viral_video_search to capture exact per-stage wall ms
         orig_ht = kw_pipeline.hashtag_research.run_hashtag_research
@@ -265,7 +254,7 @@ def run_critical_path_benchmark(
             mock.patch.object(
                 cache,
                 "write_cached_creator_relevance",
-                side_effect=lambda kw, entries: [mem_relevance.__setitem__((_norm_kw(kw), u), {"relevance": r, "why_relevant": w}) for u, r, w in entries],
+                side_effect=lambda kw, entries: [mem_relevance.__setitem__((_norm_kw(kw), it[0]), {"relevance": it[1], "why_relevant": it[2], **({"relevance_score": it[3]} if len(it) > 3 else {})}) for it in entries],
             ),
             mock.patch("urllib.request.urlopen", side_effect=lambda req, **_k: FakeResp(getattr(req, "full_url", str(req)))),
         ):

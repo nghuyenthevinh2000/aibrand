@@ -12,7 +12,8 @@ import subprocess
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from tools.loop.agent.acp import ACPClient, ACPError
+from tools.loop.agent.acp import ACPError
+from tools.loop.agent.cloud import qwen_chat_completion
 from tools.loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
 from backend.video_engine import get_video_duration
 from tools.loop.viral_analyzer import profiling, runtime
@@ -331,7 +332,6 @@ def analyze_video_structure(
     eng_ctx = ctx or runtime.default_context()
     fb_slice = fallback[:limit] if limit is not None else fallback
 
-    client = None
     try:
         if eng_ctx.agent_runner is not None:
             text = eng_ctx.agent_runner(prompt)
@@ -340,17 +340,6 @@ def analyze_video_structure(
             if selected_mode == "cloud":
                 log("Phân tích cấu trúc video qua Cloud agent...")
                 text = run_agent_prompt(prompt, mode="cloud", model=None, log=log, timeout_sec=timeout_sec)
-            elif selected_mode == "acp" and agent_id:
-                from backend.research_engine.research import _harness_lock, resolve_agent
-
-                with _harness_lock(log):
-                    preset = resolve_agent(agent_id, model=model)
-                    model_info = f" ({preset['model']})" if preset.get("model") else ""
-                    log(f"Gọi harness {preset['label']}{model_info} qua ACP...")
-                    client = ACPClient(preset["command"], cwd=cwd or Path.cwd(), timeout_sec=timeout_sec, log=log)
-                    client.initialize()
-                    session_id = client.new_session()
-                    text = client.prompt(session_id, prompt)
             else:
                 fetch_top_reels_transcripts(fb_slice, ctx=eng_ctx)
                 return fb_slice, None
@@ -368,16 +357,9 @@ def analyze_video_structure(
         return analyses, None
     except Exception as exc:
         detail = str(exc)
-        if client is not None and client.stderr_tail:
-            detail = f"{detail} | stderr: {client.stderr_tail}"
-        if "auth" in detail.lower():
-            detail = f"{detail} | Gợi ý đăng nhập harness rồi thử lại."
         log(f"Phân tích video thất bại: {detail}")
         fetch_top_reels_transcripts(fb_slice, ctx=eng_ctx)
         return fb_slice, detail
-    finally:
-        if client is not None:
-            client.close()
 
 
 def analyze_video_visuals(
@@ -398,30 +380,17 @@ def analyze_video_visuals(
         return ""
 
     eng_ctx = ctx or runtime.default_context()
-    client = None
     visual_prompt = get_visual_prompt(language)
     try:
         images = [(frame.read_bytes(), "image/jpeg") for frame in frames]
         if eng_ctx.agent_runner is not None:
             return str(eng_ctx.agent_runner(visual_prompt, images=images)).strip()
-        if not agent_id:
-            return ""
-
-        from backend.research_engine.research import _harness_lock, resolve_agent
-
-        with _harness_lock(log):
-            preset = resolve_agent(agent_id, model=model)
-            log(f"Phân tích hình ảnh bằng harness {preset['label']}...")
-            client = ACPClient(preset["command"], cwd=cwd, timeout_sec=timeout_sec, log=log)
-            client.initialize()
-            session_id = client.new_session()
-            return client.prompt(session_id, visual_prompt, images=images).strip()
+        log("Phân tích hình ảnh qua Cloud agent...")
+        return qwen_chat_completion(visual_prompt, timeout=timeout_sec, images=images)["reply"].strip()
     except Exception as exc:
-        log(f"Phân tích hình ảnh bằng harness thất bại: {exc}")
+        log(f"Phân tích hình ảnh bằng Cloud agent thất bại: {exc}")
         return ""
     finally:
-        if client is not None:
-            client.close()
         for frame in frames:
             try:
                 frame.unlink()
@@ -565,7 +534,7 @@ def research_single_reel(
         _log("Không tìm thấy transcript; tiến hành phân tích qua cấu trúc video và hook.")
 
     visual = ""
-    has_runner = bool(agent_id or (ctx and ctx.agent_runner))
+    has_runner = True
     ctx_kwargs: Dict[str, Any] = {"ctx": ctx} if ctx is not None else {}
     with profiling.span("video", "visuals"):
         if has_runner and cwd:

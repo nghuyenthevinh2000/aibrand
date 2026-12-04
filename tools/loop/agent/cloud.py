@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
+import base64
 import urllib.parse
 import urllib.request
 
@@ -78,6 +79,7 @@ def qwen_chat_completion(
     model: Optional[str] = None,
     timeout: float = 45.0,
     env_files: Optional[List[Path]] = None,
+    images: Optional[List[Tuple[bytes, str]]] = None,
 ) -> Dict[str, Any]:
     """Call Qwen Cloud OpenAI-compatible `/chat/completions` using QWEN_CHAT_MODEL (`auto`)."""
     cfg = load_qwen_chat_config(env_files=env_files)
@@ -87,10 +89,16 @@ def qwen_chat_completion(
     if not api_key or not endpoint:
         raise ValueError("Qwen Cloud is not configured (missing QWEN_API_KEY or QWEN_OPENAI_COMPATIBLE_ENDPOINT).")
 
-    messages: List[Dict[str, str]] = []
+    messages: List[Dict[str, Any]] = []
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
-    messages.append({"role": "user", "content": prompt})
+    content: Any = prompt
+    if images:
+        content = [{"type": "text", "text": prompt}] + [
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(data).decode()}"}}
+            for data, mime in images
+        ]
+    messages.append({"role": "user", "content": content})
 
     payload = {
         "model": resolved_model,
@@ -141,7 +149,7 @@ class CloudAgentClient:
     def new_session(self) -> str:
         return "cloud"
 
-    def prompt(self, _session_id: str, text: str, **_kwargs: Any) -> str:
+    def prompt(self, _session_id: str, text: str, images: Optional[List[Tuple[bytes, str]]] = None, **_kwargs: Any) -> str:
         try:
             res = qwen_chat_completion(
                 text,
@@ -149,6 +157,7 @@ class CloudAgentClient:
                 model=self.model,
                 timeout=self.timeout_sec,
                 env_files=self.env_files,
+                images=images,
             )
             return str(res.get("reply") or "")
         except Exception as exc:

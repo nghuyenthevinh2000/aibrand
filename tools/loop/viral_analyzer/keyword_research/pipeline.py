@@ -161,9 +161,9 @@ def run_viral_video_search(
                     limit=max(6, max_hashtags),
                     options={
                         "max_keywords": len(queries),
+                        "judge_keywords": [queries[0]["text"]],
                         "glasser_task": task_id,
                         "use_db_cache": _glasser_run_json is collect._glasser_run_json,
-                        "filter_with_agent": _glasser_run_json is collect._glasser_run_json,
                     },
                     log=_log,
                     job_id=job_id,
@@ -316,12 +316,14 @@ def run_viral_video_search(
         except Exception:
             pass
 
+    def _is_relevant_creator(c: Dict[str, Any]) -> bool:
+        sc = c.get("relevance_score")
+        return sc is not None and int(sc) > 50
+
     def _on_relevance_batch(analyzed_so_far: List[Dict[str, Any]]) -> None:
         if on_progress is None:
             return
-        ready_creators = [
-            c for c in analyzed_so_far if (c.get("relevance") or "").strip().lower() != "off_topic"
-        ]
+        ready_creators = [c for c in analyzed_so_far if _is_relevant_creator(c)]
         ready_urls = {c["url"] for c in ready_creators}
         ready_reels = [r for r in all_videos if (r.get("author_url") or "").strip() in ready_urls]
         on_progress({
@@ -353,9 +355,7 @@ def run_viral_video_search(
             analyzed_so_far.extend(batch)
             _on_relevance_batch(analyzed_so_far)
 
-    off_topic_urls = {
-        c["url"] for c in creators if (c.get("relevance") or "").strip().lower() == "off_topic"
-    }
+    off_topic_urls = {c["url"] for c in creators if not _is_relevant_creator(c)}
     if off_topic_urls:
         creators = [c for c in creators if c["url"] not in off_topic_urls]
         all_videos = [r for r in all_videos if (r.get("author_url") or "").strip() not in off_topic_urls]

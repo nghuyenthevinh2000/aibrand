@@ -343,8 +343,8 @@ class UserProfileStore:
             pass
         return saved
 
-    def cleanup_expired_temp_profiles(self, max_age_seconds: int = 30 * 60) -> int:
-        """Delete unconverted temporary `user-<timestamp>` profiles older than `max_age_seconds`."""
+    def cleanup_expired_temp_profiles(self, max_age_seconds: int = 30 * 24 * 3600) -> int:
+        """Delete unconverted temporary `user-<digits>` profiles older than `max_age_seconds`."""
         cutoff = (datetime.now(timezone.utc) - timedelta(seconds=max_age_seconds)).isoformat(timespec="seconds")
         expired_keys = [
             uid for uid, prof in list(self._memory_cache.items())

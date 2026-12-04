@@ -403,8 +403,8 @@ class SocialProfileStore:
             conn.execute("DELETE FROM topics WHERE user_id = %s", (temp_user_id,))
             return merged_count
 
-    def cleanup_expired_temp_topics(self, max_age_seconds: int = 30 * 60) -> int:
-        """Delete unconverted temporary `user-<timestamp>` topics and profiles older than `max_age_seconds`."""
+    def cleanup_expired_temp_topics(self, max_age_seconds: int = 30 * 24 * 3600) -> int:
+        """Delete unconverted temporary `user-<digits>` topics and profiles older than `max_age_seconds`."""
         from backend.db import tx
 
         cutoff = (datetime.now(timezone.utc) - timedelta(seconds=max_age_seconds)).isoformat(timespec="seconds")

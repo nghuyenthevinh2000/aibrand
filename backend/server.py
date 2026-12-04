@@ -1886,6 +1886,8 @@ def main() -> None:
             try:
                 USER_PROFILE_STORE.cleanup_expired_temp_profiles()
                 PROFILE_STORE.cleanup_expired_temp_topics()
+                for expired_id in STORE.cleanup_expired_guest_jobs():
+                    blobs.delete_prefix(f"runs/{expired_id}/")
             except Exception:
                 pass
             time.sleep(300)

@@ -104,6 +104,23 @@ class JobStore:
             )
             return cur.fetchone() is not None
 
+    def cleanup_expired_guest_jobs(self, max_age_seconds: int = 30 * 24 * 3600) -> List[str]:
+        """Delete unclaimed `guest:*` jobs (and their logs) older than `max_age_seconds`."""
+        from datetime import datetime, timedelta, timezone
+
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=max_age_seconds)).isoformat(timespec="seconds")
+        with tx() as conn:
+            cur = conn.execute(
+                "SELECT id FROM jobs WHERE LEFT(user_id, 6) = 'guest:' AND created_at < %s",
+                (cutoff,),
+            )
+            expired_ids = [r[0] for r in cur.fetchall()]
+            if not expired_ids:
+                return []
+            conn.execute("DELETE FROM job_logs WHERE job_id = ANY(%s)", (expired_ids,))
+            conn.execute("DELETE FROM jobs WHERE id = ANY(%s)", (expired_ids,))
+            return expired_ids
+
     def claim(self, max_per_client: int = 5) -> Optional[Dict[str, Any]]:
         """Atomically take the oldest queued job whose user/client is under its running limit, and mark it running."""
         with tx() as conn:

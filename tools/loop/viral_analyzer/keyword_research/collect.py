@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, urlparse
@@ -54,6 +55,54 @@ def _parse_followers_from_html(html: str, is_yt: bool) -> int:
     return normalize.parse_compact_count(m.group(1)) if m else 0
 
 
+def _is_renderable_thumb(thumb: str) -> bool:
+    u = (thumb or "").strip()
+    return (
+        bool(u)
+        and "lookaside.fbsbx.com" not in u
+        and "encrypted-tbn" not in u
+        and not u.startswith(("data:image/heic", "data:image/heif"))
+    )
+
+
+def _inline_thumb_url(thumb: str, timeout: float = 4.0) -> str:
+    """Convert crawler-only (lookaside.fbsbx.com) or expiring (tiktokcdn/fbcdn) URLs into inline data URIs."""
+    u = (thumb or "").strip()
+    if not u or u.startswith("data:"):
+        return u
+    yt_m = re.match(r"^(https?://i\.ytimg\.com/vi/[A-Za-z0-9_-]{11}/)(?:mqdefault|default|([123]))\.jpg(?:\?.*)?$", u)
+    if yt_m:
+        return f"{yt_m.group(1)}{'hq' + yt_m.group(2) if yt_m.group(2) else 'hqdefault'}.jpg"
+    is_lookaside = "lookaside.fbsbx.com" in u
+    is_expiring = "-sign.tiktokcdn" in u or ".fbcdn.net" in u
+    if not (is_lookaside or is_expiring):
+        return u
+    ua = "facebookexternalhit/1.1" if is_lookaside else "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+    try:
+        req = urllib.request.Request(u, headers={"User-Agent": ua})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ct = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            raw = resp.read(524_288)
+        if ct in ("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif") and raw:
+            return f"data:{ct};base64,{base64.b64encode(raw).decode('ascii')}"
+    except Exception:
+        pass
+    return "" if (is_lookaside or is_expiring) else u
+
+
+def _thumb_dedupe_key(thumb: str) -> str:
+    u = (thumb or "").strip()
+    if not u or u.startswith("data:"):
+        return u
+    yt_m = re.match(r"^(https?://i\.ytimg\.com/vi/[A-Za-z0-9_-]{11}/)(?:mqdefault|default|([123]))\.jpg(?:\?.*)?$", u)
+    if yt_m:
+        return f"{yt_m.group(1)}{'hq' + yt_m.group(2) if yt_m.group(2) else 'hqdefault'}.jpg"
+    p = urlparse(u)
+    if any(p.netloc.endswith(d) for d in ("tiktokcdn.com", "tiktokcdn-us.com", "cdninstagram.com", "fbcdn.net")):
+        return p.path or u
+    return u
+
+
 def _parse_top_videos_from_html(
     html: str,
     url: str,
@@ -64,13 +113,14 @@ def _parse_top_videos_from_html(
     if need <= 0 or not html:
         return []
     found: List[Dict[str, Any]] = []
-    seen = set(existing_thumbs)
+    seen = {_thumb_dedupe_key(t) for t in existing_thumbs if _is_renderable_thumb(t)}
     if is_yt:
         for vid in re.findall(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"', html):
             thumb = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
-            if thumb in seen:
+            key = _thumb_dedupe_key(thumb)
+            if key in seen:
                 continue
-            seen.add(thumb)
+            seen.add(key)
             found.append({
                 "title": "",
                 "url": f"https://www.youtube.com/watch?v={vid}",
@@ -87,9 +137,13 @@ def _parse_top_videos_from_html(
         for pat in patterns:
             for raw_u in re.findall(pat, html):
                 thumb = raw_u.replace("\\u002F", "/").replace("\\u0026", "&").replace("\\/", "/").strip()
-                if not thumb.startswith(("http://", "https://")) or thumb in seen:
+                key = _thumb_dedupe_key(thumb)
+                if not thumb.startswith(("http://", "https://")) or key in seen:
                     continue
-                seen.add(thumb)
+                thumb = _inline_thumb_url(thumb)
+                if not thumb or not _is_renderable_thumb(thumb):
+                    continue
+                seen.add(key)
                 found.append({"title": "", "url": url, "thumbnail_url": thumb, "views": 0})
                 if len(found) >= need:
                     return found
@@ -196,20 +250,143 @@ def _youtube_video_id(url: str) -> str:
     return m.group(1) if m else ""
 
 
+def _video_duration_sec(vid_file: Path) -> float:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return 0.0
+    try:
+        res = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(vid_file)],
+            capture_output=True, text=True, timeout=5.0, check=False,
+        )
+        return max(0.0, float((res.stdout or "").strip() or 0.0))
+    except Exception:
+        return 0.0
+
+
+def _extract_frames_from_file(
+    vid_file: Path,
+    video_url: str,
+    existing_thumbs: set[str],
+    need: int,
+    title: str = "",
+) -> List[Dict[str, Any]]:
+    """Extract up to `need` JPEG data-URI frames at ~1s, midpoint, and near-end from a local video file."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg or need <= 0 or not vid_file.is_file():
+        return []
+    dur = _video_duration_sec(vid_file)
+    timestamps = (
+        (round(min(1.0, dur * 0.1), 2), round(dur * 0.5, 2), round(max(0.0, dur - 0.1), 2))
+        if dur > 1.5
+        else (1, 3, 6)
+    )
+    found: List[Dict[str, Any]] = []
+    for sec in timestamps:
+        if len(found) >= need:
+            break
+        try:
+            ff = subprocess.run(
+                [
+                    ffmpeg, "-y", "-ss", str(sec), "-i", str(vid_file),
+                    "-frames:v", "1", "-vf", "scale=720:-1", "-q:v", "4", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+                ],
+                capture_output=True,
+                timeout=8.0,
+                check=False,
+            )
+            if ff.returncode == 0 and ff.stdout:
+                data_uri = f"data:image/jpeg;base64,{base64.b64encode(ff.stdout).decode('ascii')}"
+                if data_uri not in existing_thumbs:
+                    existing_thumbs.add(data_uri)
+                    found.append({"title": title, "url": video_url, "thumbnail_url": data_uri, "views": 0})
+        except Exception:
+            continue
+    return found
+
+
+def _extract_reel_takes_via_glasser(
+    creator_url: str,
+    platform: str,
+    existing_thumbs: set[str],
+    need: int,
+    timeout: float = 20.0,
+) -> List[Dict[str, Any]]:
+    """Download 1 reel via Glasser profile videos/reels (TikTok or Facebook) and extract up to `need` frames."""
+    if need <= 0 or not shutil.which("ffmpeg"):
+        return []
+    is_tt = platform == "tiktok" or "tiktok.com" in (creator_url or "")
+    is_fb = platform == "facebook" or "facebook.com" in (creator_url or "")
+    if not (is_tt or is_fb):
+        return []
+    glasser.ensure_glasser_env()
+    if not glasser.check_glasser_key()[0]:
+        return []
+
+    candidates: List[Tuple[str, str, str]] = []
+    if is_tt:
+        m = re.search(r"tiktok\.com/@([^/?#]+)", creator_url or "")
+        if not m:
+            return []
+        handle = m.group(1)
+        data, _, _ = glasser.run_glasser_json(
+            "scrapecreators", "/v3/tiktok/profile/videos", 4,
+            {"handle": handle, "sort_by": "latest"}, None,
+        )
+        for item in ((data or {}).get("aweme_list") or [] if isinstance(data, dict) else []):
+            if not isinstance(item, dict):
+                continue
+            vid_obj = item.get("video") or {}
+            play_urls = ((vid_obj.get("play_addr") or {}).get("url_list") or []) + ((vid_obj.get("download_addr") or {}).get("url_list") or [])
+            mp4_url = next((u for u in play_urls if isinstance(u, str) and u.startswith("http")), "")
+            if mp4_url:
+                aweme_id = str(item.get("aweme_id") or item.get("id") or "")
+                reel_url = f"https://www.tiktok.com/@{handle}/video/{aweme_id}" if aweme_id else creator_url
+                candidates.append((mp4_url, reel_url, str(item.get("desc") or "")[:140]))
+    else:
+        data, _, _ = glasser.run_glasser_json(
+            "scrapecreators", "/v1/facebook/profile/reels", 2,
+            {"url": creator_url}, None,
+        )
+        for item in ((data or {}).get("reels") or [] if isinstance(data, dict) else []):
+            if not isinstance(item, dict):
+                continue
+            mp4_url = str(item.get("video_url") or "")
+            if mp4_url.startswith("http"):
+                reel_url = str(item.get("url") or creator_url)
+                candidates.append((mp4_url, reel_url, str(item.get("description") or "")[:140]))
+
+    found: List[Dict[str, Any]] = []
+    headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.tiktok.com/" if is_tt else "https://www.facebook.com/"}
+    for mp4_url, reel_url, title in candidates:
+        if len(found) >= need:
+            break
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                mp4_path = Path(tmpdir) / "reel.mp4"
+                req = urllib.request.Request(mp4_url, headers=headers)
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    mp4_path.write_bytes(resp.read(52_428_800))
+                found.extend(_extract_frames_from_file(mp4_path, reel_url, existing_thumbs, need - len(found), title=title))
+        except Exception:
+            continue
+    return found
+
+
 def _extract_video_frame_takes(
     video_url: str,
     existing_thumbs: set[str],
     need: int,
-    timeout: float = 8.0,
+    timeout: float = 15.0,
 ) -> List[Dict[str, Any]]:
-    """Extract up to `need` image takes from a discovered video URL (YouTube frames or yt-dlp+ffmpeg)."""
+    """Extract up to `need` image takes from a video or reel URL (YouTube frames or yt-dlp+ffmpeg)."""
     if not video_url or not video_url.startswith("http") or need <= 0:
         return []
     vid = _youtube_video_id(video_url)
     if vid:
         found: List[Dict[str, Any]] = []
         for idx in (1, 2, 3):
-            thumb = f"https://i.ytimg.com/vi/{vid}/{idx}.jpg"
+            thumb = f"https://i.ytimg.com/vi/{vid}/hq{idx}.jpg"
             if thumb in existing_thumbs:
                 continue
             existing_thumbs.add(thumb)
@@ -218,40 +395,28 @@ def _extract_video_frame_takes(
                 break
         return found
 
+    if any(seg in video_url for seg in ("/posts/", "/photos/")):
+        return []
     yt_dlp = shutil.which("yt-dlp")
-    ffmpeg = shutil.which("ffmpeg")
-    if not yt_dlp or not ffmpeg:
+    if not yt_dlp or not shutil.which("ffmpeg"):
         return []
     try:
-        res = subprocess.run(
-            [yt_dlp, "-g", "--no-warnings", "--no-playlist", "-f", "mp4/best", video_url],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-        stream_url = next((ln.strip() for ln in (res.stdout or "").splitlines() if ln.strip().startswith("http")), "")
-        if not stream_url:
-            return []
-        found = []
-        for sec in (1, 3, 6):
-            if len(found) >= need:
-                break
-            ff = subprocess.run(
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_tpl = str(Path(tmpdir) / "vid.%(ext)s")
+            subprocess.run(
                 [
-                    ffmpeg, "-y", "-ss", str(sec), "-i", stream_url,
-                    "-frames:v", "1", "-vf", "scale=320:-1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+                    yt_dlp, "--no-warnings", "--playlist-items", "1",
+                    "-f", "mp4/best", "--max-filesize", "50M", "-o", out_tpl, video_url,
                 ],
                 capture_output=True,
+                text=True,
                 timeout=timeout,
                 check=False,
             )
-            if ff.returncode == 0 and ff.stdout:
-                data_uri = f"data:image/jpeg;base64,{base64.b64encode(ff.stdout).decode('ascii')}"
-                if data_uri not in existing_thumbs:
-                    existing_thumbs.add(data_uri)
-                    found.append({"title": "", "url": video_url, "thumbnail_url": data_uri, "views": 0})
-        return found
+            vid_file = next((p for p in Path(tmpdir).glob("vid.*") if p.is_file() and not p.name.endswith(".part")), None)
+            if not vid_file:
+                return []
+            return _extract_frames_from_file(vid_file, video_url, existing_thumbs, need)
     except Exception:
         return []
 
@@ -263,21 +428,40 @@ def _fetch_channel_top_videos(
     need: int,
     video_urls: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
-    """Extract up to `need` images from the creator's discovered videos first, falling back to channel HTML."""
+    """Extract up to `need` images from discovered videos/posts, falling back to channel HTML."""
     if not url or not url.startswith("http") or need <= 0:
         return []
     found: List[Dict[str, Any]] = []
-    seen = set(existing_thumbs)
-    if video_urls:
-        for v_url in video_urls:
+    seen = {_thumb_dedupe_key(t) for t in existing_thumbs if _is_renderable_thumb(t)}
+    is_yt = platform == "youtube" or "youtube.com" in url
+    channel_norm = url.rstrip("/")
+
+    for v_url in (video_urls or []):
+        if len(found) >= need:
+            break
+        if v_url.rstrip("/") == channel_norm:
+            continue
+        found.extend(_extract_video_frame_takes(v_url, seen, need - len(found)))
+
+    if len(found) < need and (platform in ("tiktok", "facebook") or "tiktok.com" in url or "facebook.com" in url):
+        found.extend(_extract_reel_takes_via_glasser(url, platform, seen, need - len(found)))
+
+    if len(found) < need and not is_yt:
+        for v_url in (video_urls or []):
             if len(found) >= need:
                 break
-            takes = _extract_video_frame_takes(v_url, seen, need - len(found))
-            found.extend(takes)
+            if not any(seg in v_url for seg in ("/posts/", "/photos/")):
+                continue
+            try:
+                req = urllib.request.Request(v_url, headers={"User-Agent": "facebookexternalhit/1.1"})
+                with urllib.request.urlopen(req, timeout=4.0) as resp:
+                    html = resp.read(65_536).decode("utf-8", errors="ignore")
+                found.extend(_parse_top_videos_from_html(html, v_url, False, seen, need - len(found)))
+            except Exception:
+                pass
 
     if len(found) < need:
-        is_yt = platform == "youtube" or "youtube.com" in url
-        target_url = url.rstrip("/")
+        target_url = channel_norm
         if is_yt and not target_url.endswith(("/videos", "/shorts")):
             target_url = f"{target_url}/videos"
         try:
@@ -295,7 +479,7 @@ def _merge_top_videos(
     primary: List[Dict[str, Any]],
     extra: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """Merge video dicts, keeping up to 3 with distinct non-empty thumbnail_url first."""
+    """Merge video dicts, keeping up to 3 with distinct renderable thumbnail_url first."""
     with_thumb: List[Dict[str, Any]] = []
     without_thumb: List[Dict[str, Any]] = []
     seen_thumbs: set[str] = set()
@@ -303,9 +487,10 @@ def _merge_top_videos(
         if not isinstance(v, dict):
             continue
         thumb = str(v.get("thumbnail_url") or "").strip()
-        if thumb:
-            if thumb not in seen_thumbs:
-                seen_thumbs.add(thumb)
+        if _is_renderable_thumb(thumb):
+            key = _thumb_dedupe_key(thumb)
+            if key not in seen_thumbs:
+                seen_thumbs.add(key)
                 with_thumb.append(v)
         else:
             without_thumb.append(v)
@@ -325,13 +510,22 @@ def _enrich_creator_top_videos(creators: List[Dict[str, Any]]) -> None:
         cached_vids = cached_map.get(url) or []
         if cached_vids:
             cur = _merge_top_videos(cur, cached_vids)
-            c["top_videos"] = cur
-        existing_thumbs = {str(v.get("thumbnail_url") or "").strip() for v in cur if v.get("thumbnail_url")}
+        for v in cur:
+            t = str(v.get("thumbnail_url") or "").strip()
+            if "lookaside.fbsbx.com" in t or "-sign.tiktokcdn" in t or ".fbcdn.net" in t or "i.ytimg.com/vi/" in t:
+                v["thumbnail_url"] = _inline_thumb_url(t)
+        cur = _merge_top_videos(cur, [])
+        c["top_videos"] = cur
+        existing_thumbs = {
+            str(v.get("thumbnail_url") or "").strip()
+            for v in cur
+            if _is_renderable_thumb(str(v.get("thumbnail_url") or ""))
+        }
         need = 3 - len(existing_thumbs)
         if need > 0 and url.startswith("http"):
             needing.append((c, existing_thumbs, need))
         elif existing_thumbs and len(existing_thumbs) > len(cached_vids) and url.startswith("http"):
-            cache_writes.append((url, [v for v in cur if v.get("thumbnail_url")][:3]))
+            cache_writes.append((url, [v for v in cur if _is_renderable_thumb(str(v.get("thumbnail_url") or ""))][:3]))
 
     if needing:
         with ThreadPoolExecutor(max_workers=min(5, len(needing))) as pool:
@@ -350,7 +544,7 @@ def _enrich_creator_top_videos(creators: List[Dict[str, Any]]) -> None:
                 if extra:
                     cur = [v for v in (c.get("top_videos") or []) if isinstance(v, dict)]
                     c["top_videos"] = _merge_top_videos(cur, extra)
-                with_thumb = [v for v in (c.get("top_videos") or []) if isinstance(v, dict) and v.get("thumbnail_url")]
+                with_thumb = [v for v in (c.get("top_videos") or []) if isinstance(v, dict) and _is_renderable_thumb(str(v.get("thumbnail_url") or ""))]
                 if with_thumb and len(with_thumb) > len(cached_map.get(url) or []):
                     cache_writes.append((url, with_thumb[:3]))
 

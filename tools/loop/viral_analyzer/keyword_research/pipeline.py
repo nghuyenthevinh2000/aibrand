@@ -293,6 +293,16 @@ def run_viral_video_search(
         c for c in creators
         if (c.get("url") or "").strip().startswith("http") and _safe_int(c.get("followers")) > 0
     ]
+    by_plat: Dict[str, List[Dict[str, Any]]] = {}
+    for c in creators:
+        by_plat.setdefault(str(c.get("platform") or "web"), []).append(c)
+    buckets = list(by_plat.values())
+    creators = [
+        buckets[b_idx][i]
+        for i in range(max((len(b) for b in buckets), default=0))
+        for b_idx in range(len(buckets))
+        if i < len(buckets[b_idx])
+    ]
     total_creators = len(creators)
     followers_by_url = {c["url"]: c["followers"] for c in creators}
     filtered_reels: List[Dict[str, Any]] = []
@@ -368,6 +378,7 @@ def run_viral_video_search(
         "hashtags": top_hashtags,
         "reels": all_videos,
         "creators": creators,
+        "total_creators": len(creators),
         "source_breakdown": source_breakdown,
         "error": errors[0]["message"] if (errors and not all_videos) else None,
         "notice": notice,

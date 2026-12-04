@@ -608,6 +608,7 @@ def _process_sheet_inner(
         reels=len(reels),
         pool_distribution=pool_distribution,
         source_breakdown=source_breakdown,
+        **({"total_creators": len(creators)} if job_kind == "keyword" else {}),
     )
 
     cost_summary = cscope.to_dict() if cscope is not None else {}

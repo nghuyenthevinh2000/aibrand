@@ -857,9 +857,9 @@ const Home: React.FC = () => {
   }
 
   async function fetchHistory() {
-    if (!user) return [];
     try {
-      const data = await apiJson<{ ok: boolean; jobs: JobSummary[] }>('/api/jobs');
+      const endpoint = user ? '/api/jobs' : '/api/brand-scout';
+      const data = await apiJson<{ ok: boolean; jobs: JobSummary[] }>(endpoint);
       const jobs = data.jobs || [];
       setHistory(jobs);
       return jobs;
@@ -947,7 +947,16 @@ const Home: React.FC = () => {
     library(path, JSON.stringify(payload), { 'Content-Type': 'application/json' }, success, options);
 
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady) return;
+    if (!user) {
+      fetchHistory().then((jobs) => {
+        const activeRunning = jobs.find((j) => !TERMINAL.has(j.status));
+        const storedId = query.get('job_id') || readString(STORAGE_KEYS.activeJobId);
+        const targetId = storedId || activeRunning?.id;
+        if (targetId) selectJob(targetId);
+      });
+      return;
+    }
     let ignore = false;
     setNotice(null);
     setError(null);
@@ -1059,9 +1068,10 @@ const Home: React.FC = () => {
       return;
     }
     let stopped = false;
+    const isShared = query.get('share') === '1';
     const tick = async () => {
       try {
-        const data = await apiJson<Job>(`/api/jobs/${jobId}`);
+        const data = await apiJson<Job>(`/api/jobs/${jobId}${isShared ? '?share=1' : ''}`);
         if (stopped) return;
         setJob(data);
         if (TERMINAL.has(data.status)) {
@@ -1155,7 +1165,7 @@ const Home: React.FC = () => {
     kind: JobKind = 'profile',
     opts?: { background?: boolean; label?: string },
   ) {
-    if (!user && kind !== 'keyword') {
+    if (!user && (kind !== 'keyword' || history.some((j) => (j.job_kind ?? 'profile') === 'keyword'))) {
       setShowAuthModal(true);
       return;
     }
@@ -1169,7 +1179,7 @@ const Home: React.FC = () => {
     try {
       const params = new URLSearchParams({ job_kind: kind });
       if (isTranscribe) params.set('transcribe', '1');
-      const endpoint = `/api/jobs?${params.toString()}`;
+      const endpoint = user ? `/api/jobs?${params.toString()}` : '/api/brand-scout';
       const payload = { sheets: selected.map((t) => ({ name: t.name, targets: t.targets })) };
       const data = await apiJson<Job>(endpoint, {
         method: 'POST',
@@ -1184,6 +1194,9 @@ const Home: React.FC = () => {
       }
       fetchHistory();
     } catch (err) {
+      if (!user && (err as { status?: number })?.status === 401) {
+        setShowAuthModal(true);
+      }
       if (background) {
         setNotice({ type: 'error', text: errorText(err) });
       } else {

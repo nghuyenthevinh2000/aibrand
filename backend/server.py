@@ -95,7 +95,11 @@ def _limit_guest_keyword_job(job: Dict[str, Any]) -> None:
             if (c.get("relevance") or "").lower() != "off_topic"
             and (c.get("relevance_score") is None or int(c["relevance_score"]) > 50)
         ]
-        total = max(int(sheet.get("total_creators") or 0), len(relevant))
+        total = (
+            len(relevant)
+            if sheet.get("status") == "completed"
+            else max(int(sheet.get("total_creators") or 0), len(relevant))
+        )
         if total > GUEST_KEYWORD_CHANNEL_LIMIT or len(relevant) > GUEST_KEYWORD_CHANNEL_LIMIT:
             sheet["creators"] = relevant[:GUEST_KEYWORD_CHANNEL_LIMIT]
             sheet["total_creators"] = total
@@ -200,10 +204,12 @@ class Handler(BaseHTTPRequestHandler):
             return value
         return f"ip-{self.client_address[0]}"
 
+    _TEMP_USER_RE = re.compile(r"user-\d{12}")
+
     def _temp_user_id(self) -> Optional[str]:
-        """Extract temporary guest user ID (`user-<timestamp>`) from X-Temp-User-Id header."""
+        """Extract browser-signature temp user ID (`user-<12-digits>`) from X-Temp-User-Id header."""
         raw = (self.headers.get("X-Temp-User-Id") or "").strip()
-        return raw if re.fullmatch(r"user-\d{10,16}", raw) else None
+        return raw if self._TEMP_USER_RE.fullmatch(raw) else None
 
     def _user_id(self) -> Optional[str]:
         """Extract authenticated user ID from Authorization Bearer token (JWT payload) or X-User-Id header."""
@@ -386,6 +392,11 @@ class Handler(BaseHTTPRequestHandler):
             jobs = STORE.list_jobs(user_id=user_id)
             _json(self, 200, {"ok": True, "jobs": jobs})
             return
+        if parsed.path == "/api/brand-scout":
+            user_id = self._user_id() or f"guest:{self._client_id()}"
+            jobs = STORE.list_jobs(user_id=user_id)
+            _json(self, 200, {"ok": True, "jobs": jobs})
+            return
         match = re.fullmatch(r"/api/jobs/([a-f0-9]+)", parsed.path)
         if match:
             auth_user_id = self._user_id()
@@ -396,10 +407,18 @@ class Handler(BaseHTTPRequestHandler):
                 if guest_job:
                     STORE.claim_guest_job(match.group(1), guest_user_id, auth_user_id)
                     job = guest_job
+            is_shared = parse_qs(parsed.query).get("share") == ["1"]
+            if not job and is_shared and auth_user_id:
+                if STORE.claim_any_guest_job(match.group(1), auth_user_id):
+                    job = STORE.snapshot(match.group(1), user_id=auth_user_id)
+            if not job and is_shared:
+                shared_job = STORE.snapshot(match.group(1))
+                if shared_job:
+                    job = {**shared_job, "logs": []}
             if not job:
                 _json(self, 404, {"error": "Không tìm thấy job phân tích hoặc bạn không có quyền truy cập."})
                 return
-            if not auth_user_id and job.get("job_kind") == "keyword":
+            if not auth_user_id and not is_shared and job.get("job_kind") == "keyword":
                 _limit_guest_keyword_job(job)
             _json(self, 200, job)
             return
@@ -1047,16 +1066,23 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 _json(self, 400, {"error": str(exc)})
             return
-        if parsed.path == "/api/jobs":
+        if parsed.path == "/api/brand-scout":
             query = parse_qs(parsed.query)
-            job_kind = (query.get("job_kind") or ["profile"])[0].strip() or "profile"
+            query["job_kind"] = ["keyword"]
             user_id = self._user_id()
             if not user_id:
-                if job_kind != "keyword":
-                    _json(self, 401, {"error": "Yêu cầu đăng nhập để tạo job phân tích."})
-                    return
                 user_id = f"guest:{self._client_id()}"
+                if STORE.list_jobs(user_id=user_id):
+                    _json(self, 401, {"error": "Bạn đã dùng hết 1 lượt dùng thử miễn phí. Đăng nhập để tiếp tục."})
+                    return
             self._create_job(query, user_id=user_id)
+            return
+        if parsed.path == "/api/jobs":
+            user_id = self._user_id()
+            if not user_id:
+                _json(self, 401, {"error": "Yêu cầu đăng nhập để tạo job phân tích."})
+                return
+            self._create_job(parse_qs(parsed.query), user_id=user_id)
             return
         match = re.fullmatch(r"/api/jobs/([a-f0-9]+)/cancel", parsed.path)
         if match:
@@ -1172,7 +1198,7 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
                 raw_temp = str(body.get("temp_user_id") or self._temp_user_id() or "").strip()
-                if not re.fullmatch(r"user-\d{10,16}", raw_temp):
+                if not self._TEMP_USER_RE.fullmatch(raw_temp):
                     _json(self, 400, {"error": "Invalid temp_user_id"})
                     return
                 prof = USER_PROFILE_STORE.claim_temp_profile(raw_temp, user_id)

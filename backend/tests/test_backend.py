@@ -1687,8 +1687,8 @@ class BackendTests(unittest.TestCase):
             thumbs,
             [
                 "https://i.ytimg.com/vi/vid00000001/hqdefault.jpg",
-                "https://i.ytimg.com/vi/vid00000001/1.jpg",
-                "https://i.ytimg.com/vi/vid00000001/2.jpg",
+                "https://i.ytimg.com/vi/vid00000001/hq1.jpg",
+                "https://i.ytimg.com/vi/vid00000001/hq2.jpg",
             ],
         )
 
@@ -1987,7 +1987,7 @@ class BackendTests(unittest.TestCase):
             def end_headers(self):
                 pass
 
-        temp_id = "user-1700000000000"
+        temp_id = "user-123456789012"
         real_uid = "real_uid_claim_test"
 
         # 1. Temp user saves liked_brands via /api/user/profile and creator via /api/sources/topics
@@ -2184,9 +2184,9 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(
             [t["thumbnail_url"] for t in takes],
             [
-                "https://i.ytimg.com/vi/abcDEF12345/1.jpg",
-                "https://i.ytimg.com/vi/abcDEF12345/2.jpg",
-                "https://i.ytimg.com/vi/abcDEF12345/3.jpg",
+                "https://i.ytimg.com/vi/abcDEF12345/hq1.jpg",
+                "https://i.ytimg.com/vi/abcDEF12345/hq2.jpg",
+                "https://i.ytimg.com/vi/abcDEF12345/hq3.jpg",
             ],
         )
 

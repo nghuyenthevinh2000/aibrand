@@ -145,59 +145,6 @@ export function BrandPanel(): React.ReactElement {
           </div>
         )}
       </div>
-      {(brand.liked_brands?.length ?? 0) > 0 && (
-        <div className="brand-point-card">
-          <span className="brand-point-name">
-            {t.brand.likedBrandsLabel} ({brand.liked_brands!.length}):
-          </span>
-          <p className="actor-field-hint actor-field-hint-compact">{t.brand.likedBrandsHint}</p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1)', marginTop: 'var(--space-1)' }}>
-            {brand.liked_brands!.map((item, idx) => {
-              const key = item.url || `${item.platform}:${item.handle || item.name}:${idx}`;
-              return (
-                <span
-                  key={key}
-                  className="badge"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}
-                >
-                  {item.url ? (
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ color: 'inherit', textDecoration: 'none' }}
-                    >
-                      {item.name}
-                    </a>
-                  ) : (
-                    <span>{item.name}</span>
-                  )}
-                  <button
-                    type="button"
-                    aria-label={t.brand.removeLikedBrandAria(item.name)}
-                    style={{
-                      border: 0,
-                      background: 'transparent',
-                      color: 'inherit',
-                      cursor: 'pointer',
-                      padding: 0,
-                      lineHeight: 1,
-                    }}
-                    onClick={() => {
-                      const nextLiked = brand.liked_brands!.filter((_, i) => i !== idx);
-                      const next = { ...brand, liked_brands: nextLiked };
-                      setBrand(next);
-                      saveBrand(next);
-                    }}
-                  >
-                    ✕
-                  </button>
-                </span>
-              );
-            })}
-          </div>
-        </div>
-      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
         <button type="button" className="primary small" onClick={() => saveBrand(brand, true)} disabled={saving}>
           {t.brand.saveBtn}

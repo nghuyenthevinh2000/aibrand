@@ -24,17 +24,17 @@ type JobResultProps = {
   onAnalyzeVideo?: (topic: Topic) => void;
 };
 
-type RunningStage = 'collect' | 'transcript' | 'acp';
+type RunningStage = 'collect' | 'transcript' | 'research';
 type StageRange = [number, number];
 
 const STAGE_RANGES: Record<JobKind, Partial<Record<RunningStage, StageRange>>> = {
-  profile: { collect: [0.05, 0.7], acp: [0.7, 0.95] },
-  keyword: { collect: [0.05, 0.7], acp: [0.7, 0.95] },
-  hashtag: { collect: [0.05, 0.7], acp: [0.7, 0.95] },
-  reel: { collect: [0.05, 0.2], transcript: [0.2, 0.55], acp: [0.55, 0.95] },
+  profile: { collect: [0.05, 0.7], research: [0.7, 0.95] },
+  keyword: { collect: [0.05, 0.25], research: [0.25, 0.95] },
+  hashtag: { collect: [0.05, 0.7], research: [0.7, 0.95] },
+  reel: { collect: [0.05, 0.2], transcript: [0.2, 0.55], research: [0.55, 0.95] },
 };
 
-const ACP_STAGE_RE =
+const RESEARCH_STAGE_RE =
   /\bACP\b|harness|Phân tích hình ảnh|Đã phân tích hình ảnh|Đã trích xuất transcript|Không tìm thấy transcript|Hoàn tất:\s*\d+\s*reel/i;
 const TRANSCRIPT_STAGE_RE = /transcript|phụ đề|Đang xử lý|Tải video để phân tích|Đang phân tích Reel/i;
 
@@ -49,9 +49,9 @@ function detectSheetStage(sheet: Sheet, sheetLogs: { message: string }[], kind: 
     sheet.reels > 0 ||
     (sheet.topics && sheet.topics.length > 0) ||
     (sheet.creators && sheet.creators.length > 0) ||
-    sheetLogs.some((l) => ACP_STAGE_RE.test(l.message))
+    sheetLogs.some((l) => RESEARCH_STAGE_RE.test(l.message))
   ) {
-    return 'acp';
+    return 'research';
   }
   if (STAGE_RANGES[kind].transcript && sheetLogs.some((l) => TRANSCRIPT_STAGE_RE.test(l.message))) {
     return 'transcript';
@@ -97,14 +97,23 @@ function estimateRunningSheetFraction(
     const ratio = lastRatioSignal(trLogs);
     signal = Math.max(0.65 * (1 - Math.exp(-trLogs.length / 4)), 0.75 * ratio);
   } else {
-    const acpLogs = sheetLogs.filter((l) =>
+    const researchLogs = sheetLogs.filter((l) =>
       /\bACP\b|harness|Phân tích hình ảnh|Đã phân tích hình ảnh|Agent đã trả về/i.test(l.message),
     );
-    signal = 0.55 * (1 - Math.exp(-acpLogs.length / 3));
-    if ((sheet.topics && sheet.topics.length > 0) || (sheet.creators && sheet.creators.length > 0)) {
-      signal = Math.max(signal, 0.82);
+    if (kind === 'keyword') {
+      const analyzedRatio =
+        sheet.total_creators && sheet.total_creators > 0
+          ? Math.min(1, (sheet.creators?.length ?? 0) / sheet.total_creators)
+          : 0;
+      signal = Math.max(0.25 * (1 - Math.exp(-researchLogs.length / 4)), analyzedRatio * 0.92);
+      tau = 120;
+    } else {
+      signal = 0.55 * (1 - Math.exp(-researchLogs.length / 3));
+      if ((sheet.topics && sheet.topics.length > 0) || (sheet.creators && sheet.creators.length > 0)) {
+        signal = Math.max(signal, 0.82);
+      }
+      tau = 35;
     }
-    tau = 35;
   }
 
   const withinStage = Math.min(1, signal + (1 - signal) * (1 - Math.exp(-ticksInStage / tau)));
@@ -187,6 +196,7 @@ export const JobResult: React.FC<JobResultProps> = ({
         return (
           <KeywordJobSheet
             key={sheet.slug}
+            jobId={job.id}
             sheet={sheet}
             index={index}
             blocked={blocked}

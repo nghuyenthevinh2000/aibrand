@@ -93,6 +93,17 @@ class JobStore:
                 (user_id, job_id, guest_user_id),
             )
 
+    def claim_any_guest_job(self, job_id: str, user_id: str) -> bool:
+        """Atomically transfer a job owned by any guest user to the first authenticated claimant."""
+        if not user_id or user_id.startswith("guest:"):
+            return False
+        with tx() as conn:
+            cur = conn.execute(
+                "UPDATE jobs SET user_id = %s WHERE id = %s AND LEFT(user_id, 6) = 'guest:' RETURNING id",
+                (user_id, job_id),
+            )
+            return cur.fetchone() is not None
+
     def claim(self, max_per_client: int = 5) -> Optional[Dict[str, Any]]:
         """Atomically take the oldest queued job whose user/client is under its running limit, and mark it running."""
         with tx() as conn:

@@ -610,12 +610,10 @@ describe('Analysis results rendering', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Original: gyno conditions')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Dr YT/i })).toHaveAttribute('href', 'https://www.youtube.com/@dryt');
     });
 
-    expect(screen.getByText('Abbr: gynecomastia')).toBeInTheDocument();
-    expect(screen.getByText('VI: nữ hóa tuyến vú')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Dr YT/i })).toHaveAttribute('href', 'https://www.youtube.com/@dryt');
+    expect(document.querySelector('.mode-keyword .keyword-meta > .pools')).toBeNull();
     expect(screen.getByText('120K followers')).toBeInTheDocument();
     expect(screen.queryByText('direct')).not.toBeInTheDocument();
     expect(screen.queryByText(/Off Topic Creator/)).not.toBeInTheDocument();
@@ -1561,21 +1559,24 @@ describe('Analysis results rendering', () => {
     expect(activeCard.querySelectorAll('img')).toHaveLength(3);
     expect(screen.getByText('1 / 2')).toBeInTheDocument();
 
-    // Swipe right (Like) on Glow Lab -> saves to /api/user/profile brand.liked_brands
+    // Swipe right (Like) on Glow Lab -> saves to Library (/api/sources/topics) only, not Brand Profile
     fireEvent.click(screen.getByRole('button', { name: 'Thích' }));
 
     await waitFor(() => {
       expect(screen.getByRole('link', { name: /Derm Daily/i })).toBeInTheDocument();
       expect(screen.getByText('2 / 2')).toBeInTheDocument();
+      const topicPosts = fetchSpy.mock.calls.filter(([input, init]) => {
+        const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+        return url.includes('/api/sources/topics') && init?.method === 'POST';
+      });
+      expect(topicPosts.length).toBeGreaterThanOrEqual(1);
+      const lastBody = JSON.parse(String(topicPosts[topicPosts.length - 1][1]?.body || '{}'));
+      expect(lastBody.url).toBe('https://www.youtube.com/@glowlab');
       const profilePosts = fetchSpy.mock.calls.filter(([input, init]) => {
         const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
         return url.includes('/api/user/profile') && init?.method === 'POST';
       });
-      expect(profilePosts.length).toBeGreaterThanOrEqual(1);
-      const lastBody = JSON.parse(String(profilePosts[profilePosts.length - 1][1]?.body || '{}'));
-      expect(lastBody.brand.liked_brands).toHaveLength(1);
-      expect(lastBody.brand.liked_brands[0].name).toBe('Glow Lab');
-      expect(lastBody.brand.liked_brands[0].thumbnails).toHaveLength(3);
+      expect(profilePosts).toHaveLength(0);
     });
 
     // Switch to Library tab and back to Analyzer tab -> unmounts & remounts CreatorSwipeDeck, preserving position (2 / 2, Derm Daily) and liked count
@@ -1589,7 +1590,7 @@ describe('Analysis results rendering', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Đã duyệt xong danh sách!')).toBeInTheDocument();
-      expect(screen.getByText('Đã lưu 1/2 kênh yêu thích vào Brand Profile.')).toBeInTheDocument();
+      expect(screen.getByText('Đã lưu 1/2 kênh yêu thích vào Thư viện.')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Phân tích 1 kênh đã thích/i })).toBeInTheDocument();
     });
   });
@@ -1683,7 +1684,7 @@ describe('Analysis results rendering', () => {
     const tempId = localStorage.getItem('aibrand_temp_user_id');
     expect(tempId).toMatch(/^user-\d{10,16}$/);
     expect(tempHeaders).toContain(tempId);
-    expect(savedPaths).toContain('/api/user/profile');
+    expect(savedPaths).not.toContain('/api/user/profile');
     expect(savedPaths).toContain('/api/sources/topics');
 
     fireEvent.click(screen.getByRole('button', { name: /Đăng ký \/ Đăng nhập để lưu/i }));
@@ -1700,12 +1701,6 @@ describe('Analysis results rendering', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
       const parsed = new URL(url, 'http://localhost');
-      if (parsed.pathname === '/api/brand-scout' && init?.method === 'POST') {
-        return new Response(
-          JSON.stringify({ ok: true, focus: 'cà phê đặc sản', model: 'auto', keywords: ['cà phê rang xay'] }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
       const guestJob = {
         id: 'guest_kw_1',
         job_kind: 'keyword',
@@ -1727,7 +1722,7 @@ describe('Analysis results rendering', () => {
         ],
         logs: [],
       };
-      if (parsed.pathname === '/api/jobs' && init?.method === 'POST') {
+      if (parsed.pathname === '/api/brand-scout' && init?.method === 'POST') {
         return new Response(JSON.stringify(guestJob), {
           status: 202,
           headers: { 'Content-Type': 'application/json' },
@@ -1761,7 +1756,7 @@ describe('Analysis results rendering', () => {
       const urls = fetchSpy.mock.calls.map(([u]) =>
         typeof u === 'string' ? u : u instanceof Request ? u.url : String(u),
       );
-      expect(urls.some((u) => u.includes('/api/jobs?job_kind=keyword'))).toBe(true);
+      expect(urls.some((u) => u.includes('/api/brand-scout'))).toBe(true);
       expect(screen.getByRole('tab', { name: 'Brand Scout' })).toHaveAttribute('aria-selected', 'true');
       expect(document.querySelector('#results-analysis .sheet.mode-keyword')).toBeInTheDocument();
       expect(document.querySelector('#brand-assistant > div.brand-scout-center')).toBeNull();
@@ -1859,9 +1854,8 @@ describe('Analysis results rendering', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText('35 kênh')).toBeInTheDocument();
-    expect(screen.getByText('1 / 35')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Miễn phí 30 · Đăng nhập xem 35' })).toBeInTheDocument();
+    expect(await screen.findByText('1 / 35')).toBeInTheDocument();
+    expect(document.querySelector('.keyword-subpanel-head button')).toBeNull();
 
     for (let i = 0; i < 30; i += 1) {
       fireEvent.click(screen.getByRole('button', { name: 'Bỏ qua' }));

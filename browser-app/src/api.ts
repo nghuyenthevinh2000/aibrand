@@ -5,43 +5,76 @@ import { getMessages } from './locales';
  * Browser-based API client for backend communication.
  * In dev mode, /api requests proxy to http://127.0.0.1:8765.
  */
-function clientId(): string {
-  let id = localStorage.getItem('aibrand-client-id');
-  if (!id) {
-    id = crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    localStorage.setItem('aibrand-client-id', id);
+function browserSignatureDigits(): string {
+  const nav = typeof navigator !== 'undefined' ? navigator : ({} as Partial<Navigator>);
+  const scr = typeof screen !== 'undefined' ? screen : ({} as Partial<Screen>);
+  let tz = '';
+  try {
+    tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    tz = '';
   }
-  return id;
+  let canvasSig = '';
+  if (!/jsdom/i.test(nav.userAgent || '')) {
+    try {
+      const c = document.createElement('canvas');
+      const ctx = c.getContext?.('2d');
+      if (ctx) {
+        ctx.textBaseline = 'top';
+        ctx.font = '14px sans-serif';
+        ctx.fillText('aibrand-sig', 2, 2);
+        canvasSig = c.toDataURL().slice(-64);
+      }
+    } catch {
+      canvasSig = '';
+    }
+  }
+  const raw = [
+    nav.userAgent || '',
+    nav.language || '',
+    (nav.languages || []).join(','),
+    nav.platform || '',
+    String(nav.hardwareConcurrency || ''),
+    String(nav.maxTouchPoints || ''),
+    `${scr.width || 0}x${scr.height || 0}x${scr.colorDepth || 0}`,
+    tz,
+    canvasSig,
+  ].join('|');
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ch, 0x85ebca6b) >>> 0;
+  }
+  const combined = BigInt(h1) * 4294967296n + BigInt(h2);
+  const num = 100000000000n + (combined % 900000000000n);
+  return num.toString();
+}
+
+function clientId(): string {
+  return `user-${browserSignatureDigits()}`;
 }
 
 export const TEMP_USER_ID_KEY = 'aibrand_temp_user_id';
-const TEMP_USER_TTL_MS = 30 * 60 * 1000;
 
 export function getTempUserId(): string | null {
   try {
     const id = localStorage.getItem(TEMP_USER_ID_KEY);
-    if (!id || !/^user-\d{10,16}$/.test(id)) return null;
-    const ts = Number(id.slice('user-'.length));
-    if (Number.isFinite(ts) && Date.now() - ts > TEMP_USER_TTL_MS) {
-      localStorage.removeItem(TEMP_USER_ID_KEY);
-      return null;
-    }
-    return id;
+    return id && /^user-\d{12}$/.test(id) ? id : null;
   } catch {
     return null;
   }
 }
 
 export function ensureTempUserId(): string {
-  const existing = getTempUserId();
-  if (existing) return existing;
-  const created = `user-${Date.now()}`;
+  const id = `user-${browserSignatureDigits()}`;
   try {
-    localStorage.setItem(TEMP_USER_ID_KEY, created);
+    localStorage.setItem(TEMP_USER_ID_KEY, id);
   } catch {
     // ignore storage errors
   }
-  return created;
+  return id;
 }
 
 export function clearTempUserId(): void {

@@ -433,7 +433,7 @@ export const en: LocaleMessages = {
       outline: 'Outline',
     },
     keywordResult: {
-      creatorsHeading: 'Creators',
+      creatorsHeading: 'Swipe right to shape your own Brand style',
       creatorsCount: (count: number) => `${count} creators`,
       addedAllCreatorsAria: 'All creators added',
       addAllCreatorsAria: 'Add all creators',
@@ -467,6 +467,7 @@ export const en: LocaleMessages = {
       swipeAnalyzeLikedBtn: (count: number) => `Analyze ${count} liked channels`,
       swipeResetBtn: 'Swipe again',
       swipeTopVideoFallback: 'Top video',
+      relevanceLabel: 'Relevance',
       swipeAuthPrompt: (count: number) =>
         `Sign up or log in to save ${count} liked creators to your permanent account.`,
       swipeAuthBtn: 'Sign up / Log in to save',

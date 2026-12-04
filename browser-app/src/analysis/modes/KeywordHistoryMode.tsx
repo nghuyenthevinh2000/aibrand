@@ -578,7 +578,7 @@ const CreatorSwipeDeck: React.FC<{
                         : 'is-low'
                   }`}
                 >
-                  <span className="creator-rel-label">Độ liên quan</span>
+                  <span className="creator-rel-label">{km.relevanceLabel}</span>
                   <span>{activeCreator.relevance_score}/100</span>
                 </span>
               )}

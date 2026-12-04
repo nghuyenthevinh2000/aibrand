@@ -437,7 +437,7 @@ export const vi = {
       outline: 'Dàn ý triển khai',
     },
     keywordResult: {
-      creatorsHeading: 'Kênh (Creators)',
+      creatorsHeading: 'Quẹt phải để định hình gu Brand của riêng bạn',
       creatorsCount: (count: number): string => `${count} kênh`,
       addedAllCreatorsAria: 'Đã thêm tất cả kênh',
       addAllCreatorsAria: 'Thêm tất cả kênh',
@@ -471,6 +471,7 @@ export const vi = {
       swipeAnalyzeLikedBtn: (count: number): string => `Phân tích ${count} kênh đã thích`,
       swipeResetBtn: 'Quẹt lại từ đầu',
       swipeTopVideoFallback: 'Video nổi bật',
+      relevanceLabel: 'Độ liên quan',
       swipeAuthPrompt: (count: number): string =>
         `Đăng ký hoặc đăng nhập để lưu ${count} creator đã thích vào tài khoản của bạn.`,
       swipeAuthBtn: 'Đăng ký / Đăng nhập để lưu',

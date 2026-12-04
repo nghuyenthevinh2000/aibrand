@@ -332,7 +332,7 @@ export const en: LocaleMessages = {
       scoutSubmit: 'Brand Scout',
       scoutLoading: 'Scouting…',
       scoutError: 'Could not reach Brand Scout.',
-      tabLabel: 'Connect Assistant',
+      tabLabel: 'Connect Assistant to your favorite AI',
       historyTab: 'Analysis History',
       title: 'Connect Assistant',
       subtitle:

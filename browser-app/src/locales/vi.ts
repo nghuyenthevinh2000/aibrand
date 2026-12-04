@@ -336,7 +336,7 @@ export const vi = {
       scoutSubmit: 'Brand Scout',
       scoutLoading: 'Đang phân tích…',
       scoutError: 'Không thể kết nối Brand Scout.',
-      tabLabel: 'Tích hợp Trợ lý',
+      tabLabel: 'Tích hợp Trợ lý vào AI yêu thích',
       historyTab: 'Lịch sử phân tích',
       title: 'Tích hợp Trợ lý',
       subtitle:

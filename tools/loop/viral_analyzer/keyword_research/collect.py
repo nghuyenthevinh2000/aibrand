@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import base64
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -17,6 +18,7 @@ import urllib.request
 
 from tools.loop.agent import decisions
 from tools.loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
+from backend import blobs
 from backend.errors import ErrorAggregator, handle_glasser_error
 from tools.loop.viral_analyzer import cache, glasser, normalize, platforms, runtime
 from tools.loop.viral_analyzer.keyword_research import config
@@ -65,8 +67,29 @@ def _is_renderable_thumb(thumb: str) -> bool:
     )
 
 
+_THUMB_EXT = {
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+}
+
+
+def _save_thumb_blob(raw: bytes, ct: str) -> str:
+    """Store thumbnail bytes in object storage and return /api/thumb/ URL; fall back to data URI."""
+    ext = _THUMB_EXT.get(ct, "jpg")
+    mime = "image/jpeg" if ct == "image/jpg" else ct
+    key = f"{hashlib.sha256(raw).hexdigest()[:24]}.{ext}"
+    try:
+        blobs.put(f"thumbs/{key}", raw, content_type=mime)
+        return f"/api/thumb/{key}"
+    except Exception:
+        return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+
+
 def _inline_thumb_url(thumb: str, timeout: float = 4.0) -> str:
-    """Convert crawler-only (lookaside.fbsbx.com) or expiring (tiktokcdn/fbcdn) URLs into inline data URIs."""
+    """Convert crawler-only (lookaside.fbsbx.com) or expiring (tiktokcdn/fbcdn) URLs into stored blob URLs."""
     u = (thumb or "").strip()
     if not u or u.startswith("data:"):
         return u
@@ -84,7 +107,7 @@ def _inline_thumb_url(thumb: str, timeout: float = 4.0) -> str:
             ct = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
             raw = resp.read(524_288)
         if ct in ("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif") and raw:
-            return f"data:{ct};base64,{base64.b64encode(raw).decode('ascii')}"
+            return _save_thumb_blob(raw, ct)
     except Exception:
         pass
     return "" if (is_lookaside or is_expiring) else u
@@ -289,17 +312,17 @@ def _extract_frames_from_file(
             ff = subprocess.run(
                 [
                     ffmpeg, "-y", "-ss", str(sec), "-i", str(vid_file),
-                    "-frames:v", "1", "-vf", "scale=720:-1", "-q:v", "4", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+                    "-frames:v", "1", "-vf", "scale=480:-1", "-q:v", "5", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
                 ],
                 capture_output=True,
                 timeout=8.0,
                 check=False,
             )
             if ff.returncode == 0 and ff.stdout:
-                data_uri = f"data:image/jpeg;base64,{base64.b64encode(ff.stdout).decode('ascii')}"
-                if data_uri not in existing_thumbs:
-                    existing_thumbs.add(data_uri)
-                    found.append({"title": title, "url": video_url, "thumbnail_url": data_uri, "views": 0})
+                thumb_url = _save_thumb_blob(ff.stdout, "image/jpeg")
+                if thumb_url not in existing_thumbs:
+                    existing_thumbs.add(thumb_url)
+                    found.append({"title": title, "url": video_url, "thumbnail_url": thumb_url, "views": 0})
         except Exception:
             continue
     return found

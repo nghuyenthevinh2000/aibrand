@@ -13,6 +13,7 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+import gzip
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
@@ -148,8 +149,14 @@ def _log_line(line: str) -> None:
 
 def _json(handler: BaseHTTPRequestHandler, status: int, payload: Any) -> None:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    use_gzip = len(body) > 1024 and "gzip" in (handler.headers.get("Accept-Encoding") or "")
+    if use_gzip:
+        body = gzip.compress(body, compresslevel=1)
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
+    if use_gzip:
+        handler.send_header("Content-Encoding", "gzip")
+        handler.send_header("Vary", "Accept-Encoding")
     handler.send_header("Content-Length", str(len(body)))
     handler.send_header("Cache-Control", "no-store")
     handler._cors()
@@ -478,6 +485,24 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", media["mime"])
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "public, max-age=86400")
+            self._cors()
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        match = re.fullmatch(r"/api/thumb/([a-f0-9]+\.(?:jpg|png|webp|gif))", parsed.path)
+        if match:
+            fname = match.group(1)
+            ext = fname.rsplit(".", 1)[1]
+            mime = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}[ext]
+            try:
+                data = blobs.get(f"thumbs/{fname}")
+            except Exception:
+                _json(self, 404, {"error": "Thumbnail not found."})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
             self._cors()
             self.end_headers()
             self.wfile.write(data)

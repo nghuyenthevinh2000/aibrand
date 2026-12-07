@@ -1068,6 +1068,7 @@ const Home: React.FC = () => {
       return;
     }
     let stopped = false;
+    let timer: number | undefined;
     const isShared = query.get('share') === '1';
     const tick = async () => {
       try {
@@ -1090,13 +1091,16 @@ const Home: React.FC = () => {
           return;
         }
         selectJob(null);
+      } finally {
+        if (!stopped) {
+          timer = window.setTimeout(tick, 1500);
+        }
       }
     };
     tick();
-    const timer = window.setInterval(() => (stopped ? window.clearInterval(timer) : tick()), 1500);
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId, authReady, user?.uid]);

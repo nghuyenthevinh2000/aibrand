@@ -191,6 +191,7 @@ class DmPollerService:
         self.reply_user = reply_user
         self.renew_interval_sec = renew_interval_sec
         self.last_renewed_at = time.time()
+        self.last_token_check_at = 0.0
         self._profile_store: Optional[SocialProfileStore] = None
         self.seen_message_ids: set[str] = set()
         self.started_at = datetime.now(timezone.utc)
@@ -392,7 +393,8 @@ class DmPollerService:
         app_id = os.environ.get("FACEBOOK_APP_ID")
         app_secret = os.environ.get("FACEBOOK_APP_SECRET")
 
-        if not should_renew and self.access_token:
+        if not should_renew and self.access_token and (now - self.last_token_check_at) >= 86400:
+            self.last_token_check_at = now
             debug = debug_token_expiry(self.access_token, app_id=app_id, app_secret=app_secret)
             expires_at = debug.get("expires_at", 0)
             if expires_at and expires_at > 0 and (expires_at - now) <= (10 * 86400):

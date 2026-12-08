@@ -86,8 +86,10 @@ class DmServiceTests(unittest.TestCase):
 
         service = DmPollerService(page_id="123", access_token="old_token", renew_interval_sec=50 * 86400)
 
-        # 1. Immediate call should not renew
+        # 1. Immediate call should not renew, and second call within 24h should not hit debug_token again
         self.assertFalse(service.check_and_renew_token())
+        self.assertFalse(service.check_and_renew_token())
+        self.assertEqual(mock_debug.call_count, 1)
         self.assertEqual(service.access_token, "old_token")
 
         # 2. Advance time beyond 50 days

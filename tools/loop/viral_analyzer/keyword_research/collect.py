@@ -199,7 +199,7 @@ def _fetch_channel_public_info(
         try:
             req = urllib.request.Request(target_url, headers=headers)
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read() if is_yt and need_videos == 0 else resp.read(read_limit)
+                raw = resp.read() if is_yt else resp.read(read_limit)
             html = raw.decode("utf-8", errors="ignore")
             count = _parse_followers_from_html(html, is_yt)
             if count > 0 or need_videos > 0:

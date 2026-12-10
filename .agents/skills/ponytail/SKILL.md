@@ -34,7 +34,7 @@ Switch: `/ponytail lite|full|ultra`.
 Stop at the first rung that holds:
 
 1. **Does this need to exist at all?** Speculative need = skip it, say so in one line. (YAGNI)
-2. **Already in this codebase?** A helper, util, type, or pattern that already lives here → reuse it. Look before you write; re-implementing what's a few files over is the most common slop.
+2. **Already in this codebase?** A helper, util, type, or pattern that already lives here → reuse it directly. Look before you write; if a similar helper exists that doesn't quite fit, **improve/extend that existing function** (keeping callers intact) instead of writing a wrapper or duplicate.
 3. **Stdlib does it?** Use it. (e.g. Python stdlib `ThreadingHTTPServer` to preview/serve local sites and tunnels with zero npm/vite/nginx bloat — see `references/local-website-deployment.md`).
 4. **Native platform feature covers it?** `<input type="date">` over a picker lib, CSS over JS, DB constraint over app code.
 5. **Already-installed dependency solves it?** Use it. Never add a new one for what a few lines can do.
@@ -55,6 +55,7 @@ every sibling caller still broken. Fix it once, where all callers route through.
 
 ## Rules
 
+- Reuse or extend, never wrap: when an existing helper almost fits, upgrade the existing function instead of adding a wrapper or parallel helper.
 - No unrequested abstractions: no interface with one implementation, no factory for one product, no config for a value that never changes.
 - No boilerplate, no scaffolding "for later", later can scaffold for itself.
 - Deletion over addition. Boring over clever, clever is what someone decodes at 3am.

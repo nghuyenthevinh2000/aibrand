@@ -10,8 +10,8 @@ from pathlib import Path
 import re
 import sys
 
-from tools.loop import storage
-from tools.loop.viral_analyzer.keyword_research import config as hc
+from loop import storage
+from loop.viral_analyzer.keyword_research import config as hc
 
 
 RESPONSE_TEMPLATE = {

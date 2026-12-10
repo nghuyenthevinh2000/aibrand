@@ -29,7 +29,7 @@ if _project_root not in sys.path:
 from tools.common.cli_support import JsonArgumentParser, emit_error, emit_success
 from tools.common.config import load_environment
 from tools.common.errors import AgentError
-from tools.loop.viral_analyzer.platforms import (
+from loop.viral_analyzer.platforms import (
     REEL_PATTERNS,
     canonicalize_reel_url as _canonicalize_reel_url,
     resolve_short_url,

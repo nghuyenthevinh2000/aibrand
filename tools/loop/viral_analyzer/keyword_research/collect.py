@@ -16,13 +16,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, urlparse
 import urllib.request
 
-from tools.loop.agent import decisions
-from tools.loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
-from backend import blobs
-from backend.errors import ErrorAggregator, handle_glasser_error
-from tools.loop.viral_analyzer import cache, glasser, normalize, platforms, runtime
-from tools.loop.viral_analyzer.keyword_research import config
-from tools.loop.viral_analyzer.keyword_research import prompt as prompt_lib
+from loop.agent import decisions
+from loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
+from loop.errors import ErrorAggregator, handle_glasser_error
+from loop.viral_analyzer import cache, glasser, normalize, platforms, runtime
+from loop.viral_analyzer.keyword_research import config
+from loop.viral_analyzer.keyword_research import prompt as prompt_lib
 
 
 def _channel_fetch_headers(url: str, is_yt: bool) -> Dict[str, str]:
@@ -82,10 +81,11 @@ def _save_thumb_blob(raw: bytes, ct: str) -> str:
     mime = "image/jpeg" if ct == "image/jpg" else ct
     key = f"{hashlib.sha256(raw).hexdigest()[:24]}.{ext}"
     try:
-        blobs.put(f"thumbs/{key}", raw, content_type=mime)
-        return f"/api/thumb/{key}"
+        if runtime.put_blob(f"thumbs/{key}", raw, mime):
+            return f"/api/thumb/{key}"
     except Exception:
-        return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+        pass
+    return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
 
 def _inline_thumb_url(thumb: str, timeout: float = 4.0) -> str:
@@ -585,7 +585,7 @@ def _run_agent_prompt(
     timeout_sec: float = 30.0,
     mode: Optional[str] = None,
 ) -> Optional[str]:
-    """Run a single agent prompt via `ctx.agent_runner` or `tools.loop.agent` (`acp` or `cloud`)."""
+    """Run a single agent prompt via `ctx.agent_runner` or `loop.agent` (`acp` or `cloud`)."""
     if ctx is not None and ctx.agent_runner is not None:
         return ctx.agent_runner(prompt)
     resolved_mode = resolve_effective_agent_mode(mode, agent_id)

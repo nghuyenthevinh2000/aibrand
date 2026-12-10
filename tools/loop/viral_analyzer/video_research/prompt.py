@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from backend.video_engine import get_video_duration
-from tools.loop.viral_analyzer.platforms import fallback_video_url
+from loop.viral_analyzer.platforms import fallback_video_url
+
+
+def get_video_duration(*_args: Any) -> int:
+    """Return video duration enforced by VIDEO_GENERATION_DURATION (default 15)."""
+    try:
+        return int(os.environ.get("VIDEO_GENERATION_DURATION", 15))
+    except (ValueError, TypeError):
+        return 15
 
 
 def resolve_language(language: Optional[str] = None) -> str:
@@ -88,19 +96,136 @@ def _reel_digest(reels: List[Dict[str, Any]], limit: int = 12, language: Optiona
 
 
 def _normalize_actor(actor_profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    raw = dict(actor_profile or {})
+    raw_gender = str(raw.get("gender") or "male").strip().lower()
+    gender = "female" if raw_gender in ("female", "nữ", "nu", "woman") else "male"
     try:
-        from backend.user_profile import normalize_actor_profile
+        age = int(raw.get("age", 28))
+    except (ValueError, TypeError):
+        age = 28
+    if age < 10 or age > 100:
+        age = 28
+    raw_tone = str(raw.get("voice_tone") or "Bắc").strip()
+    tone_lower = raw_tone.lower()
+    if tone_lower in ("bắc", "bac", "north", "northern"):
+        tone = "Bắc"
+    elif tone_lower in ("nam", "south", "southern"):
+        tone = "Nam"
+    elif tone_lower in ("trung", "central"):
+        tone = "Trung"
+    else:
+        tone = "Bắc" if tone_lower in ("natural", "") else raw_tone[:50]
+    return {
+        "gender": gender,
+        "age": age,
+        "name": str(raw.get("name") or "").strip()[:100],
+        "voice_tone": tone,
+    }
 
-        return normalize_actor_profile(actor_profile)
-    except ImportError:
-        raw = dict(actor_profile or {})
-        raw_gender = str(raw.get("gender") or "male").strip().lower()
-        return {
-            "gender": "female" if raw_gender in ("female", "nữ", "nu", "woman") else "male",
-            "age": int(raw.get("age", 28)) if str(raw.get("age", 28)).isdigit() else 28,
-            "name": str(raw.get("name") or "").strip()[:100],
-            "voice_tone": str(raw.get("voice_tone") or "Bắc").strip() or "Bắc",
-        }
+
+def _format_actor_cue(actor_profile: Optional[Dict[str, Any]]) -> Tuple[str, str]:
+    norm = _normalize_actor(actor_profile)
+    gender = norm["gender"]
+    age = norm["age"]
+    tone = norm["voice_tone"]
+    if tone.lower() in ("bắc", "bac", "north", "northern"):
+        tone_desc = "chất giọng Bắc"
+    elif tone.lower() in ("nam", "south", "southern"):
+        tone_desc = "chất giọng Nam"
+    elif tone.lower() in ("trung", "central"):
+        tone_desc = "chất giọng Trung"
+    else:
+        tone_desc = f"tông giọng {tone}"
+
+    gender_noun = "người dẫn nam" if gender == "male" else "người dẫn nữ"
+    gender_voice = "nam" if gender == "male" else "nữ"
+
+    actor_cue = (
+        f"Ngoại hình nhất quán của {gender_noun} ({age} tuổi) đồng bộ chính xác với ảnh chân dung mẫu <IMAGE_REF_0>, "
+        f"biểu cảm thân thiện kết nối trực tiếp với ống kính."
+    )
+    voice_cue = (
+        f"Giọng {gender_voice} chuẩn tiếng Việt ({age} tuổi) với {tone_desc}, âm thanh rõ nét chuẩn phòng thu. "
+        f"Giọng đọc khớp hoàn toàn với khẩu hình và biểu cảm của {gender_noun} trên màn hình."
+    )
+    return actor_cue, voice_cue
+
+
+def _apply_actor_profile_to_structured_prompt(prompt: str, actor_profile: Optional[Dict[str, Any]]) -> str:
+    actor_cue, voice_cue = _format_actor_cue(actor_profile)
+    norm = _normalize_actor(actor_profile)
+    gender = norm["gender"]
+    gender_vn = "nam" if gender == "male" else "nữ"
+    opposite_vn = "nữ" if gender == "male" else "nam"
+    age = norm["age"]
+
+    res = prompt
+
+    # 1. Align [SUBJECT & CONTINUITY]
+    if "[SUBJECT & CONTINUITY]" in res:
+        subject_pattern = r"(\[SUBJECT & CONTINUITY\]\s*)([\s\S]*?)(?=\n\n\[|\Z)"
+        match = re.search(subject_pattern, res)
+        if match:
+            content = match.group(2).strip()
+            content = re.sub(
+                r"(\b(?:người dẫn|presenter|diễn viên)\s+)" + opposite_vn,
+                r"\g<1>" + gender_vn,
+                content,
+                flags=re.IGNORECASE,
+            )
+            content = re.sub(
+                r"(\b(?:người dẫn|presenter|diễn viên)\s+(?:nam|nữ)?\s*)\d+\s*tuổi",
+                f"\\g<1>{age} tuổi",
+                content,
+                flags=re.IGNORECASE,
+            )
+            if "<IMAGE_REF_0>" not in content:
+                content += " (<IMAGE_REF_0>)"
+            if re.search(r"(?:Đặc tả diễn viên|Actor specification):", content, flags=re.IGNORECASE):
+                content = re.sub(
+                    r"(?:Đặc tả diễn viên|Actor specification):[^\n]*",
+                    f"Đặc tả diễn viên: {actor_cue}",
+                    content,
+                    flags=re.IGNORECASE,
+                )
+            else:
+                content = f"{content}\nĐặc tả diễn viên: {actor_cue}"
+            res = res[: match.start(2)] + content + res[match.end(2) :]
+    else:
+        res += f"\n\n[SUBJECT & CONTINUITY]\nNgười dẫn {gender_vn} ({age} tuổi) nhìn thẳng ống kính camera (<IMAGE_REF_0>).\nĐặc tả diễn viên: {actor_cue}"
+
+    # 2. Align [AUDIO & DIALOGUE]
+    if "[AUDIO & DIALOGUE]" in res:
+        audio_pattern = r"(\[AUDIO & DIALOGUE\]\s*)([\s\S]*?)(?=\n\n\[|\Z)"
+        match = re.search(audio_pattern, res)
+        if match:
+            content = match.group(2).strip()
+            content = re.sub(
+                r"(\bgiọng\s+)" + opposite_vn,
+                r"\g<1>" + gender_vn,
+                content,
+                flags=re.IGNORECASE,
+            )
+            content = re.sub(
+                r"(\bgiọng\s+(?:nam|nữ)?\s*\(?)\d+(\s*tuổi\b)",
+                f"\\g<1>{age}\\g<2>",
+                content,
+                flags=re.IGNORECASE,
+            )
+            if re.search(r"(?:Đặc tả giọng đọc|Voice specification):", content, flags=re.IGNORECASE):
+                content = re.sub(
+                    r"(?:Đặc tả giọng đọc|Voice specification):[^\n]*",
+                    f"Đặc tả giọng đọc: {voice_cue}",
+                    content,
+                    flags=re.IGNORECASE,
+                )
+            else:
+                content = f"{content}\nĐặc tả giọng đọc: {voice_cue}"
+            res = res[: match.start(2)] + content + res[match.end(2) :]
+    else:
+        res += f"\n\n[AUDIO & DIALOGUE]\nĐặc tả giọng đọc: {voice_cue}"
+
+    return res.strip()
 
 
 def format_director_prompt(

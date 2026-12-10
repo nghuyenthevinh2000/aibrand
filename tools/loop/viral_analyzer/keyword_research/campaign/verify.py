@@ -12,8 +12,8 @@ import re
 import subprocess
 import sys
 
-from tools.loop import storage
-from tools.loop.viral_analyzer.keyword_research import config as hc
+from loop import storage
+from loop.viral_analyzer.keyword_research import config as hc
 
 
 LABEL_TO_GROUP = {

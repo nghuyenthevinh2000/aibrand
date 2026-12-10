@@ -12,12 +12,11 @@ import subprocess
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from tools.loop.agent.acp import ACPError
-from tools.loop.agent.cloud import qwen_chat_completion
-from tools.loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
-from backend.video_engine import get_video_duration
-from tools.loop.viral_analyzer import profiling, runtime
-from tools.loop.viral_analyzer.platforms import (
+from loop.agent.acp import ACPError
+from loop.agent.cloud import qwen_chat_completion
+from loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
+from loop.viral_analyzer import profiling, runtime
+from loop.viral_analyzer.platforms import (
     REEL_PATTERNS,
     canonicalize_reel_url,
     detect_platform,
@@ -25,11 +24,11 @@ from tools.loop.viral_analyzer.platforms import (
     is_reel_url,
     resolve_short_url,
 )
-from tools.loop.viral_analyzer.video_research.collect import (
+from loop.viral_analyzer.video_research.collect import (
     _download_reel_video,
     _extract_video_frames,
 )
-from tools.loop.viral_analyzer.video_research.config import (
+from loop.viral_analyzer.video_research.config import (
     TEMP_DIR,
     VISUAL_PROMPT,
     _fallback_reel_url,
@@ -38,7 +37,11 @@ from tools.loop.viral_analyzer.video_research.config import (
     format_director_prompt,
     get_visual_prompt,
 )
-from tools.loop.viral_analyzer.video_research.transcriber import (
+from loop.viral_analyzer.video_research.prompt import (
+    _apply_actor_profile_to_structured_prompt,
+    get_video_duration,
+)
+from loop.viral_analyzer.video_research.transcriber import (
     fetch_reel_transcript,
     fetch_top_reels_transcripts,
 )
@@ -129,7 +132,6 @@ def normalize_video_analyses(
         if not prompt_val:
             prompt_val = format_director_prompt(item, sheet_name=sheet_name, actor_profile=actor_profile)
         elif actor_profile:
-            from backend.video_engine import _apply_actor_profile_to_structured_prompt
             prompt_val = _apply_actor_profile_to_structured_prompt(prompt_val, actor_profile)
 
         matched_reel = None
@@ -412,9 +414,9 @@ def _transcribe_local_fallback(
     audio_path = video_path.with_suffix(".wav")
     chunk_paths: List[Path] = []
     try:
-        from tools.loop.viral_analyzer.cache import save_cached_transcript
-        from tools.loop.viral_analyzer.video_research.transcriber.cloud import CloudTranscriber
-        from tools.loop.viral_analyzer.video_research.transcriber.transcriber import extract_audio_ffmpeg, ffmpeg_bin
+        from loop.viral_analyzer.cache import save_cached_transcript
+        from loop.viral_analyzer.video_research.transcriber.cloud import CloudTranscriber
+        from loop.viral_analyzer.video_research.transcriber.transcriber import extract_audio_ffmpeg, ffmpeg_bin
 
         cloud = CloudTranscriber()
         if not cloud.is_configured():
@@ -483,19 +485,9 @@ def _resolve_reel_author(
     m_fb = re.search(r"facebook\.com/([^/?#]+)/videos/", clean_url, re.I)
     if m_fb and m_fb.group(1).lower() not in {"watch", "reel", "share", "groups"}:
         return m_fb.group(1)
-    try:
-        from backend.db import ro
+    from loop.viral_analyzer.cache import lookup_author_handle
 
-        with ro() as conn:
-            row = conn.execute(
-                "SELECT author_handle FROM videos WHERE url = %s OR (%s <> '' AND video_id = %s) LIMIT 1",
-                (clean_url, vid or "", vid or ""),
-            ).fetchone()
-            if row and row[0] and str(row[0]).strip() not in {"saved_reel", "unknown"}:
-                return str(row[0]).strip().lstrip("@")
-    except Exception:
-        pass
-    return ""
+    return lookup_author_handle(clean_url, vid or "")
 
 
 def research_single_reel(

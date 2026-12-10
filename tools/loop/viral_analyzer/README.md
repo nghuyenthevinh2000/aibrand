@@ -31,7 +31,7 @@ backend/research_engine/ (research.py imports canonical pipelines directly)
 | File | Shared Contract Across Every `<domain>_research/` Package |
 |---|---|
 | `__init__.py` | Public domain facade exporting types and `run_*` entrypoints |
-| `__main__.py` | Standalone CLI (`python3 -m tools.loop.viral_analyzer.<domain>_research`) |
+| `__main__.py` | Standalone CLI (`python3 -m loop.viral_analyzer.<domain>_research`) |
 | `config.py` | Pure-stdlib domain settings, schemas, prompt templates, constants |
 | `collect.py` | External acquisition & caching (Glasser/HTTP/download + `SingleFlight` / `flock`) |
 | `pipeline.py` | Parallel orchestration, scoring/analysis, persistence (`sys.modules` backend shim target) |
@@ -41,19 +41,19 @@ backend/research_engine/ (research.py imports canonical pipelines directly)
 
 | Entrypoint | Command | Behavior |
 |---|---|---|
-| Profile pipeline | `python3 -m tools.loop.viral_analyzer.profile_research [--config <JSON>] [--target <URL>] [--max-videos N] [--dry-run]` | Retention sweep (`>7d`), parallel 48h target crawl, transcription (`local` or `glasser`), batched DB + atomic JSON write |
-| Video pipeline | `python3 -m tools.loop.viral_analyzer.video_research --url <URL> [--sheet-name <S>] [--agent <ID>]` | Direct single-reel transcript, visual frame analysis (capped 80 MB stream / 180s audio), and topic generation |
-| Keyword search | `python3 -m tools.loop.viral_analyzer.keyword_research search --keyword <KW> [--platforms p1,p2] [--run-dir DIR]` | Keyword expansion (`<=3` queries) + parallel search across registered platforms (`youtube`, `google`, `facebook`, `tiktok`, `instagram`) |
-| Hashtag campaign CLI | `python3 -m tools.loop.viral_analyzer.keyword_research <build-prompt\|import-response\|plan\|collect\|report\|build-review-prompt\|record-review\|history\|scrape>` | Offline prompt build/import, preview-first bounded probes, locked `hashtag-performance.json` history, `promising`/`limited_expand`-gated `scrape` |
+| Profile pipeline | `python3 -m loop.viral_analyzer.profile_research [--config <JSON>] [--target <URL>] [--max-videos N] [--dry-run]` | Retention sweep (`>7d`), parallel 48h target crawl, transcription (`local` or `glasser`), batched DB + atomic JSON write |
+| Video pipeline | `python3 -m loop.viral_analyzer.video_research --url <URL> [--sheet-name <S>] [--agent <ID>]` | Direct single-reel transcript, visual frame analysis (capped 80 MB stream / 180s audio), and topic generation |
+| Keyword search | `python3 -m loop.viral_analyzer.keyword_research search --keyword <KW> [--platforms p1,p2] [--run-dir DIR]` | Keyword expansion (`<=3` queries) + parallel search across registered platforms (`youtube`, `google`, `facebook`, `tiktok`, `instagram`) |
+| Hashtag campaign CLI | `python3 -m loop.viral_analyzer.keyword_research <build-prompt\|import-response\|plan\|collect\|report\|build-review-prompt\|record-review\|history\|scrape>` | Offline prompt build/import, preview-first bounded probes, locked `hashtag-performance.json` history, `promising`/`limited_expand`-gated `scrape` |
 | Backend integration | `backend/research_engine/research.py` | Imports `profile_research`, `video_research`, and `keyword_research` pipelines directly; fans out multi-reel jobs concurrently |
-| Engine benchmark CLI | `python3 -m tools.loop.viral_analyzer.profiling --context all --iterations 5 --cprofile` | Benchmarks `core`, `profile`, `video`, `keyword`, `concurrency`, and `_test` DB `cache` operations with p50/p95/max latency and RSS delta |
+| Engine benchmark CLI | `python3 -m loop.viral_analyzer.profiling --context all --iterations 5 --cprofile` | Benchmarks `core`, `profile`, `video`, `keyword`, `concurrency`, and `_test` DB `cache` operations with p50/p95/max latency and RSS delta |
 
 ## Extensibility & Verification
 
 | Task | Procedure | Check Command |
 |---|---|---|
 | Add a social platform | Call `platforms.register_platform(PlatformSpec(...))` with domains, `reel_patterns`, query specs, and `normalize` helpers | `python3 -m unittest discover -s tools/loop/tests -p 'test_viral_*.py'` |
-| Add `<new>_research/` domain | Create the 5 standard files (`__init__`, `__main__`, `config`, `collect`, `pipeline`) reusing `runtime`, `platforms`, `normalize`, `glasser`, `cache`; register lazy export in `__init__.py` | `python3 -m tools.loop.viral_analyzer.<new>_research --help` |
+| Add `<new>_research/` domain | Create the 5 standard files (`__init__`, `__main__`, `config`, `collect`, `pipeline`) reusing `runtime`, `platforms`, `normalize`, `glasser`, `cache`; register lazy export in `__init__.py` | `python3 -m loop.viral_analyzer.<new>_research --help` |
 | Swap LLM runner or tune concurrency | Pass `EngineContext(max_workers=..., agent_runner=...)` or set `VIRAL_MAX_WORKERS` / `VIRAL_GLASSER_MAX_CONCURRENCY` | `.venv/bin/python -m pytest backend/tests/test_cost_control.py backend/tests/test_backend.py` |
 | Hashtag regression suite | Offline prompt, collection, review, locking, and expansion gate coverage (no `psycopg` required) | `python3 -m unittest discover -s tools/loop/tests -p 'test_hashtag_*.py'` |
 | Opt-in stage spans | Set `PROFILE_VIRAL_ANALYZER=1` and `PROFILE_VIRAL_CONTEXTS=all\|profile,video,keyword,cache` | `python3 -m unittest discover -s tools/loop/tests -p 'test_viral_*.py'` |

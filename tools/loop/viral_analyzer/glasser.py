@@ -6,11 +6,116 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import time
 from typing import Any, Dict, Optional, Tuple
 
-from tools.loop.viral_analyzer import runtime
+from loop.viral_analyzer import runtime
+
+_HTTP_STATUS_RE = re.compile(r"HTTP\s+(\d{3})")
+_CHARGE_RE = re.compile(r"Charge:\s*\$?([0-9]+(?:\.[0-9]+)?)")
+_RUN_ID_RE = re.compile(r"Run ID:\s*(\S+)")
+_RUN_URL_RE = re.compile(r"Run URL:\s*(\S+)")
+
+
+def _parse_glasser_stdout(text: str) -> Dict[str, Any]:
+    http_m = _HTTP_STATUS_RE.search(text or "")
+    charge_m = _CHARGE_RE.search(text or "")
+    run_id_m = _RUN_ID_RE.search(text or "")
+    run_url_m = _RUN_URL_RE.search(text or "")
+    http_status = int(http_m.group(1)) if http_m else None
+    cost_micro = int(round(float(charge_m.group(1)) * 1_000_000)) if charge_m else 0
+    return {
+        "http_status": http_status,
+        "cost_micro": cost_micro,
+        "charge_usd": f"{cost_micro / 1_000_000:.6f}",
+        "run_id": run_id_m.group(1) if run_id_m else None,
+        "run_url": run_url_m.group(1) if run_url_m else None,
+        "charge_clause": None,
+        "wasted": bool(http_status and http_status >= 400),
+    }
+
+
+def run_glasser_cli(
+    provider: str,
+    endpoint: str,
+    version: int,
+    payload: Dict[str, Any],
+    idempotency_key: str,
+    out_file: Path,
+    task_id: Optional[str] = None,
+    timeout: float = 45.0,
+    sub_action: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Pure-stdlib Glasser CLI runner used when no host glasser_runner hook is registered."""
+    glasser_bin = shutil.which("glasser")
+    if not glasser_bin:
+        return {
+            "ok": False,
+            "not_found": True,
+            "returncode": -1,
+            "stdout": "",
+            "stderr": "glasser binary not found",
+            "out_file": Path(out_file),
+            "run_id": None,
+            "run_url": None,
+            "http_status": None,
+            "cost_micro": 0,
+            "charge_usd": "0.000000",
+            "charge_clause": None,
+            "wasted": False,
+        }
+    out_path = Path(out_file)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        glasser_bin,
+        "run",
+        "-p",
+        provider,
+        "-e",
+        endpoint,
+        "-i",
+        json.dumps(payload, ensure_ascii=False),
+        "--endpoint-version",
+        str(version),
+        "--idempotency-key",
+        idempotency_key,
+        "-o",
+        str(out_path),
+    ]
+    if task_id:
+        cmd.extend(["--task", task_id])
+    t0 = time.perf_counter()
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    duration_ms = (time.perf_counter() - t0) * 1000.0
+    combined = f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
+    parsed = _parse_glasser_stdout(combined)
+    if parsed["http_status"] is None:
+        parsed["http_status"] = 200 if proc.returncode == 0 else 500
+    runtime.record_cost_event(
+        provider=provider,
+        endpoint=endpoint,
+        cost_micro=parsed["cost_micro"],
+        cache_hit=False,
+        wasted=parsed["wasted"],
+        sub_action=sub_action,
+        run_id=parsed["run_id"],
+        run_url=parsed["run_url"],
+        http_status=parsed["http_status"],
+        charge_clause=parsed["charge_clause"],
+        duration_ms=duration_ms,
+    )
+    return {
+        "ok": proc.returncode == 0,
+        "not_found": False,
+        "returncode": proc.returncode,
+        "stdout": proc.stdout or "",
+        "stderr": proc.stderr or "",
+        "out_file": out_path,
+        **parsed,
+    }
 
 CURRENT_DIR = Path(__file__).parent.resolve()
 
@@ -43,6 +148,10 @@ class GlasserError(RuntimeError):
             "returncode": self.returncode,
             "suggestion": self.suggestion,
         }
+
+
+class GlasserPolicyError(GlasserError):
+    """Raised when a Glasser call is blocked by host policy or budget."""
 
 
 class GlasserMissingKeyError(GlasserError):
@@ -227,14 +336,13 @@ def execute_glasser_query(
     ctx: Optional[runtime.EngineContext] = None,
 ) -> Tuple[bool, Optional[str], Optional[GlasserError]]:
     """Execute glasser run command under shared concurrency limit and classify failures."""
-    from backend.telemetry import cost_control
-
     eng_ctx = ctx or runtime.default_context()
     has_key, _ = check_glasser_key()
+    runner = runtime.get_glasser_runner() or run_glasser_cli
 
     try:
         with eng_ctx.glasser_semaphore:
-            res = cost_control.run_glasser_tracked(
+            res = runner(
                 provider=provider,
                 endpoint=endpoint,
                 version=endpoint_version,
@@ -271,7 +379,7 @@ def execute_glasser_query(
 
         err = _classify_glasser_failure(res, handle=handle, has_key=has_key)
         return False, err.message, err
-    except cost_control.CostPolicyError as exc:
+    except GlasserPolicyError as exc:
         err = GlasserExecutionError(message=str(exc), handle=handle)
         return False, err.message, err
     except subprocess.TimeoutExpired:
@@ -302,9 +410,8 @@ def run_glasser_json(
     ctx: Optional[runtime.EngineContext] = None,
 ) -> Tuple[Optional[Any], Optional[str], Optional[Exception]]:
     """Run a single Glasser endpoint with single-flight dedup, semaphore, and atomic disk cache."""
-    from backend.telemetry import cost_control
-
     eng_ctx = ctx or runtime.default_context()
+    runner = runtime.get_glasser_runner() or run_glasser_cli
     cache_key = hashlib.sha256(
         json.dumps({"p": provider, "e": endpoint, "v": version, "i": payload}, sort_keys=True).encode("utf-8")
     ).hexdigest()[:20]
@@ -315,7 +422,7 @@ def run_glasser_json(
         if cache_file and cache_file.exists():
             try:
                 cached_data = json.loads(cache_file.read_text(encoding="utf-8"))
-                cost_control.record_cost_event(
+                runtime.record_cost_event(
                     provider=provider,
                     endpoint=endpoint,
                     cost_micro=0,
@@ -333,7 +440,7 @@ def run_glasser_json(
 
         try:
             with eng_ctx.glasser_semaphore:
-                res = cost_control.run_glasser_tracked(
+                res = runner(
                     provider=provider,
                     endpoint=endpoint,
                     version=version,
@@ -361,7 +468,7 @@ def run_glasser_json(
                 has_key=has_key,
                 endpoint_label=f"{provider}{endpoint}",
             )
-        except cost_control.CostPolicyError as exc:
+        except GlasserPolicyError as exc:
             return None, None, GlasserExecutionError(message=str(exc), handle=handle)
         except subprocess.TimeoutExpired:
             return None, None, GlasserExecutionError(

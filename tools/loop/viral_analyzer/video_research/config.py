@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from tools.loop.viral_analyzer.video_research.prompt import (
+from loop.viral_analyzer.video_research.prompt import (
     VISUAL_PROMPT,
     VISUAL_PROMPTS,
     _fallback_reel_url,

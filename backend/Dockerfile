@@ -1,5 +1,5 @@
 # Combined AIBrand web+API server (serves browser-app/dist + /api/*, plus worker).
-# Build from the repo root, since the backend imports tools.loop:
+# Build from the repo root, since the backend installs tools/loop:
 #   docker build -f backend/Dockerfile -t aibrand-app .
 #   docker run -p 8765:8765 --env-file backend/.env \
 #     -e GLASSER_API_KEY=... -e ANTHROPIC_API_KEY=... aibrand-app
@@ -41,6 +41,7 @@ RUN mkdir -p /app/local/aibrand/temp /app/local/app-runs && chown -R app /app/lo
 COPY --chown=app tools/common tools/common
 COPY --chown=app tools/facebook_agent tools/facebook_agent
 COPY --chown=app tools/loop tools/loop
+RUN pip install --no-cache-dir --no-deps -e /app/tools/loop
 COPY --chown=app backend backend
 COPY --chown=app browser-app/dist browser-app/dist
 COPY --chown=app .agents/skills/video-editing/scripts/video_engine/templates .agents/skills/video-editing/scripts/video_engine/templates

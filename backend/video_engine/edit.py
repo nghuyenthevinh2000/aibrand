@@ -49,7 +49,7 @@ from typing import Optional
 import uuid
 import wave
 
-from tools.loop.agent.acp import ACPClient
+from loop.agent.acp import ACPClient
 from backend.video_engine.templates import (
     extract_template_from_edit_config,
     sanitize_template_config,
@@ -173,7 +173,7 @@ def _prepare_user_source(
         cand_transcript = work_dir / "user_transcript.json"
         wav_path = work_dir / "user_audio.wav"
         try:
-            from tools.loop.viral_analyzer.video_research.transcriber.transcriber import extract_audio_ffmpeg
+            from loop.viral_analyzer.video_research.transcriber.transcriber import extract_audio_ffmpeg
 
             if extract_audio_ffmpeg(source_video_path, wav_path):
                 res = _transcribe_client_audio(wav_path.read_bytes(), audio_format="wav")
@@ -315,7 +315,7 @@ def _prepare_reference_decompose(
         )
         if dl.returncode != 0 or not ref_mp4.exists():
             try:
-                from tools.loop.viral_analyzer.video_research.collect import download_video_stream
+                from loop.viral_analyzer.video_research.collect import download_video_stream
 
                 if not download_video_stream(reference_video_url, ref_mp4, is_reel_page=True):
                     return None
@@ -759,8 +759,8 @@ def _transcribe_client_audio(
     suffix = f".{audio_format.lstrip('.') or 'wav'}"
     tmp_path: Optional[Path] = None
     try:
-        from tools.loop.viral_analyzer.video_research.transcriber.cloud import CloudTranscriber
-        from tools.loop.viral_analyzer.video_research.transcriber.local import UnifiedTranscriber
+        from loop.viral_analyzer.video_research.transcriber.cloud import CloudTranscriber
+        from loop.viral_analyzer.video_research.transcriber.local import UnifiedTranscriber
 
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
             f.write(audio_bytes)

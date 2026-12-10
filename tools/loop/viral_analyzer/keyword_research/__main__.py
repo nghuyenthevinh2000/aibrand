@@ -7,13 +7,13 @@ import json
 import sys
 from typing import Optional, Sequence
 
-from tools.loop.viral_analyzer.keyword_research import config, pipeline
-from tools.loop.viral_analyzer.keyword_research.campaign import generate, scrape, verify
+from loop.viral_analyzer.keyword_research import config, pipeline
+from loop.viral_analyzer.keyword_research.campaign import generate, scrape, verify
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python3 -m tools.loop.viral_analyzer.keyword_research",
+        prog="python3 -m loop.viral_analyzer.keyword_research",
         description="Unified CLI for cross-platform keyword search and campaign hashtag verification.",
     )
     commands = parser.add_subparsers(dest="command", required=True)

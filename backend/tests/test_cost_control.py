@@ -11,9 +11,9 @@ import pytest
 
 from backend.telemetry import cost_control
 from backend.db import init_schema, ro, tx
-from tools.loop.viral_analyzer.video_research import pipeline as reel_research
-from tools.loop.viral_analyzer.cache import NO_TRANSCRIPT_SENTINEL, get_cached_transcript
-from tools.loop.viral_analyzer.video_research.transcriber import glasser as tr_glasser
+from loop.viral_analyzer.video_research import pipeline as reel_research
+from loop.viral_analyzer.cache import NO_TRANSCRIPT_SENTINEL, get_cached_transcript
+from loop.viral_analyzer.video_research.transcriber import glasser as tr_glasser
 
 
 def test_parse_glasser_stdout_exact_decimal_and_wasted():

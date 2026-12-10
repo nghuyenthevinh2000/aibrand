@@ -8,15 +8,15 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from backend.errors import ErrorAggregator
-from tools.loop.viral_analyzer import hashtag_research, normalize, profiling, runtime
-from tools.loop.viral_analyzer.keyword_research import collect, config
-from tools.loop.viral_analyzer.keyword_research.campaign.generate import (
+from loop.errors import ErrorAggregator
+from loop.viral_analyzer import hashtag_research, normalize, profiling, runtime
+from loop.viral_analyzer.keyword_research import collect, config
+from loop.viral_analyzer.keyword_research.campaign.generate import (
     build_prompt,
     import_response,
 )
-from tools.loop.viral_analyzer.keyword_research.campaign.scrape import scrape
-from tools.loop.viral_analyzer.keyword_research.campaign.verify import (
+from loop.viral_analyzer.keyword_research.campaign.scrape import scrape
+from loop.viral_analyzer.keyword_research.campaign.verify import (
     build_review_prompt,
     collect_probes,
     history_report,

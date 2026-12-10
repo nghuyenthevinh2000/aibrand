@@ -11,8 +11,8 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from tools.loop.viral_analyzer import normalize, platforms, runtime
-from tools.loop.viral_analyzer.cache import (
+from loop.viral_analyzer import normalize, platforms, runtime
+from loop.viral_analyzer.cache import (
     NO_TRANSCRIPT_SENTINEL,
     get_cached_transcript,
     save_cached_transcript,
@@ -46,9 +46,10 @@ def fetch_reel_transcript(
         return None
     platform, endpoint, version = resolved
 
-    from backend.telemetry import cost_control
+    from loop.viral_analyzer.glasser import GlasserPolicyError, run_glasser_cli
 
     eng_ctx = ctx or runtime.default_context()
+    runner = runtime.get_glasser_runner() or run_glasser_cli
     vid = video_id or platforms.extract_video_id(reel_url)
     url_hash = hashlib.sha256(reel_url.encode("utf-8")).hexdigest()[:16]
     key_id = vid or url_hash
@@ -57,7 +58,7 @@ def fetch_reel_transcript(
         if vid:
             cached = get_cached_transcript(vid, include_negative=True, platform=platform)
             if cached:
-                cost_control.record_cost_event(
+                runtime.record_cost_event(
                     provider="scrapecreators",
                     endpoint=endpoint,
                     cost_micro=0,
@@ -71,7 +72,7 @@ def fetch_reel_transcript(
 
         try:
             with eng_ctx.glasser_semaphore:
-                res = cost_control.run_glasser_tracked(
+                res = runner(
                     provider="scrapecreators",
                     endpoint=endpoint,
                     version=version,
@@ -106,7 +107,7 @@ def fetch_reel_transcript(
                 or (http_status == 200 and temp_out.exists() and not (isinstance(data, dict) and data.get("error")))
             ):
                 save_cached_transcript(vid, NO_TRANSCRIPT_SENTINEL, url=reel_url, platform=platform)
-        except cost_control.CostPolicyError as exc:
+        except GlasserPolicyError as exc:
             logger.warning("Glasser transcript blocked for %s: %s", reel_url, exc)
         except Exception as exc:
             logger.warning("Glasser transcript failed for %s: %s", reel_url, exc)
@@ -183,8 +184,8 @@ def fetch_top_reels_transcripts(
     if not still_missing:
         return
 
-    from tools.loop.viral_analyzer.video_research.collect import _download_reel_video, download_video_stream
-    from tools.loop.viral_analyzer.video_research.pipeline import _transcribe_local_fallback
+    from loop.viral_analyzer.video_research.collect import _download_reel_video, download_video_stream
+    from loop.viral_analyzer.video_research.pipeline import _transcribe_local_fallback
 
     _log = progress_cb or (lambda msg: logger.info(msg))
     _log(f"[*] Chạy transcript local dự phòng cho {len(still_missing)} video không có phụ đề nền tảng...")

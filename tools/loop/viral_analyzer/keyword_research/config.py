@@ -1,6 +1,6 @@
 """Shared primitives for hashtag generation, verification, and keyword search.
 
-Stdlib + tools.loop.storage only. No network, no ranking decisions, no provider-specific parsing.
+Stdlib + loop.storage only. No network, no ranking decisions, no provider-specific parsing.
 """
 
 import copy
@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qs, urlsplit
 
-from tools.loop import storage
+from loop import storage
 
 
 PLATFORMS = ('youtube', 'google', 'facebook', 'tiktok', 'instagram')

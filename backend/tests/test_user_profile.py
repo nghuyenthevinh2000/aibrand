@@ -77,7 +77,7 @@ def test_user_profile_store_memory_fallback(monkeypatch):
     assert saved_brand["brand"]["audience"] == "Dân văn phòng"
 
     # Analysis prompt includes brand guidance when brand is set
-    from tools.loop.viral_analyzer.video_research.config import build_video_structure_prompt
+    from loop.viral_analyzer.video_research.config import build_video_structure_prompt
 
     prompt = build_video_structure_prompt("Skincare", [], [], actor_profile=saved_brand)
     assert "ĐỊNH HƯỚNG NHÂN HIỆU" in prompt

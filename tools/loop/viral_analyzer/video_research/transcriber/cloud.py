@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from tools.loop.agent.cloud import load_qwen_chat_config, qwen_chat_completion
+from loop.agent.cloud import load_qwen_chat_config, qwen_chat_completion
 
 def load_cloud_asr_config(env_files: Optional[List[Path]] = None) -> Dict[str, str]:
     """Load Qwen/ASR API key, endpoint, and ASR_MODEL without leaking secrets."""

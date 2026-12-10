@@ -15,7 +15,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend import blobs
-from tools.loop.agent.acp import ACPError
+from loop.agent.acp import ACPError
 from backend.errors import (
     AppError,
     ErrorAggregator,
@@ -36,14 +36,14 @@ from backend.social_profiles import (
     PROFILE_STORE,
     RUNS_ROOT,
 )
-from tools.loop.viral_analyzer.glasser import ensure_glasser_env
-from tools.loop.viral_analyzer.keyword_research.pipeline import run_viral_video_search
-from tools.loop.viral_analyzer.profile_research.pipeline import (
+from loop.viral_analyzer.glasser import ensure_glasser_env
+from loop.viral_analyzer.keyword_research.pipeline import run_viral_video_search
+from loop.viral_analyzer.profile_research.pipeline import (
     run_analyzer_pipeline,
     run_profile_research,
 )
-from tools.loop.viral_analyzer.runtime import submit_with_context
-from tools.loop.viral_analyzer.video_research.pipeline import (
+from loop.viral_analyzer.runtime import submit_with_context
+from loop.viral_analyzer.video_research.pipeline import (
     analyze_video_structure,
     build_video_structure_prompt,
     format_director_prompt,
@@ -66,114 +66,12 @@ _clean_name = clean_name
 
 WORKSPACE = Path(__file__).resolve().parents[2]
 
-AGENT_PRESETS: List[Dict[str, Any]] = [
-    {
-        "id": "agy",
-        "label": "Antigravity (agy)",
-        "command": ["agy", "acp"],
-        "detect": "agy",
-        "login_hint": "agy",
-        "note": "Gemini/Antigravity CLI ở chế độ ACP.",
-    },
-    {
-        "id": "opencode",
-        "label": "OpenCode",
-        "command": ["opencode", "acp"],
-        "detect": "opencode",
-        "login_hint": "opencode auth login",
-        "note": "Agent mặc định trong repo.",
-    },
-    {
-        "id": "claude",
-        "label": "Claude Code",
-        "command": ["npx", "-y", "@zed-industries/claude-code-acp"],
-        "detect": "npx",
-        "login_hint": "claude",
-        "note": "Lần đầu sẽ tải ACP adapter qua npx.",
-    },
-    {
-        "id": "codex",
-        "label": "Codex",
-        "command": ["npx", "-y", "@zed-industries/codex-acp"],
-        "detect": "npx",
-        "login_hint": "codex login",
-        "note": "Lần đầu sẽ tải ACP adapter qua npx.",
-    },
-]
-
-
-_MACHO_MAGICS = {
-    b"\xcf\xfa\xed\xfe",
-    b"\xce\xfa\xed\xfe",
-    b"\xfe\xed\xfa\xcf",
-    b"\xfe\xed\xfa\xce",
-    b"\xca\xfe\xba\xbe",
-}
-_ELF_MAGIC = b"\x7fELF"
-
-
-def _check_agent_binary(binary_name: str) -> Tuple[bool, Optional[str]]:
-    """Verify binary exists in PATH and matches the host OS executable format."""
-    if binary_name == "agy" and os.environ.get("AGY_HOST_BRIDGE", "").strip():
-        return True, None
-    resolved = shutil.which(binary_name)
-    if not resolved:
-        return False, None
-    if os.path.isfile(resolved):
-        try:
-            with open(resolved, "rb") as fh:
-                magic = fh.read(4)
-        except OSError:
-            return True, None
-        if sys.platform.startswith("linux") and magic in _MACHO_MAGICS:
-            return (
-                False,
-                f"Binary '{binary_name}' tại {resolved} là định dạng macOS (Mach-O), "
-                f"không thể chạy trong container Linux (Exec format error).",
-            )
-        if sys.platform == "darwin" and magic == _ELF_MAGIC:
-            return (
-                False,
-                f"Binary '{binary_name}' tại {resolved} là định dạng Linux (ELF), "
-                f"không thể chạy trên macOS (Exec format error).",
-            )
-    return True, None
-
-
-def configured_agent() -> Dict[str, Any]:
-    """Harness from VIRAL_APP_AGENT, else the first installed preset."""
-    agent_id = os.environ.get("VIRAL_APP_AGENT")
-    if agent_id:
-        try:
-            return resolve_agent(agent_id)
-        except ACPError:
-            pass
-    for preset in AGENT_PRESETS:
-        if _check_agent_binary(preset["detect"])[0]:
-            return resolve_agent(preset["id"])
-    raise ACPError("Không tìm thấy harness nào trên máy (agy, opencode, claude, codex).")
-
-
-def resolve_agent(agent_id: str, model: Optional[str] = None) -> Dict[str, Any]:
-    for preset in AGENT_PRESETS:
-        if preset["id"] == agent_id:
-            ok, reason = _check_agent_binary(preset["detect"])
-            if not ok:
-                raise ACPError(
-                    reason
-                    or (
-                        f"Không tìm thấy harness '{preset['label']}' trên máy. "
-                        f"Cài đặt rồi thử lại (gợi ý đăng nhập: {preset['login_hint']})."
-                    )
-                )
-            result = dict(preset)
-            if agent_id == "agy":
-                selected_model = (model or os.environ.get("VIRAL_APP_AGY_MODEL", "")).strip()
-                if selected_model:
-                    result["model"] = selected_model
-                    result["command"] = ["agy", "--model", selected_model, "acp"]
-            return result
-    raise ACPError(f"Harness không hợp lệ: {agent_id}")
+from loop.agent.agent import (  # noqa: F401
+    AGENT_PRESETS,
+    _check_agent_binary,
+    configured_agent,
+    resolve_agent,
+)
 
 
 # -- Jobs --------------------------------------------------------------------
@@ -438,9 +336,9 @@ def _process_sheet_inner(
 
         if is_social_url(sheet_name):
             from types import SimpleNamespace
-            from tools.loop.viral_analyzer import platforms
-            from tools.loop.viral_analyzer.keyword_research import expand_keyword
-            from tools.loop.viral_analyzer.profile_research.collect import fetch_target_reels
+            from loop.viral_analyzer import platforms
+            from loop.viral_analyzer.keyword_research import expand_keyword
+            from loop.viral_analyzer.profile_research.collect import fetch_target_reels
 
             handle, canonical = platforms.social_handle(sheet_name)
             try:

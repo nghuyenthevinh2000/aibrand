@@ -7,7 +7,7 @@ import os
 from typing import Any, Dict, Optional
 import urllib.request
 
-from tools.loop.agent.cloud import _default_env_files
+from loop.agent.cloud import _default_env_files
 
 GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 DEFAULT_DECISION_MODEL = "models/gemini-decision-1"

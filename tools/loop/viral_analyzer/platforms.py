@@ -11,7 +11,7 @@ import urllib.error
 from urllib.parse import parse_qs, urljoin, urlparse
 import urllib.request
 
-from tools.loop.viral_analyzer import normalize
+from loop.viral_analyzer import normalize
 
 SUPPORTED_PLATFORMS = ("facebook", "youtube", "tiktok", "instagram")
 

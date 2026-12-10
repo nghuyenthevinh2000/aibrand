@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 from typing import Optional
 
-from tools.loop.viral_analyzer.video_research.pipeline import research_single_reel
+from loop.viral_analyzer.video_research.pipeline import research_single_reel
 
 
 def main(argv: Optional[list[str]] = None) -> int:

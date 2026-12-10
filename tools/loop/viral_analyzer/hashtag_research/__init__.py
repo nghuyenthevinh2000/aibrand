@@ -10,9 +10,9 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 import unicodedata
 
-from backend.errors import ErrorAggregator, handle_glasser_error
-from tools.loop.agent import decisions
-from tools.loop.viral_analyzer import glasser, normalize, runtime
+from loop.errors import ErrorAggregator, handle_glasser_error
+from loop.agent import decisions
+from loop.viral_analyzer import glasser, normalize, runtime
 
 HASHTAG_PLATFORMS = ("tiktok", "instagram")
 DEFAULT_MIN_VIEWS = 10_000
@@ -329,7 +329,7 @@ def run_hashtag_research(
     use_db_cache = bool(opts.get("use_db_cache", False))
     disc_cache_key = "|".join(k.casefold() for k in parsed_keywords)
     if use_db_cache and disc_cache_key:
-        from tools.loop.viral_analyzer import cache
+        from loop.viral_analyzer import cache
 
         cached_disc = cache.read_cached_hashtag_discovery(disc_cache_key)
         if cached_disc is not None:
@@ -483,7 +483,7 @@ def run_hashtag_research(
         "errors": errors,
     }
     if use_db_cache and disc_cache_key and ranked:
-        from tools.loop.viral_analyzer import cache
+        from loop.viral_analyzer import cache
 
         cache.write_cached_hashtag_discovery(disc_cache_key, out)
     return out

@@ -13,19 +13,19 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 CURRENT_DIR = Path(__file__).parent
 sys.path.append(str(CURRENT_DIR.resolve().parents[3]))
 
-from backend.errors import (
+from loop.errors import (
     ErrorAggregator,
     ErrorCategory,
     ErrorSeverity,
     handle_glasser_error,
 )
-from tools.loop.viral_analyzer import platforms, profiling, runtime
-from tools.loop.viral_analyzer.cache import (
+from loop.viral_analyzer import platforms, profiling, runtime
+from loop.viral_analyzer.cache import (
     persist_to_database,
     read_cached_reels_batch,
     write_cached_reels_batch,
 )
-from tools.loop.viral_analyzer.glasser import (
+from loop.viral_analyzer.glasser import (
     GlasserError,
     GlasserExecutionError,
     GlasserMissingKeyError,
@@ -33,21 +33,21 @@ from tools.loop.viral_analyzer.glasser import (
     check_glasser_status,
     ensure_glasser_env,
 )
-from tools.loop.viral_analyzer.profile_research.collect import (
+from loop.viral_analyzer.profile_research.collect import (
     fetch_target_reels,
     resolve_profile_cache_keys,
 )
-from tools.loop.viral_analyzer.profile_research.config import (
+from loop.viral_analyzer.profile_research.config import (
     ViralAnalyzerConfig,
     load_config,
 )
-from tools.loop.viral_analyzer.video_research.collect import (
+from loop.viral_analyzer.video_research.collect import (
     download_video_stream,
     load_manifest,
     purge_expired_videos,
     register_video,
 )
-from tools.loop.viral_analyzer.video_research.transcriber import (
+from loop.viral_analyzer.video_research.transcriber import (
     UnifiedTranscriber,
     extract_audio_ffmpeg,
     transcribe_reels_glasser,
@@ -270,18 +270,13 @@ def run_analyzer_pipeline(
             if cached is None and cache_key != handle:
                 cached = prefetched_cache.get(handle)
             if cached is not None:
-                try:
-                    from backend.telemetry import cost_control
-
-                    cost_control.record_cost_event(
-                        provider=provider,
-                        endpoint=endpoint,
-                        cost_micro=0,
-                        cache_hit=True,
-                        sub_action="profile_cache",
-                    )
-                except Exception:
-                    pass
+                runtime.record_cost_event(
+                    provider=provider,
+                    endpoint=endpoint,
+                    cost_micro=0,
+                    cache_hit=True,
+                    sub_action="profile_cache",
+                )
                 raw_items, _status, src_label = cached
                 print(f"[{idx}/{total_targets}] Querying {handle}...")
                 progress_cb and progress_cb(f"[{idx}/{total_targets}] Querying {handle}...")

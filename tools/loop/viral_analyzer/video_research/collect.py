@@ -12,8 +12,8 @@ import subprocess
 from typing import Callable, Dict, Iterator, List, Optional, Tuple
 import urllib.request
 
-from tools.loop.viral_analyzer import runtime
-from tools.loop.viral_analyzer.video_research.config import TEMP_DIR
+from loop.viral_analyzer import runtime
+from loop.viral_analyzer.video_research.config import TEMP_DIR
 
 MANIFEST_FILENAME = "retention_manifest.json"
 
@@ -94,7 +94,7 @@ def _download_reel_video(
 
 def _extract_video_frames(video_path: Path, frame_dir: Path, count: int = 4) -> List[Path]:
     """Sample up to `count` frames (one every 3s) from a local video with FFmpeg."""
-    from tools.loop.viral_analyzer.video_research.transcriber.transcriber import ffmpeg_bin
+    from loop.viral_analyzer.video_research.transcriber.transcriber import ffmpeg_bin
 
     frame_dir.mkdir(parents=True, exist_ok=True)
     cmd = [

@@ -11,9 +11,9 @@ import json
 import subprocess
 import sys
 
-from tools.loop.viral_analyzer import normalize, platforms as va_platforms
-from tools.loop.viral_analyzer.keyword_research import config as hc
-from tools.loop.viral_analyzer.keyword_research.campaign import verify as hv
+from loop.viral_analyzer import normalize, platforms as va_platforms
+from loop.viral_analyzer.keyword_research import config as hc
+from loop.viral_analyzer.keyword_research.campaign import verify as hv
 
 
 ACTIVATED_DECISIONS = ('promising', 'limited_expand')

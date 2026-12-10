@@ -1,4 +1,4 @@
-"""CLI: python3 -m tools.loop.viral_analyzer.hashtag_research"""
+"""CLI: python3 -m loop.viral_analyzer.hashtag_research"""
 
 import argparse
 import json
@@ -11,7 +11,7 @@ from . import DEFAULT_MIN_VIEWS, run_hashtag_research
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python3 -m tools.loop.viral_analyzer.hashtag_research",
+        prog="python3 -m loop.viral_analyzer.hashtag_research",
         description="Research and rank #hashtags across TikTok and Instagram.",
     )
     parser.add_argument("--keywords", required=True, help="Comma-separated seed keywords (max 3)")

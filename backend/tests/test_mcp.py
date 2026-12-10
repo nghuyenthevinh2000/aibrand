@@ -118,7 +118,7 @@ class TestAnalysisTools(unittest.TestCase):
         srv = build_server()
         fake_user_profile = types.ModuleType("backend.user_profile")
         fake_user_profile.normalize_brand_keywords = lambda kws, limit=3: list(kws)[:limit]
-        fake_mod = types.ModuleType("tools.loop.viral_analyzer.hashtag_research")
+        fake_mod = types.ModuleType("loop.viral_analyzer.hashtag_research")
         fake_mod.run_hashtag_research = lambda keywords, run_dir=None, limit=12, glasser_fn=None: {
             "keywords": list(keywords),
             "hashtag_list": ["#skincare"],
@@ -128,7 +128,7 @@ class TestAnalysisTools(unittest.TestCase):
             sys.modules,
             {
                 "backend.user_profile": fake_user_profile,
-                "tools.loop.viral_analyzer.hashtag_research": fake_mod,
+                "loop.viral_analyzer.hashtag_research": fake_mod,
             },
         ):
             resp = srv.handle_message(
@@ -149,7 +149,7 @@ class TestAnalysisTools(unittest.TestCase):
 
     def test_analyze_channels_and_bad_url_error(self) -> None:
         srv = build_server()
-        fake_pipeline = types.ModuleType("tools.loop.viral_analyzer.profile_research.pipeline")
+        fake_pipeline = types.ModuleType("loop.viral_analyzer.profile_research.pipeline")
         fake_pipeline.run_profile_research = lambda targets, run_dir, options: {
             "reels": [{"url": "https://www.tiktok.com/@brand/video/123", "views": 5000}],
             "pool_distribution": {"1": 1},
@@ -157,7 +157,7 @@ class TestAnalysisTools(unittest.TestCase):
             "notice": None,
             "error": None,
         }
-        with patch.dict(sys.modules, {"tools.loop.viral_analyzer.profile_research.pipeline": fake_pipeline}):
+        with patch.dict(sys.modules, {"loop.viral_analyzer.profile_research.pipeline": fake_pipeline}):
             resp = srv.handle_message(
                 {
                     "jsonrpc": "2.0",
@@ -200,10 +200,10 @@ class TestAnalysisTools(unittest.TestCase):
 
     def test_reel_tools(self) -> None:
         srv = build_server()
-        fake_transcriber = types.ModuleType("tools.loop.viral_analyzer.video_research.transcriber")
+        fake_transcriber = types.ModuleType("loop.viral_analyzer.video_research.transcriber")
         fake_transcriber.fetch_reel_transcript = lambda url, video_id=None: "Hook line here"
 
-        fake_video_pipeline = types.ModuleType("tools.loop.viral_analyzer.video_research.pipeline")
+        fake_video_pipeline = types.ModuleType("loop.viral_analyzer.video_research.pipeline")
         fake_video_pipeline.research_single_reel = lambda **kwargs: {
             "ok": True,
             "reel_url": kwargs["reel_url"],
@@ -214,8 +214,8 @@ class TestAnalysisTools(unittest.TestCase):
         with patch.dict(
             sys.modules,
             {
-                "tools.loop.viral_analyzer.video_research.transcriber": fake_transcriber,
-                "tools.loop.viral_analyzer.video_research.pipeline": fake_video_pipeline,
+                "loop.viral_analyzer.video_research.transcriber": fake_transcriber,
+                "loop.viral_analyzer.video_research.pipeline": fake_video_pipeline,
             },
         ), patch("backend.mcp.tools._persist_analysis_job", return_value="job_reel_123"):
             tr_resp = srv.handle_message(
@@ -258,23 +258,23 @@ class TestAnalysisTools(unittest.TestCase):
 
     def test_get_reel_transcript_asr_fallback_and_unresolved_short_link_warning(self) -> None:
         srv = build_server()
-        fake_transcriber = types.ModuleType("tools.loop.viral_analyzer.video_research.transcriber")
+        fake_transcriber = types.ModuleType("loop.viral_analyzer.video_research.transcriber")
         fake_transcriber.fetch_reel_transcript = lambda url, video_id=None: None
 
         with tempfile.TemporaryDirectory() as tmpdir:
             vid_file = Path(tmpdir) / "reel.mp4"
             vid_file.write_bytes(b"mp4")
-            fake_collect = types.ModuleType("tools.loop.viral_analyzer.video_research.collect")
+            fake_collect = types.ModuleType("loop.viral_analyzer.video_research.collect")
             fake_collect._download_reel_video = lambda url, vid, log: vid_file
-            fake_pipeline = types.ModuleType("tools.loop.viral_analyzer.video_research.pipeline")
+            fake_pipeline = types.ModuleType("loop.viral_analyzer.video_research.pipeline")
             fake_pipeline._transcribe_local_fallback = lambda vp, vid, url, log: "Cloud ASR fallback text"
 
             with patch.dict(
                 sys.modules,
                 {
-                    "tools.loop.viral_analyzer.video_research.transcriber": fake_transcriber,
-                    "tools.loop.viral_analyzer.video_research.collect": fake_collect,
-                    "tools.loop.viral_analyzer.video_research.pipeline": fake_pipeline,
+                    "loop.viral_analyzer.video_research.transcriber": fake_transcriber,
+                    "loop.viral_analyzer.video_research.collect": fake_collect,
+                    "loop.viral_analyzer.video_research.pipeline": fake_pipeline,
                 },
             ):
                 resp = srv.handle_message(
@@ -296,9 +296,9 @@ class TestAnalysisTools(unittest.TestCase):
 
         with patch.dict(
             sys.modules,
-            {"tools.loop.viral_analyzer.video_research.transcriber": fake_transcriber},
+            {"loop.viral_analyzer.video_research.transcriber": fake_transcriber},
         ), patch(
-            "tools.loop.viral_analyzer.platforms.resolve_short_url",
+            "loop.viral_analyzer.platforms.resolve_short_url",
             side_effect=lambda u: u,
         ):
             resp_warn = srv.handle_message(
@@ -354,7 +354,7 @@ class TestAnalysisTools(unittest.TestCase):
         fake_store.JobStore = _FakeJobStore
         fake_store.now_iso = lambda: "2026-12-02T00:00:00+00:00"
 
-        fake_video_pipeline = types.ModuleType("tools.loop.viral_analyzer.video_research.pipeline")
+        fake_video_pipeline = types.ModuleType("loop.viral_analyzer.video_research.pipeline")
         fake_video_pipeline.research_single_reel = lambda **kwargs: {
             "ok": True,
             "reel_url": kwargs["reel_url"],
@@ -362,7 +362,7 @@ class TestAnalysisTools(unittest.TestCase):
             "topics": [{"title": "Demo"}],
         }
 
-        fake_profile_pipeline = types.ModuleType("tools.loop.viral_analyzer.profile_research.pipeline")
+        fake_profile_pipeline = types.ModuleType("loop.viral_analyzer.profile_research.pipeline")
         fake_profile_pipeline.run_profile_research = lambda targets, run_dir, options: {
             "reels": [{"url": "https://www.tiktok.com/@brand/video/123", "views": 5000}],
             "pool_distribution": {"1": 1},
@@ -371,7 +371,7 @@ class TestAnalysisTools(unittest.TestCase):
             "error": None,
         }
 
-        fake_keyword_pipeline = types.ModuleType("tools.loop.viral_analyzer.keyword_research.pipeline")
+        fake_keyword_pipeline = types.ModuleType("loop.viral_analyzer.keyword_research.pipeline")
         fake_keyword_pipeline.run_viral_video_search = lambda keyword, run_dir, options, queries=None: {
             "queries": [{"kind": "original", "text": keyword}],
             "reels": [{"url": "https://www.tiktok.com/@brand/video/456", "views": 9000}],
@@ -386,9 +386,9 @@ class TestAnalysisTools(unittest.TestCase):
                 "backend.social_profiles": fake_profiles,
                 "backend.db": fake_db,
                 "backend.store": fake_store,
-                "tools.loop.viral_analyzer.video_research.pipeline": fake_video_pipeline,
-                "tools.loop.viral_analyzer.profile_research.pipeline": fake_profile_pipeline,
-                "tools.loop.viral_analyzer.keyword_research.pipeline": fake_keyword_pipeline,
+                "loop.viral_analyzer.video_research.pipeline": fake_video_pipeline,
+                "loop.viral_analyzer.profile_research.pipeline": fake_profile_pipeline,
+                "loop.viral_analyzer.keyword_research.pipeline": fake_keyword_pipeline,
             },
         ):
             status, resp = srv.handle_http_body(
@@ -521,7 +521,7 @@ class TestAnalysisTools(unittest.TestCase):
                 f"https://aibrand.zen-labs.link/?tab=analyzer&job_id={kw_out['job_id']}",
             )
 
-            fake_hashtag_mod = types.ModuleType("tools.loop.viral_analyzer.hashtag_research")
+            fake_hashtag_mod = types.ModuleType("loop.viral_analyzer.hashtag_research")
             fake_hashtag_mod.run_hashtag_research = lambda keywords, run_dir=None, limit=12, glasser_fn=None: {
                 "keywords": list(keywords),
                 "hashtag_list": ["#skincare"],
@@ -532,7 +532,7 @@ class TestAnalysisTools(unittest.TestCase):
             with patch.dict(
                 sys.modules,
                 {
-                    "tools.loop.viral_analyzer.hashtag_research": fake_hashtag_mod,
+                    "loop.viral_analyzer.hashtag_research": fake_hashtag_mod,
                     "backend.user_profile": fake_user_profile,
                 },
             ):

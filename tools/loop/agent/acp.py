@@ -230,10 +230,10 @@ class ACPClient:
         finally:
             self._notification_hook = None
             try:
-                from backend.telemetry import cost_control
+                from loop.viral_analyzer import runtime
 
                 agent_name = Path(self.command[0]).name if self.command else "agent"
-                cost_control.record_cost_event(
+                runtime.record_cost_event(
                     provider="acp",
                     endpoint=f"session/prompt:{agent_name}",
                     cost_micro=0,

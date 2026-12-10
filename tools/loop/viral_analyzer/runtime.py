@@ -83,15 +83,76 @@ GLASSER_SEMAPHORE = threading.BoundedSemaphore(
 SINGLE_FLIGHT = SingleFlight()
 
 
-def submit_with_context(executor: Any, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    """Submit a callable to an executor preserving ContextVars and backend cost scopes."""
-    try:
-        from backend.telemetry.cost_control import submit_with_context as cc_submit
+_HOOKS: Dict[str, Optional[Callable[..., Any]]] = {
+    "glasser_runner": None,
+    "on_cost_event": None,
+    "submit_fn": None,
+    "blob_put": None,
+    "default_agent_mode": None,
+}
+_HOOKS_LOCK = threading.Lock()
 
-        return cc_submit(executor, fn, *args, **kwargs)
-    except Exception:
-        ctx = contextvars.copy_context()
-        return executor.submit(ctx.run, fn, *args, **kwargs)
+
+def configure_hooks(
+    *,
+    glasser_runner: Optional[Callable[..., Dict[str, Any]]] = None,
+    on_cost_event: Optional[Callable[..., None]] = None,
+    submit_fn: Optional[Callable[..., Any]] = None,
+    blob_put: Optional[Callable[[str, bytes, str], Any]] = None,
+    default_agent_mode: Optional[Callable[[], str]] = None,
+) -> None:
+    """Register optional host-provided hooks (DB/telemetry/blobs/agent mode)."""
+    updates = {
+        "glasser_runner": glasser_runner,
+        "on_cost_event": on_cost_event,
+        "submit_fn": submit_fn,
+        "blob_put": blob_put,
+        "default_agent_mode": default_agent_mode,
+    }
+    with _HOOKS_LOCK:
+        for k, v in updates.items():
+            if v is not None:
+                _HOOKS[k] = v
+
+
+def get_glasser_runner() -> Optional[Callable[..., Dict[str, Any]]]:
+    return _HOOKS["glasser_runner"]
+
+
+def record_cost_event(**kwargs: Any) -> None:
+    hook = _HOOKS["on_cost_event"]
+    if hook is not None:
+        try:
+            hook(**kwargs)
+        except Exception:
+            pass
+
+
+def put_blob(key: str, data: bytes, content_type: str = "application/octet-stream") -> bool:
+    hook = _HOOKS["blob_put"]
+    if hook is None:
+        return False
+    hook(key, data, content_type)
+    return True
+
+
+def get_default_agent_mode() -> Optional[str]:
+    hook = _HOOKS["default_agent_mode"]
+    if hook is not None:
+        try:
+            return hook()
+        except Exception:
+            return None
+    return None
+
+
+def submit_with_context(executor: Any, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Submit a callable to an executor preserving ContextVars and optional host scopes."""
+    hook = _HOOKS["submit_fn"]
+    if hook is not None:
+        return hook(executor, fn, *args, **kwargs)
+    ctx = contextvars.copy_context()
+    return executor.submit(ctx.run, fn, *args, **kwargs)
 
 
 @dataclass

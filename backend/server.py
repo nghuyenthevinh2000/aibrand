@@ -1449,7 +1449,7 @@ class Handler(BaseHTTPRequestHandler):
                 import base64
                 import tempfile
                 from backend.video_engine.edit import transcribe_client_audio
-                from tools.loop.viral_analyzer.video_research.transcriber.transcriber import extract_audio_ffmpeg
+                from loop.viral_analyzer.video_research.transcriber.transcriber import extract_audio_ffmpeg
 
                 length = int(self.headers.get("Content-Length") or 0)
                 ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
@@ -1763,7 +1763,7 @@ def _ffmpeg_status() -> bool:
 
 def _glasser_status() -> Dict[str, Any]:
     try:
-        from tools.loop.viral_analyzer.glasser import check_glasser_status
+        from loop.viral_analyzer.glasser import check_glasser_status
         return check_glasser_status()
     except Exception as exc:
         return {"ok": False, "installed": False, "has_key": False, "error": str(exc)}
@@ -1862,7 +1862,7 @@ def main() -> None:
     if args.check_asr:
         import traceback
 
-        from tools.loop.viral_analyzer.video_research.transcriber import UnifiedTranscriber
+        from loop.viral_analyzer.video_research.transcriber import UnifiedTranscriber
 
         try:
             transcriber = UnifiedTranscriber()

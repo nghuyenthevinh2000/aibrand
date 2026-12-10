@@ -1,8 +1,8 @@
-"""Stdlib-only profiling spans and isolated subsystem benchmarks for tools.loop.viral_analyzer.
+"""Stdlib-only profiling spans and isolated subsystem benchmarks for loop.viral_analyzer.
 
 Usage:
-    python3 -m tools.loop.viral_analyzer.profiling --context core,profile,video,keyword,concurrency
-    .venv/bin/python -m tools.loop.viral_analyzer.profiling --context all --iterations 5 --cprofile
+    python3 -m loop.viral_analyzer.profiling --context core,profile,video,keyword,concurrency
+    .venv/bin/python -m loop.viral_analyzer.profiling --context all --iterations 5 --cprofile
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ WORKSPACE = Path(__file__).resolve().parents[3]
 if str(WORKSPACE) not in sys.path:
     sys.path.insert(0, str(WORKSPACE))
 
-from tools.loop.viral_analyzer import normalize, platforms, runtime
+from loop.viral_analyzer import normalize, platforms, runtime
 
 ALL_CONTEXTS = ("core", "profile", "video", "keyword", "concurrency", "cache")
 
@@ -301,8 +301,8 @@ def run_core_context(iterations: int, collector: BenchCollector) -> None:
 
 def run_profile_context(iterations: int, collector: BenchCollector, workers: int = 5) -> None:
     """Benchmark profile_research serial vs parallel fan-out and SingleFlight stampede collapse."""
-    from tools.loop.viral_analyzer.profile_research import collect as prof_collect, pipeline as prof_pipeline
-    from tools.loop.viral_analyzer.profile_research.config import StorageConfig, ViralAnalyzerConfig
+    from loop.viral_analyzer.profile_research import collect as prof_collect, pipeline as prof_pipeline
+    from loop.viral_analyzer.profile_research.config import StorageConfig, ViralAnalyzerConfig
 
     fresh_iso = (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat()
     targets = [
@@ -414,7 +414,7 @@ def run_profile_context(iterations: int, collector: BenchCollector, workers: int
 
 def run_video_context(iterations: int, collector: BenchCollector) -> None:
     """Benchmark video_research topic/prompt generation, single-reel pipeline, FFmpeg, and locked retention."""
-    from tools.loop.viral_analyzer.video_research import collect as vid_collect, pipeline as vid_pipeline
+    from loop.viral_analyzer.video_research import collect as vid_collect, pipeline as vid_pipeline
 
     sample_reels = [
         {
@@ -488,7 +488,7 @@ def run_video_context(iterations: int, collector: BenchCollector) -> None:
         )
 
         # Real FFmpeg frame extraction benchmark (1s synthetic 360x640 clip)
-        from tools.loop.viral_analyzer.video_research.transcriber.transcriber import ffmpeg_bin
+        from loop.viral_analyzer.video_research.transcriber.transcriber import ffmpeg_bin
 
         ffmpeg_path = ffmpeg_bin() if shutil.which("ffmpeg") else ""
         sample_mp4 = tmp_path / "sample.mp4"
@@ -546,8 +546,8 @@ def run_video_context(iterations: int, collector: BenchCollector) -> None:
 
 def run_keyword_context(iterations: int, collector: BenchCollector, workers: int = 5) -> None:
     """Benchmark 5-platform keyword search serial vs parallel fan-out and offline campaign pipeline."""
-    from tools.loop.viral_analyzer.keyword_research import config as hc, pipeline as kw_pipeline
-    from tools.loop.viral_analyzer.keyword_research.campaign import generate as hg, scrape as vs, verify as hv
+    from loop.viral_analyzer.keyword_research import config as hc, pipeline as kw_pipeline
+    from loop.viral_analyzer.keyword_research.campaign import generate as hg, scrape as vs, verify as hv
 
     def _fake_glasser(provider: str, endpoint: str, version: int, payload: Dict[str, Any], *_a: Any, **_k: Any):
         time.sleep(0.012)
@@ -721,28 +721,17 @@ def run_concurrency_context(iterations: int, collector: BenchCollector) -> None:
 
 
 def run_cache_context(iterations: int, collector: BenchCollector, dsn: Optional[str] = None) -> None:
-    """Benchmark batched PostgreSQL cache reads/writes against *_test database."""
-    target_dsn = dsn or os.environ.get("TEST_DATABASE_URL") or "postgresql://postgres:postgres@localhost:5432/aibrand_test"
-    db_name = target_dsn.split("/")[-1].split("?")[0]
-    if not db_name.endswith("_test"):
-        collector.add_note(f"cache skipped: refusing non-test DB {db_name!r}")
-        return
+    """Benchmark batched cache reads/writes against the active CacheStore (or temporary JsonCacheStore)."""
+    import tempfile
+    from loop.viral_analyzer import cache
 
-    os.environ["DATABASE_URL"] = target_dsn
-    try:
-        import psycopg  # noqa: F401
-        from backend.db import close_pools, init_schema, tx
-        from tools.loop.viral_analyzer import cache
-    except Exception as exc:
-        collector.add_note(f"cache skipped: DB dependency unavailable ({exc})")
-        return
-
-    try:
-        close_pools()
-        init_schema(target_dsn)
-    except Exception as exc:
-        collector.add_note(f"cache skipped: Postgres unreachable ({exc})")
-        return
+    prev_store = cache.get_default_store()
+    tmp_dir: Optional[tempfile.TemporaryDirectory[str]] = None
+    if isinstance(prev_store, cache.JsonCacheStore):
+        tmp_dir = tempfile.TemporaryDirectory(prefix="loop_cache_bench_")
+        cache.set_default_store(cache.JsonCacheStore(Path(tmp_dir.name)))
+    elif dsn:
+        collector.add_note(f"cache: using host store (dsn={dsn.split('/')[-1].split('?')[0]})")
 
     reels = [
         {
@@ -795,14 +784,9 @@ def run_cache_context(iterations: int, collector: BenchCollector, dsn: Optional[
 
         _measure(collector, "cache", "cache.followers_batch_rw_25", iterations, _bench_followers, items=25, note_fn=lambda cnt: f"25 URLs upsert+read ({cnt})")
     finally:
-        try:
-            with tx() as conn:
-                conn.execute("DELETE FROM metric_snapshots WHERE video_id LIKE 'facebook:bench_v_%'")
-                conn.execute("DELETE FROM videos WHERE id LIKE 'facebook:bench_v_%'")
-                conn.execute("DELETE FROM profile_cache WHERE handle = 'bench_prof_handle' OR handle LIKE 'followers:https://www.facebook.com/bench_creator_%'")
-            close_pools()
-        except Exception:
-            pass
+        if tmp_dir is not None:
+            cache.set_default_store(prev_store)
+            tmp_dir.cleanup()
 
 
 def run_benchmarks(
@@ -855,7 +839,7 @@ def run_benchmarks(
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Benchmark & profile tools.loop.viral_analyzer subsystems")
+    parser = argparse.ArgumentParser(description="Benchmark & profile loop.viral_analyzer subsystems")
     parser.add_argument("--context", default="core,profile,video,keyword,concurrency", help=f"Comma-separated: {','.join(ALL_CONTEXTS)},all")
     parser.add_argument("--iterations", type=int, default=5, help="Iterations per operation (default: 5)")
     parser.add_argument("--workers", type=int, default=5, help="Parallel worker pool size for fan-out benchmarks (default: 5)")

@@ -1,21 +1,25 @@
-"""Centralized cache and persistence layer for Viral Reels Analyzer.
+"""Centralized cache and persistence facade for Viral Reels Analyzer.
 
-Persists into PostgreSQL:
-1. `profile_cache`     — TTL-backed raw Glasser profile reels & creator follower cache.
-2. `videos`            — Canonical reel metadata and reusable AI transcripts.
-3. `metric_snapshots`  — Cross-run view/velocity/acceleration time-series snapshots.
+`loop` itself is pure logic and defaults to `JsonCacheStore` (atomic JSON files).
+Host applications (such as `backend`) can register a `CacheStore` implementation
+(e.g. `PostgresCacheStore`) via `set_default_store()`.
 """
 
 from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import threading
 import time
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Protocol, Tuple
+
+from loop.viral_analyzer import runtime
+from loop.viral_analyzer.platforms import detect_platform, fallback_video_url
 
 CURRENT_DIR = Path(__file__).parent.resolve()
 WORKSPACE = CURRENT_DIR.parents[2]
@@ -28,7 +32,7 @@ def now_iso() -> str:
 def default_runs_root() -> Path:
     if os.environ.get("VIRAL_APP_RUNS"):
         return Path(os.environ["VIRAL_APP_RUNS"])
-    return WORKSPACE / "local" / "app-runs"
+    return Path.cwd() / "local" / "app-runs"
 
 
 def default_video_dir() -> Path:
@@ -37,13 +41,269 @@ def default_video_dir() -> Path:
     return default_runs_root() / "cache" / "videos"
 
 
+NO_TRANSCRIPT_SENTINEL = "__NO_TRANSCRIPT__"
+_CREATOR_CACHE_TTL_SECONDS = 30 * 86400
+
+
+class CacheStore(Protocol):
+    """Storage backend contract for Viral Analyzer caches and reel history."""
+
+    def get_kv(
+        self,
+        keys: List[str],
+        ttl_seconds: float,
+        allow_expired: bool = False,
+    ) -> Dict[str, Tuple[str, str, float, int]]:
+        """Return `{key: (reels_json, status, fetched_at, reel_count)}` for non-expired hits."""
+        ...
+
+    def put_kv(self, rows: List[Tuple[str, str, str, str, int]]) -> None:
+        """Upsert `(handle, profile_url, reels_json, status, reel_count[, fetched_at])` rows."""
+        ...
+
+    def get_transcript(
+        self,
+        video_id: str,
+        platform: Optional[str] = None,
+        include_negative: bool = False,
+    ) -> Optional[str]:
+        ...
+
+    def save_transcript(
+        self,
+        video_id: str,
+        transcript: str,
+        url: Optional[str] = None,
+        author_handle: str = "",
+        title: str = "",
+        platform: Optional[str] = None,
+    ) -> None:
+        ...
+
+    def lookup_author_handle(self, url: str, video_id: str = "") -> str:
+        ...
+
+    def save_reels(self, reels: List[Dict[str, Any]]) -> None:
+        ...
+
+
+class JsonCacheStore:
+    """Pure-stdlib atomic JSON file CacheStore for standalone CLI and tests."""
+
+    def __init__(self, cache_dir: Optional[Path] = None) -> None:
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else (default_runs_root() / "cache" / "json_store")
+        self._lock = threading.Lock()
+
+    def _kv_path(self, key: str) -> Path:
+        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+        return self.cache_dir / "kv" / f"{digest}.json"
+
+    def _transcript_path(self, platform: str, video_id: str) -> Path:
+        safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"{platform}_{video_id}")
+        return self.cache_dir / "transcripts" / f"{safe}.json"
+
+    def _videos_path(self) -> Path:
+        return self.cache_dir / "videos.json"
+
+    def get_kv(
+        self,
+        keys: List[str],
+        ttl_seconds: float,
+        allow_expired: bool = False,
+    ) -> Dict[str, Tuple[str, str, float, int]]:
+        out: Dict[str, Tuple[str, str, float, int]] = {}
+        now_ts = time.time()
+        for key in keys:
+            p = self._kv_path(key)
+            if not p.exists():
+                continue
+            try:
+                doc = json.loads(p.read_text(encoding="utf-8"))
+                fetched_at = float(doc.get("fetched_at") or 0.0)
+                is_fresh = ttl_seconds <= 0 or (now_ts - fetched_at) <= ttl_seconds
+                if not (is_fresh or allow_expired):
+                    continue
+                out[key] = (
+                    str(doc.get("reels_json") or "[]"),
+                    str(doc.get("status") or "ok"),
+                    fetched_at,
+                    int(doc.get("reel_count") or 0),
+                )
+            except Exception:
+                continue
+        return out
+
+    def put_kv(self, rows: List[Tuple[Any, ...]]) -> None:
+        if not rows:
+            return
+        default_ts = time.time()
+        iso = now_iso()
+        with self._lock:
+            for row in rows:
+                handle, profile_url, reels_json, status, reel_count = row[:5]
+                fetched_at = float(row[5]) if len(row) > 5 and row[5] is not None else default_ts
+                p = self._kv_path(str(handle))
+                existing_url = ""
+                if not profile_url and p.exists():
+                    try:
+                        existing_url = str(json.loads(p.read_text(encoding="utf-8")).get("profile_url") or "")
+                    except Exception:
+                        pass
+                runtime.atomic_write_json(
+                    p,
+                    {
+                        "handle": handle,
+                        "profile_url": profile_url or existing_url,
+                        "reels_json": reels_json,
+                        "status": status or "ok",
+                        "reel_count": int(reel_count or 0),
+                        "fetched_at": fetched_at,
+                        "updated_at": iso,
+                    },
+                )
+
+    def get_transcript(
+        self,
+        video_id: str,
+        platform: Optional[str] = None,
+        include_negative: bool = False,
+    ) -> Optional[str]:
+        if not video_id:
+            return None
+        plat = (platform or "facebook").strip().lower()
+        candidates = [self._transcript_path(plat, str(video_id))]
+        if platform is None:
+            for alt in ("youtube", "tiktok", "instagram"):
+                if alt != plat:
+                    candidates.append(self._transcript_path(alt, str(video_id)))
+        for p in candidates:
+            if not p.exists():
+                continue
+            try:
+                doc = json.loads(p.read_text(encoding="utf-8"))
+                val = str(doc.get("transcript") or "")
+                if not val:
+                    continue
+                if val == NO_TRANSCRIPT_SENTINEL and not include_negative:
+                    return None
+                return val
+            except Exception:
+                continue
+        return None
+
+    def save_transcript(
+        self,
+        video_id: str,
+        transcript: str,
+        url: Optional[str] = None,
+        author_handle: str = "",
+        title: str = "",
+        platform: Optional[str] = None,
+    ) -> None:
+        if not video_id or not transcript:
+            return
+        eff_platform = (platform or (detect_platform(url) if url else "") or "facebook").strip().lower()
+        if eff_platform not in {"facebook", "youtube", "tiktok", "instagram"}:
+            eff_platform = "facebook"
+        p = self._transcript_path(eff_platform, str(video_id))
+        with self._lock:
+            runtime.atomic_write_json(
+                p,
+                {
+                    "id": f"{eff_platform}:{video_id}",
+                    "platform": eff_platform,
+                    "video_id": str(video_id),
+                    "url": url or fallback_video_url(eff_platform, video_id, author_handle=author_handle),
+                    "author_handle": author_handle or "unknown",
+                    "title": title or "",
+                    "transcript": transcript,
+                    "transcribed_at": now_iso(),
+                },
+            )
+
+    def _load_videos_index(self) -> Dict[str, Dict[str, Any]]:
+        vp = self._videos_path()
+        if not vp.exists():
+            return {}
+        try:
+            data = json.loads(vp.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def lookup_author_handle(self, url: str, video_id: str = "") -> str:
+        index = self._load_videos_index()
+        for rec in index.values():
+            if not isinstance(rec, dict):
+                continue
+            if rec.get("url") == url or (video_id and rec.get("video_id") == video_id):
+                handle = str(rec.get("author_handle") or "").strip()
+                if handle and handle not in {"saved_reel", "unknown"}:
+                    return handle.lstrip("@")
+        return ""
+
+    def save_reels(self, reels: List[Dict[str, Any]]) -> None:
+        if not reels:
+            return
+        now_ts = now_iso()
+        with self._lock:
+            index = self._load_videos_index()
+            for r in reels:
+                url = str(r.get("url") or "").strip()
+                vid = str(r.get("video_id") or "").strip()
+                if not url or not vid:
+                    continue
+                platform = str(r.get("platform") or "facebook").strip().lower()
+                if platform not in {"facebook", "youtube", "tiktok", "instagram"}:
+                    platform = "facebook"
+                primary_id = f"{platform}:{vid}"
+                prev = index.get(primary_id, {})
+                prev_vel = prev.get("velocity_per_hour")
+                velocity = float(r.get("velocity_per_hour") or 0.0)
+                accel = round(velocity - float(prev_vel), 2) if prev_vel is not None else 0.0
+                index[primary_id] = {
+                    "id": primary_id,
+                    "platform": platform,
+                    "video_id": vid,
+                    "url": url,
+                    "author_handle": r.get("author_handle") or prev.get("author_handle") or "unknown",
+                    "title": r.get("title") or prev.get("title") or "",
+                    "current_pool": r.get("current_pool", prev.get("current_pool", 1)),
+                    "published_at": r.get("published_at") or prev.get("published_at"),
+                    "last_scraped_at": now_ts,
+                    "transcript": r.get("transcript") or prev.get("transcript"),
+                    "views": r.get("views", 0),
+                    "velocity_per_hour": velocity,
+                    "acceleration": accel,
+                }
+            runtime.atomic_write_json(self._videos_path(), index)
+
+
+_DEFAULT_STORE: Optional[CacheStore] = None
+_STORE_LOCK = threading.Lock()
+
+
+def set_default_store(store: Optional[CacheStore]) -> None:
+    """Register or reset the process-wide CacheStore implementation."""
+    global _DEFAULT_STORE
+    with _STORE_LOCK:
+        _DEFAULT_STORE = store
+
+
+def get_default_store() -> CacheStore:
+    """Return the active CacheStore, defaulting lazily to JsonCacheStore."""
+    global _DEFAULT_STORE
+    with _STORE_LOCK:
+        if _DEFAULT_STORE is None:
+            _DEFAULT_STORE = JsonCacheStore()
+        return _DEFAULT_STORE
+
+
 @contextmanager
 def connect_db(*_args: Any, **_kwargs: Any) -> Iterator[Any]:
-    """Provide a database connection context using centralized PostgreSQL."""
-    from backend.db import tx
-
-    with tx() as conn:
-        yield conn
+    """Deprecated compatibility stub; use CacheStore via set_default_store()."""
+    raise RuntimeError("Direct DB connections are not managed by loop; configure a host CacheStore.")
+    yield  # pragma: no cover
 
 
 # -- Profile Reels & Follower Cache ------------------------------------------
@@ -118,22 +378,16 @@ def read_cached_reels_batch(
     ttl_seconds: Optional[float] = None,
     allow_expired: bool = False,
 ) -> Dict[str, Tuple[List[Dict[str, Any]], str, str]]:
-    """Batch-read profile reels from PostgreSQL `profile_cache` keyed by handle."""
+    """Batch-read profile reels from the active CacheStore keyed by handle."""
     clean_handles = [h for h in dict.fromkeys(handles) if h]
     if not clean_handles:
         return {}
-    from backend.db import ro
-
     eff_ttl = _resolve_ttl_seconds(ttl_seconds)
     now_ts = time.time()
     source_tag = "cache_fallback" if allow_expired else "cache"
+    raw_rows = get_default_store().get_kv(clean_handles, eff_ttl, allow_expired=allow_expired)
     out: Dict[str, Tuple[List[Dict[str, Any]], str, str]] = {}
-    with ro() as conn:
-        rows = conn.execute(
-            "SELECT handle, reels_json, status, fetched_at FROM profile_cache WHERE handle = ANY(%s)",
-            (clean_handles,),
-        ).fetchall()
-    for handle, reels_json, status, fetched_at in rows:
+    for handle, (reels_json, status, fetched_at, _cnt) in raw_rows.items():
         decoded = _decode_cached_row(reels_json, status, fetched_at, eff_ttl, now_ts, allow_expired, source_tag)
         if decoded is not None:
             out[handle] = decoded
@@ -148,30 +402,16 @@ def read_cached_reels(
     allow_expired: bool = False,
     **_kwargs: Any,
 ) -> Optional[Tuple[List[Dict[str, Any]], str, str]]:
-    """Read profile reels from PostgreSQL `profile_cache` (with legacy JSON auto-import).
-
-    Returns:
-        Tuple of (reels_list, status, source_label) on hit, or None on miss.
-    """
-    from backend.db import ro
-
+    """Read profile reels from the active CacheStore (with legacy JSON auto-import)."""
     eff_ttl = _resolve_ttl_seconds(ttl_seconds)
     now_ts = time.time()
     slug = handle.replace(".", "_")
     source_tag = "cache_fallback" if allow_expired else "cache"
 
-    # 1. Check centralized profile_cache table
-    with ro() as conn:
-        row = conn.execute(
-            "SELECT reels_json, status, fetched_at FROM profile_cache WHERE handle = %s",
-            (handle,),
-        ).fetchone()
-        if row:
-            decoded = _decode_cached_row(row[0], row[1], row[2], eff_ttl, now_ts, allow_expired, source_tag)
-            if decoded is not None:
-                return decoded
+    hit = read_cached_reels_batch([handle], ttl_seconds=eff_ttl, allow_expired=allow_expired).get(handle)
+    if hit is not None:
+        return hit
 
-    # 2. Check legacy JSON files in cache_dir (auto-imports into DB on hit)
     for c_path in _legacy_json_candidates(slug, cache_dir=cache_dir, legacy_cache=legacy_cache):
         mtime = c_path.stat().st_mtime
         is_fresh = eff_ttl <= 0 or (now_ts - mtime) <= eff_ttl
@@ -198,46 +438,26 @@ def read_cached_reels(
 def write_cached_reels_batch(
     entries: List[Tuple[str, List[Dict[str, Any]], str, str, Optional[float]]],
 ) -> None:
-    """Batch-upsert profile reels into PostgreSQL `profile_cache` table."""
+    """Batch-upsert profile reels into the active CacheStore."""
     if not entries:
         return
-    from backend.db import tx
-
     default_ts = time.time()
-    iso = now_iso()
-    params = []
+    rows: List[Tuple[Any, ...]] = []
     for handle, reels, status, profile_url, fetched_at in entries:
         clean_reels = [
             {k: v for k, v in r.items() if k != "_source"} if isinstance(r, dict) else r
             for r in reels
         ]
         ts = float(fetched_at if fetched_at is not None else default_ts)
-        params.append((
+        rows.append((
             handle,
             profile_url or "",
             json.dumps(clean_reels, ensure_ascii=False),
             status or "ok",
             len(clean_reels),
             ts,
-            iso,
         ))
-
-    with tx() as conn:
-        with conn.cursor() as cur:
-            cur.executemany(
-                """
-                INSERT INTO profile_cache (handle, profile_url, reels_json, status, reel_count, fetched_at, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT(handle) DO UPDATE SET
-                    profile_url = CASE WHEN EXCLUDED.profile_url != '' THEN EXCLUDED.profile_url ELSE profile_cache.profile_url END,
-                    reels_json = EXCLUDED.reels_json,
-                    status = EXCLUDED.status,
-                    reel_count = EXCLUDED.reel_count,
-                    fetched_at = EXCLUDED.fetched_at,
-                    updated_at = EXCLUDED.updated_at
-                """,
-                params,
-            )
+    get_default_store().put_kv(rows)
 
 
 def write_cached_reels(
@@ -248,11 +468,8 @@ def write_cached_reels(
     fetched_at: Optional[float] = None,
     **_kwargs: Any,
 ) -> None:
-    """Upsert profile reels into PostgreSQL `profile_cache` table."""
+    """Upsert profile reels into the active CacheStore."""
     write_cached_reels_batch([(handle, reels, status, profile_url, fetched_at)])
-
-
-_CREATOR_CACHE_TTL_SECONDS = 30 * 86400
 
 
 def read_cached_followers(
@@ -265,18 +482,9 @@ def read_cached_followers(
         return {}
     keys = [f"followers:{u}" for u in clean_urls]
     try:
-        from backend.db import ro
-
-        with ro() as conn:
-            rows = conn.execute(
-                "SELECT handle, reel_count, fetched_at FROM profile_cache WHERE handle = ANY(%s)",
-                (keys,),
-            ).fetchall()
-        now = time.time()
+        rows = get_default_store().get_kv(keys, ttl_seconds, allow_expired=False)
         out: Dict[str, int] = {}
-        for handle, cnt, fetched_at in rows:
-            if ttl_seconds > 0 and (now - float(fetched_at or 0)) > ttl_seconds:
-                continue
+        for handle, (_rj, _st, _fa, cnt) in rows.items():
             val = int(cnt or 0)
             if val > 0 and isinstance(handle, str) and handle.startswith("followers:"):
                 out[handle[len("followers:"):]] = val
@@ -286,46 +494,24 @@ def read_cached_followers(
 
 
 def write_cached_followers(entries: List[Tuple[str, int]]) -> None:
-    """Batch-upsert creator follower counts into PostgreSQL `profile_cache`."""
-    rows = [(f"followers:{u}", u, int(cnt)) for u, cnt in entries if u and int(cnt or 0) > 0]
+    """Batch-upsert creator follower counts into the active CacheStore."""
+    rows = [(f"followers:{u}", u, "[]", "followers", int(cnt)) for u, cnt in entries if u and int(cnt or 0) > 0]
     if not rows:
         return
     try:
-        from backend.db import tx
-
-        ts, iso = time.time(), now_iso()
-        with tx() as conn:
-            with conn.cursor() as cur:
-                cur.executemany(
-                    "INSERT INTO profile_cache (handle, profile_url, reels_json, status, reel_count, fetched_at, updated_at) "
-                    "VALUES (%s, %s, '[]', 'followers', %s, %s, %s) "
-                    "ON CONFLICT (handle) DO UPDATE SET "
-                    "reel_count = EXCLUDED.reel_count, fetched_at = EXCLUDED.fetched_at, updated_at = EXCLUDED.updated_at",
-                    [(h, u, cnt, ts, iso) for h, u, cnt in rows],
-                )
+        get_default_store().put_kv(rows)
     except Exception:
         pass
 
 
 def _read_profile_cache_json(keys: List[str], ttl_seconds: float) -> Dict[str, Any]:
-    """Batch-read non-expired JSON payloads from `profile_cache` keyed by handle."""
+    """Batch-read non-expired JSON payloads from the active CacheStore keyed by handle."""
     if not keys:
         return {}
     try:
-        from backend.db import ro
-
-        with ro() as conn:
-            rows = conn.execute(
-                "SELECT handle, reels_json, fetched_at FROM profile_cache WHERE handle = ANY(%s)",
-                (keys,),
-            ).fetchall()
-        now = time.time()
+        rows = get_default_store().get_kv(keys, ttl_seconds, allow_expired=False)
         out: Dict[str, Any] = {}
-        for handle, raw_json, fetched_at in rows:
-            if not isinstance(handle, str):
-                continue
-            if ttl_seconds > 0 and (now - float(fetched_at or 0)) > ttl_seconds:
-                continue
+        for handle, (raw_json, _st, _fa, _cnt) in rows.items():
             payload = json.loads(raw_json) if isinstance(raw_json, str) else raw_json
             if payload is not None:
                 out[handle] = payload
@@ -335,24 +521,11 @@ def _read_profile_cache_json(keys: List[str], ttl_seconds: float) -> Dict[str, A
 
 
 def _write_profile_cache_json(rows: List[Tuple[str, str, str, str, int]]) -> None:
-    """Batch-upsert `(handle, profile_url, reels_json, status, reel_count)` into `profile_cache`."""
+    """Batch-upsert `(handle, profile_url, reels_json, status, reel_count)` into the active CacheStore."""
     if not rows:
         return
     try:
-        from backend.db import tx
-
-        ts, iso = time.time(), now_iso()
-        with tx() as conn:
-            with conn.cursor() as cur:
-                cur.executemany(
-                    "INSERT INTO profile_cache (handle, profile_url, reels_json, status, reel_count, fetched_at, updated_at) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s) "
-                    "ON CONFLICT (handle) DO UPDATE SET "
-                    "profile_url = EXCLUDED.profile_url, reels_json = EXCLUDED.reels_json, "
-                    "status = EXCLUDED.status, reel_count = EXCLUDED.reel_count, "
-                    "fetched_at = EXCLUDED.fetched_at, updated_at = EXCLUDED.updated_at",
-                    [(h, u, rj, st, cnt, ts, iso) for h, u, rj, st, cnt in rows],
-                )
+        get_default_store().put_kv(rows)
     except Exception:
         pass
 
@@ -378,7 +551,7 @@ def read_cached_creator_top_videos(
 
 
 def write_cached_creator_top_videos(entries: List[Tuple[str, List[Dict[str, Any]]]]) -> None:
-    """Batch-upsert creator top_videos (up to 3 with thumbnail_url) into `profile_cache`."""
+    """Batch-upsert creator top_videos (up to 3 with thumbnail_url) into the active CacheStore."""
     rows: List[Tuple[str, str, str, str, int]] = []
     for u, vids in entries:
         if not u or not isinstance(vids, list):
@@ -417,7 +590,7 @@ def read_cached_creator_relevance(
 
 
 def write_cached_creator_relevance(keyword: str, entries: List[Tuple[Any, ...]]) -> None:
-    """Batch-upsert creator relevance into `profile_cache`."""
+    """Batch-upsert creator relevance into the active CacheStore."""
     kw = re.sub(r"\s+", " ", (keyword or "")).strip().lower()
     if not kw:
         return
@@ -449,7 +622,7 @@ def read_cached_hashtag_discovery(
 
 
 def write_cached_hashtag_discovery(cache_key: str, result: Dict[str, Any]) -> None:
-    """Persist filtered hashtag discovery result into `profile_cache`."""
+    """Persist filtered hashtag discovery result into the active CacheStore."""
     clean = re.sub(r"\s+", " ", (cache_key or "")).strip().lower()
     if not clean or not isinstance(result, dict):
         return
@@ -468,33 +641,21 @@ def write_cached_hashtag_discovery(cache_key: str, result: Dict[str, Any]) -> No
 
 # -- Video & Snapshot Persistence --------------------------------------------
 
-NO_TRANSCRIPT_SENTINEL = "__NO_TRANSCRIPT__"
-
-
 def get_cached_transcript(
     video_id: str,
     include_negative: bool = False,
     platform: Optional[str] = None,
     **_kwargs: Any,
 ) -> Optional[str]:
-    """Retrieve previously transcribed text for a video from PostgreSQL `videos` table."""
+    """Retrieve previously transcribed text for a video from the active CacheStore."""
     try:
-        from backend.db import ro
-
-        with ro() as conn:
-            row = conn.execute(
-                "SELECT transcript FROM videos WHERE id = %s OR video_id = %s "
-                "ORDER BY transcribed_at DESC NULLS LAST LIMIT 1",
-                (f"{platform or 'facebook'}:{video_id}", str(video_id)),
-            ).fetchone()
-            if row and row[0]:
-                val = str(row[0])
-                if val == NO_TRANSCRIPT_SENTINEL and not include_negative:
-                    return None
-                return val
+        return get_default_store().get_transcript(
+            video_id=video_id,
+            platform=platform,
+            include_negative=include_negative,
+        )
     except Exception:
-        pass
-    return None
+        return None
 
 
 def save_cached_transcript(
@@ -506,160 +667,35 @@ def save_cached_transcript(
     platform: Optional[str] = None,
     **_kwargs: Any,
 ) -> None:
-    """Save or update video transcript in PostgreSQL `videos` table."""
+    """Save or update video transcript in the active CacheStore."""
     if not video_id or not transcript:
         return
-    from backend.db import tx
-    from tools.loop.viral_analyzer.platforms import detect_platform, fallback_video_url
-
-    eff_platform = (platform or (detect_platform(url) if url else "") or "facebook").strip().lower()
-    if eff_platform not in {"facebook", "youtube", "tiktok", "instagram"}:
-        eff_platform = "facebook"
-    primary_id = f"{eff_platform}:{video_id}"
-    fallback_url = fallback_video_url(eff_platform, video_id, author_handle=author_handle)
-    now_ts = now_iso()
     try:
-        with tx() as conn:
-            conn.execute(
-                """
-                INSERT INTO videos (
-                    id, platform, video_id, url, author_handle, title,
-                    transcript, transcribed_at, first_seen_at, last_scraped_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT(id) DO UPDATE SET
-                    transcript = EXCLUDED.transcript,
-                    transcribed_at = EXCLUDED.transcribed_at
-                """,
-                (
-                    primary_id,
-                    eff_platform,
-                    video_id,
-                    url or fallback_url,
-                    author_handle or "unknown",
-                    title or "",
-                    transcript,
-                    now_ts,
-                    now_ts,
-                    now_ts,
-                ),
-            )
+        get_default_store().save_transcript(
+            video_id=video_id,
+            transcript=transcript,
+            url=url,
+            author_handle=author_handle,
+            title=title,
+            platform=platform,
+        )
     except Exception:
         pass
 
 
+def lookup_author_handle(url: str, video_id: str = "") -> str:
+    """Look up a previously recorded author_handle for a video URL or ID."""
+    try:
+        return get_default_store().lookup_author_handle(url, video_id)
+    except Exception:
+        return ""
+
+
 def persist_to_database(reels: List[Dict[str, Any]], **_kwargs: Any) -> None:
-    """Batch-persist analyzed reels, transcripts, and time-series metric snapshots to PostgreSQL."""
+    """Batch-persist analyzed reels, transcripts, and snapshots to the active CacheStore."""
     if not reels:
         return
-    from backend.db import tx
-    from tools.loop.viral_analyzer import profiling
-
-    now_ts = now_iso()
-    prepared: List[Tuple[str, str, Dict[str, Any]]] = []
-    seen_ids: set[str] = set()
-    seen_urls: set[str] = set()
-    for r in reels:
-        url = str(r.get("url") or "").strip()
-        vid = str(r.get("video_id") or "").strip()
-        if not url or not vid:
-            continue
-        platform = str(r.get("platform") or "facebook").strip().lower()
-        if platform not in {"facebook", "youtube", "tiktok", "instagram"}:
-            platform = "facebook"
-        primary_id = f"{platform}:{vid}"
-        if primary_id in seen_ids or url in seen_urls:
-            continue
-        seen_ids.add(primary_id)
-        seen_urls.add(url)
-        prepared.append((primary_id, platform, r))
-
-    if not prepared:
-        return
+    from loop.viral_analyzer import profiling
 
     with profiling.span("cache", "persist_to_database"):
-        with tx() as conn:
-            with conn.cursor() as cur:
-                existing_by_url = dict(
-                    cur.execute(
-                        "SELECT url, id FROM videos WHERE url = ANY(%s)",
-                        ([str(r["url"]).strip() for _, _, r in prepared],),
-                    ).fetchall()
-                )
-                resolved: List[Tuple[str, str, Dict[str, Any]]] = []
-                resolved_ids: set[str] = set()
-                for primary_id, platform, r in prepared:
-                    eff_id = existing_by_url.get(str(r["url"]).strip(), primary_id)
-                    if eff_id in resolved_ids:
-                        continue
-                    resolved_ids.add(eff_id)
-                    resolved.append((eff_id, platform, r))
-
-                video_rows: List[Tuple[Any, ...]] = [
-                    (
-                        eff_id,
-                        platform,
-                        r["video_id"],
-                        str(r["url"]).strip(),
-                        r["author_handle"],
-                        r["title"],
-                        r["current_pool"],
-                        r["published_at"],
-                        now_ts,
-                        now_ts,
-                        r.get("transcript"),
-                        now_ts if r.get("transcript") else None,
-                    )
-                    for eff_id, platform, r in resolved
-                ]
-                primary_ids = [eff_id for eff_id, _, _ in resolved]
-                cur.executemany(
-                    """
-                    INSERT INTO videos (
-                        id, platform, video_id, url, author_handle, title,
-                        current_pool, published_at, first_seen_at, last_scraped_at,
-                        transcript, transcribed_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT(id) DO UPDATE SET
-                        current_pool = EXCLUDED.current_pool,
-                        last_scraped_at = EXCLUDED.last_scraped_at,
-                        title = EXCLUDED.title,
-                        transcript = COALESCE(EXCLUDED.transcript, videos.transcript),
-                        transcribed_at = COALESCE(EXCLUDED.transcribed_at, videos.transcribed_at)
-                    """,
-                    video_rows,
-                )
-
-                prev_rows = cur.execute(
-                    "SELECT DISTINCT ON (video_id) video_id, velocity_per_hour "
-                    "FROM metric_snapshots WHERE video_id = ANY(%s) ORDER BY video_id, id DESC",
-                    (primary_ids,),
-                ).fetchall()
-                prev_vel: Dict[str, float] = {row[0]: float(row[1] or 0.0) for row in prev_rows}
-
-                snap_rows: List[Tuple[Any, ...]] = []
-                for primary_id, _platform, r in resolved:
-                    velocity = float(r.get("velocity_per_hour") or 0.0)
-                    acceleration = round(velocity - prev_vel[primary_id], 2) if primary_id in prev_vel else 0.0
-                    prev_vel[primary_id] = velocity
-                    snap_rows.append((
-                        primary_id,
-                        now_ts,
-                        r["views"],
-                        r["likes"],
-                        r["comments"],
-                        r["shares"],
-                        r["current_pool"],
-                        velocity,
-                        acceleration,
-                        r.get("comment_ratio", 0.0),
-                    ))
-
-                cur.executemany(
-                    """
-                    INSERT INTO metric_snapshots (
-                        video_id, timestamp, views, likes, comments, shares,
-                        pool_level, velocity_per_hour, acceleration, comment_ratio
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    snap_rows,
-                )
+        get_default_store().save_reels(reels)

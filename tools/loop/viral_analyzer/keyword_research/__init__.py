@@ -1,12 +1,12 @@
 """Keyword research, campaign hashtag verification, and gated scraping subpackage."""
 
-from tools.loop.viral_analyzer.keyword_research import campaign, collect, config, pipeline
-from tools.loop.viral_analyzer.keyword_research.collect import (
+from loop.viral_analyzer.keyword_research import campaign, collect, config, pipeline
+from loop.viral_analyzer.keyword_research.collect import (
     expand_keyword,
     search_platform,
 )
-from tools.loop.viral_analyzer.keyword_research.config import PLATFORMS
-from tools.loop.viral_analyzer.keyword_research.pipeline import (
+from loop.viral_analyzer.keyword_research.config import PLATFORMS
+from loop.viral_analyzer.keyword_research.pipeline import (
     build_prompt,
     build_review_prompt,
     collect_probes,

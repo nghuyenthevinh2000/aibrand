@@ -821,7 +821,7 @@ def test_prepare_user_source_uses_unified_transcriber_and_transcribe_route(tmp_p
 
 
 def test_cloud_transcriber_loads_env_and_parses_verbose_json(tmp_path, monkeypatch):
-    from tools.loop.viral_analyzer.video_research.transcriber.cloud import (
+    from loop.viral_analyzer.video_research.transcriber.cloud import (
         CloudTranscriber,
         _build_transcriptions_url,
         load_cloud_asr_config,
@@ -896,7 +896,7 @@ def test_cloud_transcriber_loads_env_and_parses_verbose_json(tmp_path, monkeypat
 
 
 def test_qwen_chat_completion_uses_qwen_env_and_auto_model(tmp_path: Path, monkeypatch):
-    from tools.loop.viral_analyzer.video_research.transcriber.cloud import (
+    from loop.viral_analyzer.video_research.transcriber.cloud import (
         load_qwen_chat_config,
         qwen_chat_completion,
     )
@@ -951,7 +951,7 @@ def test_qwen_chat_completion_uses_qwen_env_and_auto_model(tmp_path: Path, monke
 
 def test_transcribe_client_audio_uses_cloud_when_configured(monkeypatch):
     from backend.video_engine.edit import _transcribe_client_audio
-    from tools.loop.viral_analyzer.video_research.transcriber import cloud as cloud_mod
+    from loop.viral_analyzer.video_research.transcriber import cloud as cloud_mod
 
     monkeypatch.setenv("VIDEO_ASR_ENGINE", "cloud")
 
@@ -990,7 +990,7 @@ def test_waveform_speech_burst_alignment_skips_silence(monkeypatch):
     import struct
     import wave
     from backend.video_engine.edit import _detect_waveform_speech_bursts, _transcribe_client_audio
-    from tools.loop.viral_analyzer.video_research.transcriber import cloud as cloud_mod
+    from loop.viral_analyzer.video_research.transcriber import cloud as cloud_mod
 
     sr = 16000
     samples = []

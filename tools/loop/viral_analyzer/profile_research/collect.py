@@ -7,12 +7,12 @@ from pathlib import Path
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from tools.loop.viral_analyzer import platforms, runtime
-from tools.loop.viral_analyzer.cache import (
+from loop.viral_analyzer import platforms, runtime
+from loop.viral_analyzer.cache import (
     read_cached_reels,
     write_cached_reels,
 )
-from tools.loop.viral_analyzer.glasser import (
+from loop.viral_analyzer.glasser import (
     GlasserError,
     GlasserExecutionError,
     execute_glasser_query,
@@ -106,12 +106,10 @@ def fetch_target_reels(
                     allow_expired=False,
                 )
         if cached is not None:
-            from backend.telemetry import cost_control
-
             reels, _status, src_label = cached
             if _status == "not_found" and not_found_collector is not None:
                 not_found_collector.append(handle)
-            cost_control.record_cost_event(
+            runtime.record_cost_event(
                 provider=provider,
                 endpoint=endpoint,
                 cost_micro=0,

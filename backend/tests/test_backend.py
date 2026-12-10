@@ -27,8 +27,8 @@ from backend.research_engine.research import (
     parse_video_analyses,
 )
 from backend.store import JobStore
-from tools.loop.viral_analyzer.profile_research.config import load_config
-from tools.loop.viral_analyzer.profile_research.pipeline import run_analyzer_pipeline
+from loop.viral_analyzer.profile_research.config import load_config
+from loop.viral_analyzer.profile_research.pipeline import run_analyzer_pipeline
 import unittest.mock as mock
 
 
@@ -440,8 +440,8 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(_int(env_val, 5, minimum=0, maximum=500), 0)
 
     def test_fetch_target_reels_cache_hit_and_fallback(self):
-        from tools.loop.viral_analyzer.cache import write_cached_reels
-        from tools.loop.viral_analyzer.profile_research.collect import fetch_target_reels
+        from loop.viral_analyzer.cache import write_cached_reels
+        from loop.viral_analyzer.profile_research.collect import fetch_target_reels
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
             fake_reels = [{"video_id": "99", "url": "https://facebook.com/reel/99", "view_count": 1000}]
@@ -479,8 +479,8 @@ class BackendTests(unittest.TestCase):
             self.assertTrue(any("dùng lại cache cũ" in line for line in logs_expired))
 
     def test_duplicate_target_uses_cache(self):
-        from tools.loop.viral_analyzer.cache import read_cached_reels
-        from tools.loop.viral_analyzer.profile_research.collect import fetch_target_reels
+        from loop.viral_analyzer.cache import read_cached_reels
+        from loop.viral_analyzer.profile_research.collect import fetch_target_reels
         import subprocess
         import unittest.mock as mock
 
@@ -531,7 +531,7 @@ class BackendTests(unittest.TestCase):
                 self.assertTrue(any("[cache] Dùng cache" in log for log in logs_2))
 
     def test_pipeline_duplicate_targets_hit_cache(self):
-        from tools.loop.viral_analyzer.profile_research.pipeline import run_analyzer_pipeline
+        from loop.viral_analyzer.profile_research.pipeline import run_analyzer_pipeline
         import subprocess
         import unittest.mock as mock
 
@@ -762,7 +762,7 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(agent["command"], ["agy", "--model", "param-model", "acp"])
 
     def test_agent_binary_format_mismatch_and_fallback(self):
-        from tools.loop.agent.acp import ACPError
+        from loop.agent.acp import ACPError
         from backend.errors import handle_acp_error
         from backend.research_engine import research
 
@@ -800,7 +800,7 @@ class BackendTests(unittest.TestCase):
 
     def test_glasser_module_and_error_classification(self):
         import subprocess
-        from tools.loop.viral_analyzer.glasser import (
+        from loop.viral_analyzer.glasser import (
             ensure_glasser_env,
             check_glasser_key,
             check_glasser_status,
@@ -811,7 +811,7 @@ class BackendTests(unittest.TestCase):
         )
 
         # 1. Truly missing key (no env, no .env file, no CLI stored key)
-        with mock.patch("tools.loop.viral_analyzer.glasser.ensure_glasser_env", return_value=None):
+        with mock.patch("loop.viral_analyzer.glasser.ensure_glasser_env", return_value=None):
             with mock.patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("GLASSER_API_KEY", None)
                 with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="No Keys stored.", stderr="")):
@@ -941,7 +941,7 @@ class BackendTests(unittest.TestCase):
         self.assertNotEqual(exec_err.code, "GLASSER_MISSING_API_KEY")
 
         # Test ACP auth handling
-        from tools.loop.agent.acp import ACPClient, ACPError
+        from loop.agent.acp import ACPClient, ACPError
 
         a_err = handle_acp_error("ACP: auth required to proceed", agent_id="agy")
         self.assertEqual(a_err.code, "ACP_AUTH_REQUIRED")
@@ -1050,9 +1050,9 @@ class BackendTests(unittest.TestCase):
                 "prompt": "[CAMERA & COMPOSITION]\nKhung hình 9:16",
                 "source_urls": ["https://www.facebook.com/reel/1963371435020478"],
             }
-            with mock.patch("tools.loop.viral_analyzer.video_research.pipeline.fetch_reel_transcript", return_value="Nội dung transcript mẫu"):
-                with mock.patch("tools.loop.viral_analyzer.video_research.pipeline._download_reel_video", return_value=None):
-                    with mock.patch("tools.loop.viral_analyzer.video_research.pipeline.analyze_video_structure", return_value=([mock_topic], None)):
+            with mock.patch("loop.viral_analyzer.video_research.pipeline.fetch_reel_transcript", return_value="Nội dung transcript mẫu"):
+                with mock.patch("loop.viral_analyzer.video_research.pipeline._download_reel_video", return_value=None):
+                    with mock.patch("loop.viral_analyzer.video_research.pipeline.analyze_video_structure", return_value=([mock_topic], None)):
                         _process_sheet(job_id, 1, 1, sheet, run_dir, {"agent": "agy", "window_hours": 48}, job_kind="reel")
 
             snap = self._store.snapshot(job_id)
@@ -1065,7 +1065,7 @@ class BackendTests(unittest.TestCase):
             self.assertTrue(bool(target_sheet["topics"][0].get("prompt")))
 
     def test_research_single_reel_returns_one_prompt(self):
-        from tools.loop.viral_analyzer.video_research import pipeline as reel_research
+        from loop.viral_analyzer.video_research import pipeline as reel_research
 
         url = "https://www.facebook.com/reel/1963371435020478"
         fake_topics = [{"title": f"T{i}", "prompt": "p", "source_urls": [url]} for i in range(3)]
@@ -1098,7 +1098,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(resolved["command"], ["agy", "--model", "gemini-4-hydrogen-low", "acp"])
 
     def test_analyze_video_structure_without_3_topics(self):
-        from tools.loop.viral_analyzer.video_research import pipeline as reel_research
+        from loop.viral_analyzer.video_research import pipeline as reel_research
 
         url = "https://www.instagram.com/reel/Dcxb-meiex7/"
         captured_prompts = []
@@ -1126,7 +1126,7 @@ class BackendTests(unittest.TestCase):
         self.assertNotIn("Đề xuất ĐÚNG 3 chủ đề", captured_prompts[0])
 
     def test_research_single_reel_analyzes_and_deletes_video(self):
-        from tools.loop.viral_analyzer.video_research import pipeline as reel_research
+        from loop.viral_analyzer.video_research import pipeline as reel_research
 
         url = "https://www.facebook.com/reel/1963371435020478"
         with tempfile.TemporaryDirectory() as tmp:
@@ -1150,7 +1150,7 @@ class BackendTests(unittest.TestCase):
         self.assertIn("bếp", res["topics"][0]["prompt"])
 
     def test_acp_prompt_sends_image_blocks(self):
-        from tools.loop.agent.acp import ACPClient
+        from loop.agent.acp import ACPClient
 
         client = object.__new__(ACPClient)
         client.timeout_sec = 1
@@ -1165,8 +1165,8 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(sent["prompt"][1]["data"])
 
     def test_centralized_cache(self):
-        from tools.loop.viral_analyzer.cache import (
-            connect_db,
+        from backend.db import tx
+        from loop.viral_analyzer.cache import (
             get_cached_transcript,
             persist_to_database,
             read_cached_reels,
@@ -1212,7 +1212,7 @@ class BackendTests(unittest.TestCase):
             persist_to_database(reel_run_2)
             self.assertEqual(get_cached_transcript("v100_test"), "Xin chào các bạn")
 
-            with connect_db() as conn:
+            with tx() as conn:
                 snaps = conn.execute(
                     "SELECT velocity_per_hour, acceleration FROM metric_snapshots WHERE video_id = 'facebook:v100_test' ORDER BY id ASC"
                 ).fetchall()
@@ -1448,7 +1448,7 @@ class BackendTests(unittest.TestCase):
 
     def test_persist_to_database_handles_existing_url_with_different_id(self):
         from backend.db import tx
-        from tools.loop.viral_analyzer.cache import persist_to_database
+        from loop.viral_analyzer.cache import persist_to_database
 
         dup_url = "https://www.facebook.com/reel/1638767047082365"
         with tx() as conn:
@@ -1511,7 +1511,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(listed[0]["status"], "failed")
 
     def test_research_single_reel_resolves_real_author_handle(self):
-        from tools.loop.viral_analyzer.video_research import pipeline as reel_research
+        from loop.viral_analyzer.video_research import pipeline as reel_research
 
         with mock.patch.object(reel_research, "fetch_reel_transcript", return_value="Transcript"):
             res_explicit = reel_research.research_single_reel(
@@ -1528,7 +1528,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(res_unknown["topics"][0]["author_handle"], "")
 
     def test_research_single_reel_falls_back_to_local_asr_when_glasser_returns_none(self):
-        from tools.loop.viral_analyzer.video_research import pipeline as reel_research
+        from loop.viral_analyzer.video_research import pipeline as reel_research
 
         with tempfile.TemporaryDirectory() as tmpdir:
             video_path = Path(tmpdir) / "reel_999.mp4"
@@ -1545,7 +1545,7 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(mock_suggest.call_args.kwargs["reels"][0]["transcript"], "Local ASR text")
 
     def test_expand_keyword_and_viral_video_search(self):
-        from tools.loop.viral_analyzer.keyword_research import (
+        from loop.viral_analyzer.keyword_research import (
             expand_keyword,
             pipeline as keyword_search,
             run_viral_video_search,
@@ -1589,9 +1589,9 @@ class BackendTests(unittest.TestCase):
                 "https://www.facebook.com/fbadpage": {"relevance": "adjacent", "why_relevant": "FB ad page"},
             })
 
-        from tools.loop.viral_analyzer import runtime
+        from loop.viral_analyzer import runtime
 
-        from tools.loop.agent import decisions
+        from loop.agent import decisions
 
         ctx = runtime.EngineContext(agent_runner=fake_agent)
         with tempfile.TemporaryDirectory() as tmpdir, \
@@ -1618,7 +1618,7 @@ class BackendTests(unittest.TestCase):
             self.assertIsInstance(c.get("relevance_score"), int)
 
     def test_keyword_search_streams_creators_every_5_analyzed(self):
-        from tools.loop.viral_analyzer.keyword_research import collect
+        from loop.viral_analyzer.keyword_research import collect
 
         creators = [
             {
@@ -1648,7 +1648,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(batches, [5, 7])
 
     def test_keyword_search_enriches_up_to_3_top_video_thumbnails(self):
-        from tools.loop.viral_analyzer.keyword_research import collect
+        from loop.viral_analyzer.keyword_research import collect
 
         creators = [
             {
@@ -1693,8 +1693,8 @@ class BackendTests(unittest.TestCase):
         )
 
     def test_keyword_search_caches_and_reuses_creator_top_videos(self):
-        from tools.loop.viral_analyzer import cache
-        from tools.loop.viral_analyzer.keyword_research import collect
+        from loop.viral_analyzer import cache
+        from loop.viral_analyzer.keyword_research import collect
 
         store = {}
 
@@ -1732,8 +1732,8 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(len(second[0]["top_videos"]), 3)
 
     def test_keyword_search_caches_and_reuses_creator_relevance(self):
-        from tools.loop.viral_analyzer import cache
-        from tools.loop.viral_analyzer.keyword_research import collect
+        from loop.viral_analyzer import cache
+        from loop.viral_analyzer.keyword_research import collect
 
         store = {}
 
@@ -1785,8 +1785,8 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(second_run[1]["relevance_score"], 80)
 
     def test_keyword_search_runs_internal_hashtag_discovery_and_searches_hashtags(self):
-        from tools.loop.viral_analyzer.keyword_research import pipeline as keyword_search, run_viral_video_search
-        from tools.loop.viral_analyzer import runtime
+        from loop.viral_analyzer.keyword_research import pipeline as keyword_search, run_viral_video_search
+        from loop.viral_analyzer import runtime
 
         calls = []
 
@@ -1846,7 +1846,7 @@ class BackendTests(unittest.TestCase):
                     out[u] = {"relevance": "direct", "why_relevant": "Relevant creator"}
             return json.dumps(out)
 
-        from tools.loop.agent import decisions
+        from loop.agent import decisions
 
         ctx = runtime.EngineContext(agent_runner=fake_agent)
         with tempfile.TemporaryDirectory() as tmpdir, \
@@ -1882,7 +1882,7 @@ class BackendTests(unittest.TestCase):
         self.assertIn("kwcreator", creator_handles)
 
     def test_creator_cache_expires_after_one_month(self):
-        from tools.loop.viral_analyzer import cache
+        from loop.viral_analyzer import cache
 
         self.assertEqual(cache._CREATOR_CACHE_TTL_SECONDS, 30 * 86400)
         now = 1_800_000_000.0
@@ -1893,27 +1893,35 @@ class BackendTests(unittest.TestCase):
             (
                 "creator_top_videos:https://www.youtube.com/@fresh",
                 json.dumps([{"thumbnail_url": "https://i.ytimg.com/vi/a/hqdefault.jpg"}]),
+                "creator_top_videos",
                 fresh_ts,
+                1,
             ),
             (
                 "creator_top_videos:https://www.youtube.com/@old",
                 json.dumps([{"thumbnail_url": "https://i.ytimg.com/vi/b/hqdefault.jpg"}]),
+                "creator_top_videos",
                 expired_ts,
+                1,
             ),
             (
                 "creator_rel:skincare:https://www.youtube.com/@fresh",
                 json.dumps({"relevance": "direct", "why_relevant": "Fresh"}),
+                "creator_rel",
                 fresh_ts,
+                1,
             ),
             (
                 "creator_rel:skincare:https://www.youtube.com/@old",
                 json.dumps({"relevance": "direct", "why_relevant": "Expired"}),
+                "creator_rel",
                 expired_ts,
+                1,
             ),
         ]
         follower_rows = [
-            ("followers:https://www.youtube.com/@fresh", 5000, fresh_ts),
-            ("followers:https://www.youtube.com/@old", 9000, expired_ts),
+            ("followers:https://www.youtube.com/@fresh", "[]", "followers", fresh_ts, 5000),
+            ("followers:https://www.youtube.com/@old", "[]", "followers", expired_ts, 9000),
         ]
 
         class FakeConn:
@@ -1936,7 +1944,8 @@ class BackendTests(unittest.TestCase):
         def fake_ro_followers():
             yield FakeConn(follower_rows)
 
-        with mock.patch("tools.loop.viral_analyzer.cache.time.time", return_value=now):
+        with mock.patch("loop.viral_analyzer.cache.time.time", return_value=now), \
+             mock.patch("backend.loop_store.time.time", return_value=now):
             with mock.patch("backend.db.ro", fake_ro_json):
                 vids = cache.read_cached_creator_top_videos(
                     ["https://www.youtube.com/@fresh", "https://www.youtube.com/@old"]
@@ -2051,8 +2060,8 @@ class BackendTests(unittest.TestCase):
 
     def test_brand_scout_accepts_creator_link_and_determines_keywords(self):
         from backend.research_engine import research
-        from tools.loop.viral_analyzer.profile_research import collect as profile_collect
-        from tools.loop.agent import cloud as cloud_mod
+        from loop.viral_analyzer.profile_research import collect as profile_collect
+        from loop.agent import cloud as cloud_mod
 
         fake_reels = [
             {"title": "Cách trị mụn ẩn tại nhà cho da dầu"},
@@ -2100,8 +2109,8 @@ class BackendTests(unittest.TestCase):
 
     def test_agent_mode_selector_acp_and_cloud_and_backend_default(self):
         from backend import agent as backend_agent
-        from tools.loop.agent import agent as loop_agent
-        from tools.loop.agent import cloud as cloud_agent
+        from loop.agent import agent as loop_agent
+        from loop.agent import cloud as cloud_agent
 
         self.assertEqual(backend_agent.get_backend_agent_mode(), "cloud")
 
@@ -2147,7 +2156,7 @@ class BackendTests(unittest.TestCase):
 
     def test_glasser_json_treats_completed_empty_output_as_empty_dict(self):
         from backend.telemetry import cost_control
-        from tools.loop.viral_analyzer import glasser
+        from loop.viral_analyzer import glasser
 
         fake_res = {
             "ok": False,
@@ -2172,7 +2181,7 @@ class BackendTests(unittest.TestCase):
 
     def test_keyword_search_allows_serper_images_and_extracts_3_video_takes(self):
         from backend.telemetry.constants import ACTION_POLICIES
-        from tools.loop.viral_analyzer.keyword_research import collect
+        from loop.viral_analyzer.keyword_research import collect
 
         self.assertIn(("serper", "/images"), ACTION_POLICIES["keyword_search"].allowed_endpoints)
 
@@ -2191,7 +2200,7 @@ class BackendTests(unittest.TestCase):
         )
 
     def test_keyword_collect_prefers_backend_cloud_mode_over_agent_id(self):
-        from tools.loop.viral_analyzer.keyword_research import collect
+        from loop.viral_analyzer.keyword_research import collect
 
         with mock.patch.object(collect, "run_agent_prompt", return_value="cloud-reply") as mock_run:
             out = collect._run_agent_prompt("hello", agent_id="agy", model="gemini-4-hydrogen-low")
@@ -2200,7 +2209,7 @@ class BackendTests(unittest.TestCase):
         self.assertIsNone(mock_run.call_args.kwargs["model"])
 
     def test_video_structure_uses_cloud_agent(self):
-        from tools.loop.viral_analyzer.video_research import pipeline as reel_research
+        from loop.viral_analyzer.video_research import pipeline as reel_research
 
         url = "https://www.facebook.com/reel/1963371435020478"
         reply = json.dumps(
@@ -2227,7 +2236,7 @@ class BackendTests(unittest.TestCase):
         self.assertIsNone(mock_run.call_args.kwargs["model"])
 
     def test_hashtag_relevance_rejects_unrelated_and_caches_discovery(self):
-        from tools.loop.viral_analyzer import cache, hashtag_research
+        from loop.viral_analyzer import cache, hashtag_research
 
         cands = [
             {"hashtag": "#thoitrangai", "normalized": "thoitrangai"},
@@ -2258,8 +2267,8 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(res["hashtag_list"], ["#thuonghieuai"])
 
     def test_keyword_pipeline_interleaves_3_images_and_relevance_in_batches_of_5(self):
-        from tools.loop.viral_analyzer import runtime
-        from tools.loop.viral_analyzer.keyword_research import pipeline as kw_pipeline
+        from loop.viral_analyzer import runtime
+        from loop.viral_analyzer.keyword_research import pipeline as kw_pipeline
 
         events = []
 
@@ -2374,7 +2383,7 @@ class BackendTests(unittest.TestCase):
 
     def test_multi_platform_url_helpers_and_workbook(self):
         from backend.social_profiles import _normalize_target, is_social_url
-        from tools.loop.viral_analyzer.video_research.pipeline import (
+        from loop.viral_analyzer.video_research.pipeline import (
             canonicalize_reel_url,
             extract_video_id,
             is_reel_url,
@@ -2454,7 +2463,7 @@ class BackendTests(unittest.TestCase):
     def test_fetch_target_reels_and_pipeline_multi_platform(self):
         from datetime import datetime, timedelta, timezone
         import subprocess
-        from tools.loop.viral_analyzer import glasser as va_glasser
+        from loop.viral_analyzer import glasser as va_glasser
 
         now_utc = datetime.now(timezone.utc)
         fresh_iso = (now_utc - timedelta(hours=6)).isoformat()
@@ -2550,10 +2559,10 @@ class BackendTests(unittest.TestCase):
                     }), encoding="utf-8")
                 return subprocess.CompletedProcess(cmd, 0, stdout="Run ID: r1\nResponse: HTTP 200\nCharge: $0.00188\n", stderr="")
 
-            with mock.patch("tools.loop.viral_analyzer.profile_research.collect.read_cached_reels", return_value=None), \
-                 mock.patch("tools.loop.viral_analyzer.profile_research.collect.write_cached_reels") as mock_write_cache, \
-                 mock.patch("tools.loop.viral_analyzer.glasser.check_glasser_key", return_value=(True, None)), \
-                 mock.patch("tools.loop.viral_analyzer.profile_research.pipeline.persist_to_database"), \
+            with mock.patch("loop.viral_analyzer.profile_research.collect.read_cached_reels", return_value=None), \
+                 mock.patch("loop.viral_analyzer.profile_research.collect.write_cached_reels") as mock_write_cache, \
+                 mock.patch("loop.viral_analyzer.glasser.check_glasser_key", return_value=(True, None)), \
+                 mock.patch("loop.viral_analyzer.profile_research.pipeline.persist_to_database"), \
                  mock.patch("backend.telemetry.cost_control.record_cost_event"), \
                  mock.patch("backend.telemetry.cost_control.shutil.which", return_value="/usr/local/bin/glasser"), \
                  mock.patch("backend.telemetry.cost_control.subprocess.run", side_effect=fake_run):
@@ -2587,7 +2596,7 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(by_plat["instagram"]["likes"], 120)
 
     def test_research_single_reel_and_process_sheet_multi_platform(self):
-        from tools.loop.viral_analyzer.video_research import pipeline as reel_research
+        from loop.viral_analyzer.video_research import pipeline as reel_research
         from backend.research_engine.research import _process_sheet
 
         for url, expected_plat, expected_vid in (
@@ -2630,9 +2639,9 @@ class BackendTests(unittest.TestCase):
                 }],
                 "logs": [],
             })
-            with mock.patch("tools.loop.viral_analyzer.video_research.pipeline.fetch_reel_transcript", return_value="YT tr"), \
-                 mock.patch("tools.loop.viral_analyzer.video_research.pipeline._download_reel_video", return_value=None), \
-                 mock.patch("tools.loop.viral_analyzer.video_research.pipeline.analyze_video_structure", return_value=([{"title": "T1", "source_urls": [yt_url], "platform": "youtube"}], None)):
+            with mock.patch("loop.viral_analyzer.video_research.pipeline.fetch_reel_transcript", return_value="YT tr"), \
+                 mock.patch("loop.viral_analyzer.video_research.pipeline._download_reel_video", return_value=None), \
+                 mock.patch("loop.viral_analyzer.video_research.pipeline.analyze_video_structure", return_value=([{"title": "T1", "source_urls": [yt_url], "platform": "youtube"}], None)):
                 _process_sheet(job_id, 1, 1, sheet, run_dir, {"agent": "agy"}, job_kind="reel")
             snap = self._store.snapshot(job_id)
             self.assertEqual(snap["sheets"][0]["status"], "completed")
@@ -2641,8 +2650,8 @@ class BackendTests(unittest.TestCase):
 
     def test_facebook_share_resolution_validation_and_not_found_notice(self):
         from backend.social_profiles import SocialProfileStore
-        from tools.loop.viral_analyzer import platforms
-        from tools.loop.viral_analyzer.profile_research.pipeline import run_profile_research
+        from loop.viral_analyzer import platforms
+        from loop.viral_analyzer.profile_research.pipeline import run_profile_research
 
         # 1. Share URL resolves to official page via resolve_short_url
         with mock.patch.object(
@@ -2718,7 +2727,7 @@ class BackendTests(unittest.TestCase):
                     store.add_profile("Sở thích", bad_url, "Test", user_id="u_test")
 
     def test_short_url_resolution_html_canonical_and_query_ignore(self):
-        from tools.loop.viral_analyzer import platforms
+        from loop.viral_analyzer import platforms
 
         self.assertFalse(
             platforms._is_short_redirect_url(
@@ -2757,8 +2766,8 @@ class BackendTests(unittest.TestCase):
             )
 
     def test_fetch_reel_transcript_resolves_short_url(self):
-        from tools.loop.viral_analyzer import platforms
-        from tools.loop.viral_analyzer.video_research.transcriber import glasser
+        from loop.viral_analyzer import platforms
+        from loop.viral_analyzer.video_research.transcriber import glasser
 
         seen = {}
 
@@ -2783,7 +2792,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(seen["endpoint"], "/v1/facebook/post/transcript")
 
     def test_transcribe_local_fallback_uses_cloud_asr_without_local_fallback(self):
-        from tools.loop.viral_analyzer.video_research import pipeline as reel_research
+        from loop.viral_analyzer.video_research import pipeline as reel_research
 
         with tempfile.TemporaryDirectory() as tmpdir:
             vid_path = Path(tmpdir) / "clip.mp4"
@@ -2799,15 +2808,15 @@ class BackendTests(unittest.TestCase):
                     return {"transcript": f"cloud:{p.name}"}
 
             with mock.patch(
-                "tools.loop.viral_analyzer.video_research.transcriber.transcriber.extract_audio_ffmpeg",
+                "loop.viral_analyzer.video_research.transcriber.transcriber.extract_audio_ffmpeg",
                 return_value=True,
             ), mock.patch.object(
                 reel_research.subprocess, "run", return_value=mock.Mock(returncode=0)
             ), mock.patch(
-                "tools.loop.viral_analyzer.video_research.transcriber.cloud.CloudTranscriber",
+                "loop.viral_analyzer.video_research.transcriber.cloud.CloudTranscriber",
                 return_value=_FakeCloud(),
             ), mock.patch(
-                "tools.loop.viral_analyzer.cache.save_cached_transcript"
+                "loop.viral_analyzer.cache.save_cached_transcript"
             ) as mock_save:
                 out = reel_research._transcribe_local_fallback(
                     vid_path, "123", "https://www.facebook.com/reel/123", lambda _m: None
@@ -2826,10 +2835,10 @@ class BackendTests(unittest.TestCase):
                     return False
 
             with mock.patch(
-                "tools.loop.viral_analyzer.video_research.transcriber.cloud.CloudTranscriber",
+                "loop.viral_analyzer.video_research.transcriber.cloud.CloudTranscriber",
                 return_value=_FakeUnconfiguredCloud(),
             ), mock.patch(
-                "tools.loop.viral_analyzer.video_research.transcriber.local.UnifiedTranscriber",
+                "loop.viral_analyzer.video_research.transcriber.local.UnifiedTranscriber",
                 side_effect=AssertionError("local ASR must not be invoked"),
             ):
                 self.assertIsNone(

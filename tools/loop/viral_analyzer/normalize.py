@@ -213,7 +213,7 @@ def _resolve_fallback(
         return ""
     if fallback_url_fn is not None:
         return fallback_url_fn(vid, handle)
-    from tools.loop.viral_analyzer.platforms import fallback_video_url
+    from loop.viral_analyzer.platforms import fallback_video_url
 
     return fallback_video_url(platform, vid, author_handle=handle)
 
@@ -462,7 +462,7 @@ def normalize_search_serper(
     infer_author_fn: Optional[Callable[[str, str, str], Tuple[str, str]]] = None,
 ) -> List[Dict[str, Any]]:
     if detect_platform_fn is None:
-        from tools.loop.viral_analyzer.platforms import detect_platform as detect_platform_fn
+        from loop.viral_analyzer.platforms import detect_platform as detect_platform_fn
     items = data.get("videos") or data.get("organic") or data.get("images") or (data if isinstance(data, list) else [])
     out: List[Dict[str, Any]] = []
     for v in items:

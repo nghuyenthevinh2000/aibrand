@@ -18,20 +18,20 @@ from pathlib import Path
 import sys
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
-from tools.loop.viral_analyzer import runtime
-from tools.loop.viral_analyzer.cache import get_cached_transcript
-from tools.loop.viral_analyzer.video_research.collect import (
+from loop.viral_analyzer import runtime
+from loop.viral_analyzer.cache import get_cached_transcript
+from loop.viral_analyzer.video_research.collect import (
     download_video_stream,
     register_video,
 )
-from tools.loop.viral_analyzer.video_research.transcriber.transcriber import (
+from loop.viral_analyzer.video_research.transcriber.transcriber import (
     FFMPEG_BIN,
     extract_audio_ffmpeg,
     ffmpeg_bin,
 )
 
 if TYPE_CHECKING:
-    from tools.loop.viral_analyzer.profile_research.config import ViralAnalyzerConfig
+    from loop.viral_analyzer.profile_research.config import ViralAnalyzerConfig
 
 
 class UnifiedTranscriber:

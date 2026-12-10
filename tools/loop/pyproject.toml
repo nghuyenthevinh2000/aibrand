@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aibrand-loop"
+version = "0.1.0"
+description = "Standalone pure-logic social research, viral video analysis, and agent runner package"
+readme = "viral_analyzer/README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+video = ["yt-dlp", "imageio-ffmpeg"]
+asr-local = ["torch", "transformers>=5.13", "huggingface-hub", "faster-whisper"]
+asr-mlx = ["mlx-qwen3-asr"]
+
+[tool.setuptools]
+packages = [
+    "loop",
+    "loop.agent",
+    "loop.viral_analyzer",
+    "loop.viral_analyzer.hashtag_research",
+    "loop.viral_analyzer.keyword_research",
+    "loop.viral_analyzer.keyword_research.campaign",
+    "loop.viral_analyzer.profile_research",
+    "loop.viral_analyzer.video_research",
+    "loop.viral_analyzer.video_research.transcriber",
+]
+
+[tool.setuptools.package-dir]
+loop = "."

@@ -50,12 +50,13 @@ from backend.telemetry.constants import (
     TRANSCRIPT_ENDPOINTS,
     WASTED_CALLS_LIMIT,
 )
-from tools.loop.viral_analyzer.platforms import get_platform
+from loop.viral_analyzer.glasser import GlasserPolicyError
+from loop.viral_analyzer.platforms import get_platform
 
 logger = logging.getLogger(__name__)
 
 
-class CostPolicyError(RuntimeError):
+class CostPolicyError(GlasserPolicyError):
     """Raised when an API call violates endpoint allowlist, URL guard, or action budget."""
 
 

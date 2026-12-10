@@ -8,14 +8,14 @@ from backend.research_engine.research import (
     resolve_agent,
     run_job,
 )
-from tools.loop.viral_analyzer.keyword_research.pipeline import (
+from loop.viral_analyzer.keyword_research.pipeline import (
     expand_keyword,
     run_viral_video_search,
 )
-from tools.loop.viral_analyzer.profile_research.pipeline import (
+from loop.viral_analyzer.profile_research.pipeline import (
     run_profile_research,
 )
-from tools.loop.viral_analyzer.video_research.pipeline import (
+from loop.viral_analyzer.video_research.pipeline import (
     analyze_video_structure,
     build_video_structure_prompt,
     extract_video_id,

@@ -19,7 +19,7 @@ import openpyxl
 
 from tools.common.clock import now_iso
 from tools.facebook_agent.dm_crawl.crawler import canonicalize_reel_url
-from tools.loop.viral_analyzer.platforms import (
+from loop.viral_analyzer.platforms import (
     FACEBOOK_RESERVED_SEGMENTS,
     INSTAGRAM_RESERVED_SEGMENTS,
     YOUTUBE_RESERVED_SEGMENTS,

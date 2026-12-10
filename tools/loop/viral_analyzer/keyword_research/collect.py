@@ -22,6 +22,10 @@ from loop.errors import ErrorAggregator, handle_glasser_error
 from loop.viral_analyzer import cache, glasser, normalize, platforms, runtime
 from loop.viral_analyzer.keyword_research import config
 from loop.viral_analyzer.keyword_research import prompt as prompt_lib
+from loop.viral_analyzer.utils import (
+    parse_json_object as _parse_json_object,
+    video_duration_sec as _video_duration_sec,
+)
 
 
 def _channel_fetch_headers(url: str, is_yt: bool) -> Dict[str, str]:
@@ -271,20 +275,6 @@ def _enrich_creator_followers(creators: List[Dict[str, Any]]) -> None:
 def _youtube_video_id(url: str) -> str:
     m = re.search(r"(?:youtube\.com/(?:watch\?v=|shorts/)|youtu\.be/)([A-Za-z0-9_-]{11})", url or "")
     return m.group(1) if m else ""
-
-
-def _video_duration_sec(vid_file: Path) -> float:
-    ffprobe = shutil.which("ffprobe")
-    if not ffprobe:
-        return 0.0
-    try:
-        res = subprocess.run(
-            [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(vid_file)],
-            capture_output=True, text=True, timeout=5.0, check=False,
-        )
-        return max(0.0, float((res.stdout or "").strip() or 0.0))
-    except Exception:
-        return 0.0
 
 
 def _extract_frames_from_file(
@@ -600,14 +590,6 @@ def _run_agent_prompt(
         log=log,
         timeout_sec=timeout_sec,
     )
-
-
-def _parse_json_object(raw: Optional[str]) -> Optional[Dict[str, Any]]:
-    match = re.search(r"\{[\s\S]*\}", raw or "")
-    if not match:
-        return None
-    parsed = json.loads(match.group(0))
-    return parsed if isinstance(parsed, dict) else None
 
 
 def expand_keyword(

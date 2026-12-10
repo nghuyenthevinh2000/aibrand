@@ -1,7 +1,7 @@
 # Viral Analyzer Engine
 
 ```text
-Shared Core: platforms | normalize | runtime | glasser | cache
+Shared Core: utils | platforms | normalize | runtime | glasser | cache
                                ↓
 <domain>_research/: __init__ + __main__ + config + collect + pipeline
   ├── profile_research/  (48h creator crawls & P1–P5 traffic pools)
@@ -16,6 +16,7 @@ backend/research_engine/ (research.py imports canonical pipelines directly)
 | Module / Package | Role | Key Exports & Responsibilities |
 |---|---|---|
 | `tools/loop/viral_analyzer/__init__.py`, `__main__.py` | Root facade & default CLI | PEP 562 lazy exports (zero eager `psycopg` import); routes default CLI to `profile_research` |
+| `utils.py` | Shared utility helpers | Pure-stdlib (+ lazy `yt_dlp`/`imageio_ffmpeg`) short-URL resolution (`resolve_short_url`), video/audio/frame helpers (`download_video_stream`, `extract_audio_ffmpeg`, `extract_video_frames`, `video_duration_sec`), text/JSON/env helpers (`strip_accents`, `slugify`, `extract_json_candidates`, `parse_json_object`, `load_env_file`) |
 | `platforms.py` | Platform registry core | Pure-stdlib `PlatformSpec`, `PLATFORMS_REGISTRY` (`facebook`, `youtube`, `tiktok`, `instagram`, `google`), `register_platform()`, URL/ID/handle/transcript routing |
 | `normalize.py` | Payload normalizers | Pure-stdlib `parse_int`, `first_int`, `parse_compact_count`, `extract_metric` (`None`-preserving), `raw_media_items`, per-platform profile & search normalizers |
 | `runtime.py` | High-throughput primitives | `EngineContext` (`max_workers`, `submit_fn`, pluggable `agent_runner`), `SingleFlight`, shared `BoundedSemaphore` (`VIRAL_GLASSER_MAX_CONCURRENCY=8`), `unique_temp_path`, `atomic_write_json` |

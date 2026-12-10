@@ -8,11 +8,11 @@ import os
 from pathlib import Path
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
-import unicodedata
 
 from loop.errors import ErrorAggregator, handle_glasser_error
 from loop.agent import decisions
 from loop.viral_analyzer import glasser, normalize, runtime
+from loop.viral_analyzer.utils import strip_accents
 
 HASHTAG_PLATFORMS = ("tiktok", "instagram")
 DEFAULT_MIN_VIEWS = 10_000
@@ -31,15 +31,6 @@ _ENDPOINT_SPECS: Dict[str, Tuple[str, str, int, Callable[[str, int], Dict[str, A
         lambda q, _count: {"keyword": q},
     ),
 }
-
-
-def strip_accents(text: str) -> str:
-    """Convert Vietnamese/Unicode text to ASCII-folded text (preserving d/D for đ/Đ)."""
-    replaced = (text or "").replace("đ", "d").replace("Đ", "D")
-    return "".join(
-        ch for ch in unicodedata.normalize("NFD", replaced)
-        if unicodedata.category(ch) != "Mn"
-    )
 
 
 def normalize_tag(tag: str) -> str:

@@ -16,6 +16,7 @@ from loop.agent.acp import ACPError
 from loop.agent.cloud import qwen_chat_completion
 from loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
 from loop.viral_analyzer import profiling, runtime
+from loop.viral_analyzer.utils import extract_json_candidates as _extract_json_candidates
 from loop.viral_analyzer.platforms import (
     REEL_PATTERNS,
     canonicalize_reel_url,
@@ -207,19 +208,6 @@ def normalize_video_analyses(
             reverse=True,
         )
     return analyses[:limit] if limit is not None else analyses
-
-
-def _extract_json_candidates(text: str) -> List[str]:
-    text = text.strip()
-    candidates = [text]
-    candidates.extend(re.findall(r"```(?:json)?\s*(.*?)```", text, re.S | re.I))
-    start, end = text.find("["), text.rfind("]")
-    if start != -1 and end > start:
-        candidates.append(text[start : end + 1])
-    start, end = text.find("{"), text.rfind("}")
-    if start != -1 and end > start:
-        candidates.append(text[start : end + 1])
-    return candidates
 
 
 def parse_video_analyses(

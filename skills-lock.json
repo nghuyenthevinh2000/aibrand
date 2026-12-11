@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "architecture-diagram": {
+      "commit": "7ae6a5e00331ac847f9488d1ad6af43fd5b179c8",
+      "computedHash": "9b7d7d14ad3383e86e967b5988a973b9f4f6cedabb387434a1185c87508e478e",
+      "skillPath": "skills/architecture-diagram/SKILL.md",
+      "source": "konraddzbik/architecture-diagram-skill",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

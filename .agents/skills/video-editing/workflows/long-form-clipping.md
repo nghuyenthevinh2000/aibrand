@@ -5,6 +5,15 @@ Fetch (yt-dlp H.264) -> Mine SRT + Qwen3-ASR -> Clean Banners & Frame 4:5 -> Mus
     -> Stack Effects (effect_editor.py) -> Concat 24fps CTA Outro (setsar=1) -> Verify -> Publish (Drive + Postiz)
 ```
 
+## Fast-Path 4-Command Workflow (`scripts/clip_pipeline.py`)
+
+| Step | Action | Command |
+|---|---|---|
+| 1. `brief` | Fetch `Reactions` tab (`gsheets`) + mine `*.vi.srt` hits | `python3 scripts/clip_pipeline.py brief --source-dir local/pham-hy-hieu --top-k 10` |
+| 2. `build` | Cut 9:16 portrait clips, loudnorm, BGM drop, `effect_editor.py`, 3.2s outro, verify frames | `python3 scripts/clip_pipeline.py build <spec.json>` |
+| 3. `sync` | Fast upload slug to `gdrive:video/<slug>` (or `--bisync` for full `gdrive_sync.sh`) | `python3 scripts/clip_pipeline.py sync <slug>` |
+| 4. `publish` | Preflight Postiz (`https://postiz.zen-labs.link`), upload MP4, and post (`--dry-run` supported) | `python3 scripts/clip_pipeline.py publish <mp4> --caption-file <caption.md>` |
+
 ## Pipeline
 
 | Stage | Action | Command / Tool |

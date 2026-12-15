@@ -26,10 +26,7 @@ from loop.viral_analyzer.utils import (
 )
 
 DEFAULT_OUT_PATH = Path("local/outlier_report.json")
-DEFAULT_ENV_PATH = Path(
-    "/Users/thevinhnguyen/Documents/computer-science/projects/social-content/"
-    "projects/aibrand/local/aibrand/.env"
-)
+DEFAULT_ENV_PATH = Path(__file__).resolve().parents[4] / "local" / "deployment-service" / ".env"
 DEFAULT_PLATFORMS = ("tiktok", "youtube", "instagram", "facebook")
 
 _FORMAT_RULES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
@@ -713,6 +710,194 @@ def run_topic_outlier_analysis(
     return report
 
 
+def run_profile_outlier_analysis(
+    profile_url: str,
+    run_dir: Path,
+    enrich_top: int = 2,
+    comment_pages: int = 10,
+    max_comments: int = 100,
+    trend_keywords: Optional[Sequence[str]] = None,
+    geo: str = "VN",
+    timeframe: str = "3m",
+    language: str = "vi",
+    score_intensity: bool = True,
+    auto_trends: bool = True,
+    out_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Analyze a single profile's reels for outliers, comment intensity (0-3), and comment-driven Google Trends."""
+    from loop.viral_analyzer.glasser import ensure_glasser_env
+    from loop.viral_analyzer.outlier_research import collect
+    from loop.viral_analyzer.outlier_research.prompt import build_outlier_insight_prompt
+
+    ensure_glasser_env()
+    run_dir = Path(run_dir).resolve()
+    cache_dir = run_dir / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        prof_fut = pool.submit(collect.fetch_facebook_profile, profile_url, cache_dir)
+        reels_fut = pool.submit(collect.fetch_facebook_reels, profile_url, cache_dir)
+        profile = prof_fut.result()
+        reels = reels_fut.result()
+
+    view_vals = [
+        int(v)
+        for r in reels
+        for v in [parse_int(r.get("view_count") or r.get("views"))]
+        if v and v > 0
+    ]
+    baseline_median = round(statistics.median(view_vals)) if view_vals else None
+    followers = parse_int(profile.get("followers")) or None
+    handle = str(profile.get("name") or social_handle(profile_url)[0])
+    platform = detect_platform(profile_url) or "facebook"
+    niche = str(profile.get("category") or "General")
+
+    posts: List[Dict[str, Any]] = []
+    for r in reels:
+        u = str(r.get("url") or r.get("reel_url") or "").strip()
+        views_val = parse_int(r.get("view_count") or r.get("views")) or 0
+        if not u or views_val <= 0:
+            continue
+        desc = str(r.get("description") or r.get("title") or "").strip()
+        week, date_str = _format_week_date(_parse_post_dt(r))
+        scored = _score_post(
+            week=week,
+            date_str=date_str,
+            handle=handle,
+            platform=platform,
+            niche=niche,
+            url=u,
+            title=desc,
+            views=views_val,
+            shares=(parse_int(r.get("shares")) or 0) + (parse_int(r.get("saves")) or 0),
+            followers=followers,
+            median_views=baseline_median,
+        )
+        scored["description"] = desc
+        scored["duration_sec"] = round((parse_int(r.get("play_time_in_ms")) or 0) / 1000.0, 1)
+        posts.append(scored)
+
+    posts.sort(
+        key=lambda p: (
+            -(p["outlier_ratio"] if p["outlier_ratio"] is not None else -1.0),
+            -p["views"],
+        )
+    )
+
+    # Prefer >=3x outliers, then fall back to top-viewed posts up to enrich_top.
+    outliers = [p for p in posts if p.get("is_outlier")]
+    non_outliers = [p for p in posts if not p.get("is_outlier")]
+    to_enrich = (outliers + non_outliers)[: max(0, enrich_top)]
+
+    if to_enrich:
+        def _enrich_one(post: Dict[str, Any]) -> Tuple[str, str, List[Dict[str, Any]]]:
+            with ThreadPoolExecutor(max_workers=2) as inner:
+                t_fut = inner.submit(collect.fetch_facebook_transcript, post["url"], cache_dir)
+                c_fut = inner.submit(collect.fetch_facebook_comments, post["url"], cache_dir, comment_pages, max_comments)
+                return post["url"], t_fut.result(), c_fut.result()
+
+        with ThreadPoolExecutor(max_workers=min(4, len(to_enrich))) as pool:
+            enriched_map = {url: (tr, cm) for url, tr, cm in pool.map(_enrich_one, to_enrich)}
+
+        all_enriched_comments: List[Dict[str, Any]] = []
+        subjects: List[str] = []
+        seen_subjects: set[str] = set()
+        total_rising_queries = 0
+        total_autocomplete = 0
+
+        for post in to_enrich:
+            transcript, comments = enriched_map.get(post["url"], ("", []))
+            all_enriched_comments.extend(comments)
+
+            if score_intensity and comments:
+                scored_comments, intensity_summary, emotion_matrix = collect.score_comment_intensity(
+                    comments,
+                    post_context={"title": post.get("title", ""), "transcript": transcript[:400]},
+                )
+            else:
+                scored_comments = comments
+                intensity_summary, emotion_matrix = collect.aggregate_intensity([])
+
+            high_intensity = sorted(
+                scored_comments,
+                key=lambda c: (-float(c.get("emotional_intensity") or 0.0), -int(c.get("rank_score") or 0)),
+            )[:15]
+            top_comments = sorted(
+                scored_comments,
+                key=lambda c: (-int(c.get("rank_score") or 0), -float(c.get("emotional_intensity") or 0.0)),
+            )[:30]
+
+            subject = (str(trend_keywords[0]).strip() if trend_keywords else "") or collect.extract_main_subject(
+                [post.get("title", ""), transcript]
+            )
+            rising_trends: Dict[str, List[Dict[str, Any]]] = {"rising_topics": [], "rising_queries": [], "top_queries": []}
+            autocomplete: List[str] = []
+            if auto_trends and subject:
+                with ThreadPoolExecutor(max_workers=2) as tpool:
+                    rt_fut = tpool.submit(
+                        collect.fetch_rising_trends,
+                        subject,
+                        cache_dir,
+                        language_code=language,
+                    )
+                    ac_fut = tpool.submit(
+                        collect.fetch_google_autocomplete,
+                        subject,
+                        cache_dir,
+                        gl=geo.lower(),
+                        hl=language,
+                    )
+                    rising_trends = rt_fut.result()
+                    autocomplete = ac_fut.result()
+
+            if subject and subject.lower() not in seen_subjects:
+                seen_subjects.add(subject.lower())
+                subjects.append(subject)
+            total_rising_queries += len(rising_trends.get("rising_queries") or [])
+            total_autocomplete += len(autocomplete)
+
+            post["transcript"] = transcript
+            post["comments_summary"] = {
+                "total_fetched": len(comments),
+                "total_scored": intensity_summary.get("total_scored", 0),
+                "high_debate_count": sum(1 for c in comments if c["replies"] >= 3 and c["heat_score"] >= 0.3),
+                "max_likes": max((c["likes"] for c in comments), default=0),
+                "max_replies": max((c["replies"] for c in comments), default=0),
+            }
+            post["intensity_summary"] = intensity_summary
+            post["emotion_matrix"] = emotion_matrix
+            post["main_subject"] = subject
+            post["rising_trends"] = rising_trends
+            post["autocomplete_suggestions"] = autocomplete
+            post["high_intensity_comments"] = high_intensity
+            post["top_comments"] = top_comments
+    else:
+        all_enriched_comments = []
+        subjects = []
+        total_rising_queries = 0
+        total_autocomplete = 0
+
+    report = {
+        "profile": {**profile, "baseline_median_views": baseline_median},
+        "stats": {
+            "posts": len(posts),
+            "outliers_3x": sum(1 for p in posts if p.get("is_outlier")),
+            "vf_gt_1": sum(1 for p in posts if p.get("vf_gt_1")),
+            "enriched": len(to_enrich),
+            "comments_fetched": len(all_enriched_comments),
+            "subjects": len(subjects),
+            "rising_queries": total_rising_queries,
+            "autocomplete": total_autocomplete,
+        },
+        "subjects": subjects,
+        "posts": posts,
+    }
+    report["agent_prompt"] = build_outlier_insight_prompt(report, language=language)
+    if out_path is not None:
+        atomic_write_json(out_path, report)
+    return report
+
+
 def run_outlier_pipeline(dsn: str, out_path: Optional[Path] = None) -> Dict[str, Any]:
     """Query Postgres `aibrand` DB, build outlier report, and optionally write JSON."""
     import psycopg
@@ -807,9 +992,84 @@ def _self_test() -> None:
     assert report["stats"]["outliers_3x"] == 1 and report["stats"]["vf_gt_1"] == 1
     assert report["posts"][0]["format"] == "Review / Demo"
 
+    from loop.viral_analyzer.outlier_research import collect as _collect
+
+    norm_c = _collect.normalize_comments([
+        {"author": {"name": "A"}, "text": "  Low likes high reply  ", "reaction_count": 10, "reply_count": 20},
+        {"author": {"name": "B"}, "text": "High likes", "reaction_count": 30, "reply_count": 0},
+        {"author": {"name": "A"}, "text": "Low likes high reply", "reaction_count": 10, "reply_count": 20},
+        {"author": {"name": "C"}, "text": "   ", "reaction_count": 99, "reply_count": 99},
+    ])
+    assert len(norm_c) == 2
+    assert norm_c[0]["author"] == "A" and norm_c[0]["heat_score"] == 2.0 and norm_c[0]["rank_score"] == 50
+    assert norm_c[1]["author"] == "B" and norm_c[1]["heat_score"] == 0.0
+
+    assert _collect.summarize_trend_series("rising_kw", [{"value": 10}, {"value": 10}, {"value": 10}, {"value": 10}, {"value": 80}])["trend_status"] == "rising"
+    assert _collect.summarize_trend_series("peaked_kw", [{"value": 90}, {"value": 80}, {"value": 40}, {"value": 20}, {"value": 10}])["trend_status"] == "peaked"
+    assert _collect.summarize_trend_series("flat_kw", [{"value": 0}, {"value": 0}, {"value": 0}])["trend_status"] == "flat"
+
+    from loop.viral_analyzer.outlier_research import prompt as _prompt
+
+    summary, matrix = _collect.aggregate_intensity([
+        {"text": "Nổ quá", "likes": 10, "replies": 20, "heat_score": 2.0, "rank_score": 50, "emotional_intensity": 2.8, "emotion": "Anger / Mockery"},
+        {"text": "Thánh nổ", "likes": 5, "replies": 5, "heat_score": 1.0, "rank_score": 15, "emotional_intensity": 2.1, "emotion": "Anger / Mockery"},
+        {"text": "Hay quá", "likes": 30, "replies": 2, "heat_score": 0.07, "rank_score": 34, "emotional_intensity": 1.1, "emotion": "Admiration / Pride"},
+    ])
+    assert summary["total_scored"] == 3 and summary["avg_intensity"] == 2.0
+    assert summary["top_emotion"] == "Anger / Mockery" and summary["top_emotion_freq_pct"] == 66.7
+    assert matrix[0]["frequency_count"] == 2 and matrix[0]["power_score"] > matrix[1]["power_score"]
+
+    assert _collect._extract_proper_phrases("TS. Phạm Hy Hiếu chia sẻ") == ["Phạm Hy Hiếu"]
+    assert _collect.extract_main_subject(["TS. Phạm Hy Hiếu chia sẻ"], api_key="") == "Phạm Hy Hiếu"
+
+    parsed_rt = _collect.parse_rising_trends({
+        "tasks": [{"result": [{"items": [
+            {"type": "google_trends_topics_list", "data": {"rising": [{"topic_title": "Elon Musk", "topic_type": "Person", "value": 305100}]}},
+            {"type": "google_trends_queries_list", "data": {"rising": [{"query": "tiến sĩ hiếu", "value": 1211750}], "top": [{"query": "tiến sĩ hiếu", "value": 100}]}},
+        ]}]}]
+    })
+    assert parsed_rt["rising_topics"][0]["title"] == "Elon Musk" and parsed_rt["rising_topics"][0]["growth_pct"] == 305100
+    assert parsed_rt["rising_queries"][0]["query"] == "tiến sĩ hiếu" and parsed_rt["rising_queries"][0]["growth_pct"] == 1211750
+
+    parsed_ac = _collect.parse_autocomplete({"output": {"data": {"suggestions": [{"value": "phạm hy hiếu phốt"}]}}})
+    assert parsed_ac == ["phạm hy hiếu phốt"]
+
+    sample_report = {
+        "profile": {"name": "Test Page", "followers": 1000, "baseline_median_views": 500, "creation_date": "2026-12-07"},
+        "subjects": ["Phạm Hy Hiếu"],
+        "posts": [{
+            "url": "https://fb.com/reel/1",
+            "views": 50000,
+            "outlier_ratio": 100.0,
+            "duration_sec": 25.0,
+            "transcript": "Hello",
+            "intensity_summary": summary,
+            "emotion_matrix": matrix,
+            "main_subject": "Phạm Hy Hiếu",
+            "rising_trends": parsed_rt,
+            "autocomplete_suggestions": parsed_ac,
+            "high_intensity_comments": [],
+        }],
+    }
+    vi_prompt = _prompt.build_outlier_insight_prompt(sample_report, language="vi")
+    en_prompt = _prompt.build_outlier_insight_prompt(sample_report, language="en")
+    assert "Test Page" in vi_prompt and "Anger / Mockery" in vi_prompt and "tiến sĩ hiếu" in vi_prompt
+    assert "Test Page" in en_prompt and "Next-Video Brief" in en_prompt
+
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Run outlier & supply/demand pipeline from live topics or aibrand DB")
+    parser = argparse.ArgumentParser(description="Run outlier & supply/demand pipeline from profile, live topics, or aibrand DB")
+    parser.add_argument("--profile", default="", help="Single creator profile URL to analyze for outliers + comments")
+    parser.add_argument("--enrich-top", type=int, default=2, help="Enrich top N posts with transcript + comments")
+    parser.add_argument("--comment-pages", type=int, default=10, help="Max comment pages per enriched post")
+    parser.add_argument("--max-comments", type=int, default=100, help="Max comments to fetch per enriched post")
+    parser.add_argument("--trends", nargs="+", help="Optional keywords (up to 5) to check on Google Trends")
+    parser.add_argument("--geo", default="VN", help="Google Trends country/region code (default: VN)")
+    parser.add_argument("--timeframe", default="3m", help="Google Trends timeframe (default: 3m)")
+    parser.add_argument("--lang", default="vi", help="Prompt language: vi or en (default: vi)")
+    parser.add_argument("--no-intensity", action="store_true", help="Skip Gemini Decisions comment intensity scoring")
+    parser.add_argument("--no-auto-trends", action="store_true", help="Skip extracting Google Trends keywords from comments")
+    parser.add_argument("--print-prompt", action="store_true", help="Print the generated agent_prompt to stdout")
     parser.add_argument("--topics", nargs="+", help="Topics to discover and analyze live")
     parser.add_argument("--platforms", default=",".join(DEFAULT_PLATFORMS), help="Comma-separated platforms")
     parser.add_argument("--run-dir", type=Path, default=Path("local/outlier-runs"), help="Cache/run directory")
@@ -827,6 +1087,31 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     _load_env_file(args.env_file)
+
+    if args.profile:
+        report = run_profile_outlier_analysis(
+            profile_url=args.profile,
+            run_dir=args.run_dir,
+            enrich_top=args.enrich_top,
+            comment_pages=args.comment_pages,
+            max_comments=args.max_comments,
+            trend_keywords=args.trends,
+            geo=args.geo,
+            timeframe=args.timeframe,
+            language=args.lang,
+            score_intensity=not args.no_intensity,
+            auto_trends=not args.no_auto_trends,
+            out_path=args.out,
+        )
+        if args.print_prompt:
+            print(report.get("agent_prompt", ""))
+        else:
+            print(json.dumps({
+                "out": str(args.out),
+                "profile_name": report["profile"].get("name", ""),
+                **report["stats"],
+            }, ensure_ascii=False))
+        return 0
 
     if args.topics:
         plat_list = tuple(p.strip().lower() for p in args.platforms.split(",") if p.strip()) or DEFAULT_PLATFORMS

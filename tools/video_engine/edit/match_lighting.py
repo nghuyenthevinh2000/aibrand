@@ -16,8 +16,12 @@ import json
 from pathlib import Path
 
 import cv2
-import mediapipe as mp
 import numpy as np
+
+try:
+    import mediapipe as mp
+except ModuleNotFoundError:
+    mp = None  # ponytail: allow import without mediapipe until face landmarker runs
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = next((p for p in SCRIPT_DIR.parents if (p / "projects/ugc-video").is_dir()), SCRIPT_DIR.parents[3])

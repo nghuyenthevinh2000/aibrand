@@ -6,7 +6,7 @@
 |---|---|
 | Code changes, fixing, refactoring, or review | Load `ponytail` (`.agents/skills/ponytail/SKILL.md`) before any code changes. Follow the ladder: YAGNI, existing codebase helpers, stdlib/native features first; shortest working diff and root-cause fix. |
 | Guides, plans, explanations, recommendations, comparisons, or analysis | Load `structured-writing` (`.agents/skills/structured-writing/SKILL.md`) before drafting or substantially revising. Apply to both chat responses and authored documents. |
-| Video editing, templates, effects, or reference-edit replication | Load `video-editing` (`.agents/skills/video-editing/SKILL.md`) and use `scripts/video_engine/` (`effect_editor.py`, `templates/`). **Mandatory voiceover rule:** ALWAYS use ElevenLabs (`eleven_v3`) via `.agents/skills/video-editing/scripts/video_engine/synthesize_eleven_v3.py` (key in `.agents/skills/video-editing/scripts/.env`); never use Gemini TTS, Kokoro, or other fallback TTS providers. **Mandatory output directory:** Always move/write final video outcomes only (`final.mp4`, `template.json`, `caption.md` — never `work/` or temp files) under `local/AI Branding/video/<slug>/` and sync with `bash scripts/gdrive_sync.sh`. **Mandatory channel template rule:** Before designing or rendering any video for a channel, inspect existing `local/AI Branding/video/*/template.json` files for that channel and match its established `base_template` (e.g., `nas-daily-review` `60/40` paper `#F4F2EE` + `#63F2F7` `boxed_highlight` for `Review Ứng dụng AI`) unless explicitly overridden. |
+| Video editing, templates, effects, or reference-edit replication | Load `video-editing` (`.agents/skills/video-editing/SKILL.md`) and use `tools/video_engine/` (`python -m tools.video_engine <group>`). **Mandatory voiceover rule:** ALWAYS use ElevenLabs (`eleven_v3`) via `tools/video_engine/sound/elevenlabs.py` (key in `tools/video_engine/.env` or `.env`); never use Gemini TTS, Kokoro, or other fallback TTS providers. **Mandatory output directory:** Always move/write final video outcomes only (`final.mp4`, `template.json`, `caption.md` — never `work/` or temp files) under `local/AI Branding/video/<slug>/` and sync with `bash scripts/gdrive_sync.sh`. **Mandatory channel template rule:** Before designing or rendering any video for a channel, inspect existing `local/AI Branding/video/*/template.json` files for that channel and match its established `base_template` (e.g., `nas-daily-review` `60/40` paper `#F4F2EE` + `#63F2F7` `boxed_highlight` for `Review Ứng dụng AI`) unless explicitly overridden. |
 
 ## Repository layout
 
@@ -15,7 +15,7 @@
 | `index.html`, `brand.json` | GitHub Pages landing page and brand metadata at repository root. |
 | `backend/` | Python web+API server (`server.py`), job queues, research engine, video engine, DM sync, and Docker setup. |
 | `browser-app/` | Ionic React + Vite + Capacitor frontend (`src/`, `e2e/`). |
-| `tools/` | Self-contained backend dependencies: `loop/viral_analyzer` (research pipelines), `facebook_agent/dm_crawl` (Page DM crawler), `common` (`config`, `errors`, `cli_support`). |
+| `tools/` | Self-contained backend dependencies: `video_engine` (centralized brand, motion_library, edit, sound, analyze, generate), `loop/viral_analyzer` (research pipelines), `facebook_agent/dm_crawl` (Page DM crawler), `common` (`config`, `errors`, `cli_support`). |
 | `.agents/skills/` | Repository skills (`ponytail`, `structured-writing`, `video-editing`). |
 | `adr/` | Architecture Decision Records. |
 

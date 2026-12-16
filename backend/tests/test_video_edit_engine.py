@@ -92,7 +92,7 @@ def test_effect_editor_renders_synthetic_clip(tmp_path: Path):
     from backend.video_engine.edit import resolve_rea_video_bin
 
     repo_root = Path(__file__).resolve().parents[2]
-    editor_path = repo_root / ".agents/skills/video-editing/scripts/video_engine/effect_editor.py"
+    editor_path = repo_root / "tools/video_engine/edit/effect_editor.py"
     rea_bin = resolve_rea_video_bin()
     py_bin = str(rea_bin.parent / "python") if rea_bin else sys.executable
 

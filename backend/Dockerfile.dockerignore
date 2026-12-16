@@ -4,7 +4,12 @@
 !tools/loop
 !backend
 !browser-app/dist
-!.agents/skills/video-editing/scripts/video_engine/templates
+!tools/video_engine
+tools/video_engine/motion_library/opus-motion-library
+tools/video_engine/analyze/rea-video
+tools/video_engine/.env
+tools/video_engine/tests
+tools/video_engine/edit/surface/tests
 **/__pycache__
 tools/loop/tests
 backend/.env

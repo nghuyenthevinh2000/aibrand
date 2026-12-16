@@ -1,4 +1,4 @@
 [submodule ".agents/skills/video-editing/scripts/rea-video"]
-	path = .agents/skills/video-editing/scripts/rea-video
+	path = tools/video_engine/analyze/rea-video
 	url = https://github.com/JuneYaooo/rea-video.git
 	ignore = untracked

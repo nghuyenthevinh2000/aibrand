@@ -20,7 +20,7 @@ except Exception:
     DEFAULT_SPREADSHEET_ID = "1jgdzeyfW2uNlBPxMQYzfBu_XswDzVWtXwqe2z1Uonw0"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-EFFECT_EDITOR = REPO_ROOT / ".agents/skills/video-editing/scripts/video_engine/effect_editor.py"
+EFFECT_EDITOR = REPO_ROOT / "tools" / "video_engine" / "edit" / "effect_editor.py"
 DEFAULT_SFX = REPO_ROOT / "local/pham-hy-hieu/.aura_30s_pham_hy_hieu_work/sfx_whoosh.wav"
 DEFAULT_OUTRO = REPO_ROOT / "local/pham-hy-hieu/.aura_v3_work/outro.png"
 DEFAULT_POSTIZ_URL = "https://postiz.zen-labs.link/api/public/v1"

@@ -10,7 +10,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WORKSPACE = REPO_ROOT / "local" / "factory"
-BASE_TEMPLATES_DIR = REPO_ROOT / ".agents" / "skills" / "video-editing" / "scripts" / "video_engine" / "templates"
+BASE_TEMPLATES_DIR = REPO_ROOT / "tools" / "video_engine" / "motion_library" / "templates"
 COMPOSIO_TEMPLATE = REPO_ROOT / "local" / "AI Branding" / "video" / "ai_page_1" / "composio-pitch" / "template.json"
 
 

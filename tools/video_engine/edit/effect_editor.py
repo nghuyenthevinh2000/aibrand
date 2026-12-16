@@ -28,6 +28,9 @@ import tempfile
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
@@ -39,8 +42,9 @@ from effects import (
     format_multiline_text,
     group_words_into_chunks,
 )
+from tools.video_engine.brand import enforce_edit_config, load_brand_config
+from tools.video_engine.sound.library import pick_track
 
-REPO_ROOT = Path(__file__).resolve().parents[5]
 DEFAULT_SFX_DIR = REPO_ROOT / "projects/OpenMontage/.agents/skills/website-to-video/assets/sfx"
 
 
@@ -183,6 +187,11 @@ def build_filtergraph(
 
     for eff in normalize_effects_stack(cfg):
         eff_type = str(eff.get("type", "")).strip().lower()
+        if eff_type == "bgm":
+            if not eff.get("file") and eff.get("path"):
+                eff = {**eff, "file": eff["path"]}
+            elif not eff.get("file") and eff.get("library_query"):
+                eff = {**eff, "file": str(pick_track(query=eff["library_query"], seed=eff.get("seed")))}
         handler = EFFECT_REGISTRY.get(eff_type)
         if handler is None:
             raise ValueError(f"Unknown effect type {eff_type!r}. Valid types: {', '.join(sorted(EFFECT_REGISTRY))}")
@@ -233,11 +242,18 @@ def compose_from_template(template_path: Path, beats_path: Path) -> dict:
     }
 
 
-def run_effect_pipeline(config_path: Path, cfg_override: dict | None = None) -> Path:
+def run_effect_pipeline(
+    config_path: Path,
+    cfg_override: dict | None = None,
+    brand_path: Path | None = None,
+) -> Path:
     """Execute the composite stackable effect rendering pipeline."""
     config_path = Path(config_path).resolve()
     base_dir = config_path.parent
     cfg = cfg_override if cfg_override is not None else json.loads(config_path.read_text(encoding="utf-8"))
+    b_ref = brand_path or cfg.get("brand_config")
+    if b_ref:
+        cfg = enforce_edit_config(cfg, load_brand_config(resolve_path(b_ref, base_dir)))
 
     in_video = resolve_path(cfg["input_video"], base_dir)
     out_video = resolve_path(cfg["output_video"], base_dir)
@@ -349,12 +365,13 @@ if __name__ == "__main__":
     parser.add_argument("config", nargs="?", default="projects/ugc-video/scripts/new_system/configs/post_4_effects.json", help="Path to effects config JSON")
     parser.add_argument("--template", type=Path, help="Reusable style template JSON")
     parser.add_argument("--beats", type=Path, help="Story beats JSON paired with --template")
+    parser.add_argument("--brand", type=Path, help="Brand config JSON to enforce on edit config")
     parser.add_argument("--check", action="store_true", help="Run self-test assertion")
     args = parser.parse_args()
 
     if args.check:
         self_test()
     elif args.template and args.beats:
-        run_effect_pipeline(args.beats, cfg_override=compose_from_template(args.template, args.beats))
+        run_effect_pipeline(args.beats, cfg_override=compose_from_template(args.template, args.beats), brand_path=args.brand)
     else:
-        run_effect_pipeline(Path(args.config))
+        run_effect_pipeline(Path(args.config), brand_path=args.brand)

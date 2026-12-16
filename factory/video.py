@@ -34,10 +34,11 @@ from factory.registry import (
     validate_template,
 )
 
-NORMALIZE_SCRIPT = REPO_ROOT / ".agents" / "skills" / "video-editing" / "scripts" / "video_engine" / "normalize_video.py"
+NORMALIZE_SCRIPT = REPO_ROOT / "tools" / "video_engine" / "edit" / "normalize.py"
 SFX_DIR = REPO_ROOT / "local" / "rea-video-runs" / "7515868845924437255" / "out" / "sfx"
 ENV_CANDIDATES = (
     REPO_ROOT / ".env",
+    REPO_ROOT / "tools" / "video_engine" / ".env",
     REPO_ROOT / ".agents" / "skills" / "video-editing" / "scripts" / ".env",
 )
 
@@ -271,14 +272,33 @@ def render_template_html(template: Dict[str, Any], job: Dict[str, Any], timings:
     orange_col = theme.get("orange", "#D9541E")
     grain_op = float(theme.get("paperGrainOpacity", 0.2))
 
+    raw_beats = {str(b.get("id") or f"beat_{i+1}"): b for i, b in enumerate(job.get("beats") or [])}
+    merged_beats = [{**raw_beats.get(b["id"], {}), **b} for b in timings["beats"]]
     spec_payload = {
         "duration": timings["duration"],
         "title": job.get("title") or job.get("slug") or "",
         "caption_look": cap_look,
         "show_step_header": show_step_header,
-        "beats": timings["beats"],
+        "template": template,
+        "job": {k: v for k, v in job.items() if k != "beats"},
+        "beats": merged_beats,
     }
     spec_json = json.dumps(spec_payload, ensure_ascii=False).replace("</", "<\\/")
+
+    html_tmpl = job.get("html_template") or template.get("html_template")
+    if html_tmpl:
+        tmpl_path = Path(str(html_tmpl))
+        if not tmpl_path.is_absolute():
+            tmpl_path = REPO_ROOT / tmpl_path
+        if not tmpl_path.exists():
+            raise FileNotFoundError(f"html_template not found: {tmpl_path}")
+        raw_html = tmpl_path.read_text(encoding="utf-8")
+        return (
+            raw_html.replace("{{SPEC_JSON}}", spec_json)
+            .replace("{{DURATION}}", f"{timings['duration']:.3f}")
+            .replace("{{WIDTH}}", str(w))
+            .replace("{{HEIGHT}}", str(h))
+        )
 
     video_tags = []
     for b in timings["beats"]:

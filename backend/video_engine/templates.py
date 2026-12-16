@@ -12,7 +12,7 @@ from backend.db import ro, tx
 from tools.common.clock import now_iso
 
 WORKSPACE = Path(__file__).resolve().parents[2]
-TEMPLATES_DIR = WORKSPACE / ".agents/skills/video-editing/scripts/video_engine/templates"
+TEMPLATES_DIR = WORKSPACE / "tools/video_engine/motion_library/templates"
 
 ALLOWED_TEMPLATE_KEYS = {
     "name",

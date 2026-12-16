@@ -28,12 +28,21 @@ import sys
 from pathlib import Path
 
 import cv2
-import mediapipe as mp
 import numpy as np
 
-from match_lighting import PROJECT_DIR, compute_ml_scene_luts, resolve_persona_config
+try:
+    import mediapipe as mp
+except ModuleNotFoundError:
+    mp = None  # ponytail: allow import without mediapipe until lip tracking runs
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from match_lighting import PROJECT_DIR, compute_ml_scene_luts, resolve_persona_config
 
 
 def extract_scene_lip_signal(
@@ -362,7 +371,7 @@ def main() -> None:
             out_wav,
             out_raw_mp4,
             out_web_mp4,
-            SCRIPT_DIR / "normalize_video.py",
+            SCRIPT_DIR / "normalize.py",
             args.model,
             cfg.get("lighting"),
         )

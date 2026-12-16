@@ -44,7 +44,7 @@ COPY --chown=app tools/loop tools/loop
 RUN pip install --no-cache-dir --no-deps -e /app/tools/loop
 COPY --chown=app backend backend
 COPY --chown=app browser-app/dist browser-app/dist
-COPY --chown=app .agents/skills/video-editing/scripts/video_engine/templates .agents/skills/video-editing/scripts/video_engine/templates
+COPY --chown=app tools/video_engine tools/video_engine
 
 USER app
 ENV PYTHONUNBUFFERED=1 \

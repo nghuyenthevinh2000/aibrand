@@ -88,8 +88,22 @@ def _parse_post_dt(item: Dict[str, Any], now: Optional[datetime] = None) -> Opti
     """Parse publish datetime from ISO, relative ('2 weeks ago'), epoch, or TikTok snowflake ID."""
     ref_now = now or datetime.now(timezone.utc)
     raw_ts = item.get("creation_time") or item.get("published_at") or item.get("published_time") or item.get("created_at")
-    if raw_ts:
+    if isinstance(raw_ts, dict):
+        raw_ts = raw_ts.get("timestamp") or raw_ts.get("sec") or raw_ts.get("value")
+    if raw_ts is not None and raw_ts != "":
+        if isinstance(raw_ts, (int, float)) and not isinstance(raw_ts, bool):
+            epoch = float(raw_ts) / 1000.0 if float(raw_ts) > 1e11 else float(raw_ts)
+            try:
+                return datetime.fromtimestamp(epoch, tz=timezone.utc)
+            except (TypeError, ValueError, OSError):
+                pass
         raw_str = str(raw_ts).strip()
+        if raw_str.isdigit():
+            epoch = float(raw_str) / 1000.0 if len(raw_str) >= 12 else float(raw_str)
+            try:
+                return datetime.fromtimestamp(epoch, tz=timezone.utc)
+            except (TypeError, ValueError, OSError):
+                pass
         try:
             dt = datetime.fromisoformat(raw_str.replace("Z", "+00:00"))
             return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)

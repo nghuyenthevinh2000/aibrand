@@ -21,6 +21,7 @@ packages = [
     "loop.agent",
     "loop.viral_analyzer",
     "loop.viral_analyzer.hashtag_research",
+    "loop.viral_analyzer.inflow_research",
     "loop.viral_analyzer.keyword_research",
     "loop.viral_analyzer.keyword_research.campaign",
     "loop.viral_analyzer.profile_research",

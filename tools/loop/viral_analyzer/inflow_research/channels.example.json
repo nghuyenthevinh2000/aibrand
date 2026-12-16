@@ -1,0 +1,109 @@
+{
+  "topics": {
+    "topic_1": [
+      {
+        "channel_id": "t1_page_1",
+        "handle": "page_1_handle",
+        "platform": "facebook",
+        "profile_dir": "local/inflow_profiles/t1_page_1",
+        "cdp_port": 9222,
+        "follow_pages": [
+          "https://www.facebook.com/source_news_1a",
+          "https://www.facebook.com/source_news_1b"
+        ]
+      },
+      {
+        "channel_id": "t1_page_2",
+        "handle": "page_2_handle",
+        "platform": "facebook",
+        "profile_dir": "local/inflow_profiles/t1_page_2",
+        "cdp_port": 9223,
+        "follow_pages": [
+          "https://www.facebook.com/source_news_2a",
+          "https://www.facebook.com/source_news_2b"
+        ]
+      },
+      {
+        "channel_id": "t1_page_3",
+        "handle": "page_3_handle",
+        "platform": "facebook",
+        "profile_dir": "local/inflow_profiles/t1_page_3",
+        "cdp_port": 9224,
+        "follow_pages": [
+          "https://www.facebook.com/source_news_3a",
+          "https://www.facebook.com/source_news_3b"
+        ]
+      }
+    ],
+    "topic_2": [
+      {
+        "channel_id": "t2_page_1",
+        "handle": "page_4_handle",
+        "platform": "facebook",
+        "profile_dir": "local/inflow_profiles/t2_page_1",
+        "cdp_port": 9225,
+        "follow_pages": [
+          "https://www.facebook.com/source_news_4a",
+          "https://www.facebook.com/source_news_4b"
+        ]
+      },
+      {
+        "channel_id": "t2_page_2",
+        "handle": "page_5_handle",
+        "platform": "facebook",
+        "profile_dir": "local/inflow_profiles/t2_page_2",
+        "cdp_port": 9226,
+        "follow_pages": [
+          "https://www.facebook.com/source_news_5a",
+          "https://www.facebook.com/source_news_5b"
+        ]
+      },
+      {
+        "channel_id": "t2_page_3",
+        "handle": "page_6_handle",
+        "platform": "facebook",
+        "profile_dir": "local/inflow_profiles/t2_page_3",
+        "cdp_port": 9227,
+        "follow_pages": [
+          "https://www.facebook.com/source_news_6a",
+          "https://www.facebook.com/source_news_6b"
+        ]
+      }
+    ],
+    "topic_3": [
+      {
+        "channel_id": "t3_page_1",
+        "handle": "page_7_handle",
+        "platform": "facebook",
+        "profile_dir": "local/inflow_profiles/t3_page_1",
+        "cdp_port": 9228,
+        "follow_pages": [
+          "https://www.facebook.com/source_news_7a",
+          "https://www.facebook.com/source_news_7b"
+        ]
+      },
+      {
+        "channel_id": "t3_page_2",
+        "handle": "page_8_handle",
+        "platform": "facebook",
+        "profile_dir": "local/inflow_profiles/t3_page_2",
+        "cdp_port": 9229,
+        "follow_pages": [
+          "https://www.facebook.com/source_news_8a",
+          "https://www.facebook.com/source_news_8b"
+        ]
+      },
+      {
+        "channel_id": "t3_page_3",
+        "handle": "page_9_handle",
+        "platform": "facebook",
+        "profile_dir": "local/inflow_profiles/t3_page_3",
+        "cdp_port": 9230,
+        "follow_pages": [
+          "https://www.facebook.com/source_news_9a",
+          "https://www.facebook.com/source_news_9b"
+        ]
+      }
+    ]
+  }
+}

@@ -10,5 +10,6 @@ __pycache__/
 .pytest_cache/
 .venv/
 local/
+video/
 browser-app/test-results/
 browser-app/playwright-report/

@@ -45,10 +45,10 @@
     "highlight_border": ""
   },
   "voice": {
-    "provider": "",
-    "model_id": "",
-    "voice_id": "",
-    "tempo": null
+    "provider": "elevenlabs",
+    "model_id": "eleven_v3",
+    "voice_id": "6adFm46eyy74snVn6YrT",
+    "tempo": 1.0
   },
   "audio_mix": {
     "loudnorm_lufs": null,

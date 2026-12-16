@@ -3,7 +3,7 @@
 | Aspect | Rule |
 |---|---|
 | **When to use** | Short-form vertical (`1080x1920`) information, founder-playbook, or app-review reels combining footage/collages/charts with spoken commentary |
-| **Mandatory artifacts** | Every project under `video/<slug>/` requires `template.json` (following `scripts/video_engine/templates/*.template.json`) and `wireframe_preview.json` |
+| **Mandatory artifacts** | Every project under `local/AI Branding/video/<slug>/` requires `template.json` (following `scripts/video_engine/templates/*.template.json`) and `wireframe_preview.json` |
 | **Storyboard gate** | Verify all screens in `references/wireframe_preview.html` (`node preview.js`) **before** rendering; embed `spoken_script` & `reasoning` per beat |
 
 | Canvas Zone (`1080x1920`) | Height | Rules |

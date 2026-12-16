@@ -1,0 +1,52 @@
+{
+  "pages": [
+    {
+      "page_id": "ai_page_1",
+      "name": "Review Ứng dụng AI",
+      "topic": "ai",
+      "platform": "facebook",
+      "handle": "reviewungdungai",
+      "base_template": "nas-daily-review",
+      "gdrive_folder_id": "REPLACE_WITH_PAGE_1_GDRIVE_FOLDER_ID",
+      "follow_pages": [
+        "https://www.facebook.com/YCombinator",
+        "https://www.facebook.com/ungdungAIthucchienmoingay"
+      ],
+      "template_overrides": {
+        "theme": {
+          "bgTop": "#F4F2EE",
+          "cyan": "#63F2F7",
+          "orange": "#D9541E"
+        },
+        "voice": {
+          "voice_id": "6adFm46eyy74snVn6YrT",
+          "tempo": 1.14
+        }
+      }
+    },
+    {
+      "page_id": "ai_page_2",
+      "name": "Giúp Mẹ Học AI",
+      "topic": "ai",
+      "platform": "facebook",
+      "handle": "giupmehocai",
+      "base_template": "nas-daily-review",
+      "gdrive_folder_id": "REPLACE_WITH_PAGE_2_GDRIVE_FOLDER_ID",
+      "follow_pages": [
+        "https://www.facebook.com/vutudigital"
+      ],
+      "template_overrides": {
+        "caption_look": "boxed_highlight",
+        "theme": {
+          "bgTop": "#FFFDF7",
+          "cyan": "#FFDE59",
+          "orange": "#E04F16"
+        },
+        "voice": {
+          "voice_id": "6adFm46eyy74snVn6YrT",
+          "tempo": 1.1
+        }
+      }
+    }
+  ]
+}

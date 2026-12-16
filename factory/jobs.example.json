@@ -1,0 +1,46 @@
+{
+  "jobs": [
+    {
+      "page_id": "ai_page_1",
+      "slug": "composio-1b-calls",
+      "title": "Composio: 1 tỷ lượt chạy tool cho AI Agent",
+      "caption": "AI agent thông minh đến mấy thiếu tay chân vẫn đứng hình.\n#ai #agent #composio",
+      "beats": [
+        {
+          "id": "hook",
+          "title": "Agent thiếu tool vẫn đứng hình",
+          "text": "AI agent thông minh đến mấy, thiếu tay chân vẫn đứng hình.",
+          "metric": {
+            "value": "1 TỶ+",
+            "label": "Lượt chạy tool"
+          },
+          "phrases": [
+            {
+              "match": "AI agent thông minh",
+              "line1": "200K+ dev • $29M gọi vốn",
+              "line2": "1 TỶ+ LƯỢT CHẠY TOOL",
+              "hl": "1 TỶ+ LƯỢT"
+            }
+          ]
+        },
+        {
+          "id": "cta",
+          "title": "Follow Review Ứng dụng AI",
+          "text": "Follow Review Ứng dụng AI để xem app tiếp theo.",
+          "bullets": [
+            "1,500+ app qua 1 SDK",
+            "Tương thích MCP & OAuth tự động"
+          ],
+          "phrases": [
+            {
+              "match": "Follow Review",
+              "line1": "Follow ngay",
+              "line2": "REVIEW ỨNG DỤNG AI",
+              "hl": "REVIEW ỨNG DỤNG AI"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

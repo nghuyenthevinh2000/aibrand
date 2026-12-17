@@ -174,8 +174,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if hook_card and hook_card.get("enabled", True):
         hook_banner = None
         if hook_card.get("suppress_captions", True):
+            card_start = float(hook_card.get("start", 0.0))
             card_end = float(hook_card.get("end", 3.35))
-            chunks = [c for c in chunks if c[-1]["end"] > card_end]
+            chunks = [c for c in chunks if c[-1]["end"] <= card_start or c[0]["start"] >= card_end]
 
     # 2. Hook Banner (Multi-line formatted, balanced safe box)
     if hook_banner and hook_banner.get("text"):

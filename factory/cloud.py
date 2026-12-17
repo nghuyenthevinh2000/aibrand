@@ -12,7 +12,21 @@ import tempfile
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 DRIVE_ID_RE = re.compile(r"\b([A-Za-z0-9_-]{15,})\b")
+_MARKDOWN_VIOLATIONS = (
+    (re.compile(r"\*\*"), "bold '**'"),
+    (re.compile(r"__[^\s_][^_]*__"), "underline '__...__'"),
+    (re.compile(r"(?m)^#{1,6}[ \t]+"), "heading '#'"),
+    (re.compile(r"\[[^\]]+\]\(https?://[^)]+\)"), "link '[text](url)'"),
+    (re.compile(r"```"), "code fence '```'"),
+)
 
+
+def validate_post_caption(text: str) -> None:
+    """Reject raw Markdown syntax before sending a caption to social platforms."""
+    for pattern, label in _MARKDOWN_VIOLATIONS:
+        m = pattern.search(text)
+        if m:
+            raise ValueError(f"Caption contains raw Markdown ({label}) near {m.group(0)!r}; strip Markdown before posting.")
 
 def _run_cli(cmd: Sequence[str], *, env: Optional[Dict[str, str]] = None) -> Tuple[Any, str]:
     proc = subprocess.run(list(cmd), capture_output=True, text=True, env=env)
@@ -407,6 +421,7 @@ def build_buffer_post_cmd(
     dry_run: bool = False,
 ) -> List[str]:
     """Build `buffer posts create` command for a local video post."""
+    validate_post_caption(text)
     payload: Dict[str, Any] = {
         "channelId": channel_id,
         "schedulingType": "automatic",

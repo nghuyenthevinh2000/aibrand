@@ -183,11 +183,22 @@ def run_check() -> int:
         buf_cmd = build_buffer_post_cmd(
             "ch_tiktok_123",
             page_videos_dir(ws, "page_001") / "sample-slug" / "final.mp4",
-            text="Test TikTok caption",
+            text="Test TikTok caption #ai",
             dry_run=True,
         )
         assert "posts" in buf_cmd and "create" in buf_cmd and "--dry-run" in buf_cmd
         assert '"channelId": "ch_tiktok_123"' in " ".join(buf_cmd)
+        for bad_caption in ("**bold** caption", "** **", "## Heading\nbody", "[link](https://example.com)"):
+            try:
+                build_buffer_post_cmd(
+                    "ch_fb_123",
+                    page_videos_dir(ws, "page_001") / "sample-slug" / "final.mp4",
+                    text=bad_caption,
+                    dry_run=True,
+                )
+                raise AssertionError(f"Expected ValueError for markdown caption: {bad_caption!r}")
+            except ValueError:
+                pass
 
     print("factory self-check passed: 100 pages, templates, research, and dry-run video batching OK.")
     return 0

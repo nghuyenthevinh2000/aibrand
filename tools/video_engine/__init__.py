@@ -12,6 +12,7 @@ REPO_ROOT = PACKAGE_DIR.parents[1]
 ENV_CANDIDATES = (
     REPO_ROOT / ".env",
     PACKAGE_DIR / ".env",
+    REPO_ROOT / "local" / "deployment-service" / ".env",
     REPO_ROOT / ".agents" / "skills" / "video-editing" / "scripts" / ".env",
 )
 

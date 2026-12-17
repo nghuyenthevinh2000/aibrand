@@ -41,7 +41,7 @@ from factory.research import (
     run_batch_research,
     sync_saved_research_to_gsheets,
 )
-from factory.video import plan_jobs_from_research, run_batch_videos
+
 
 
 def _split_multi(values: Optional[Sequence[str]]) -> List[str]:
@@ -152,34 +152,17 @@ def run_check() -> int:
         assert len(rows) >= 10
         assert all(len(r) == len(RESEARCH_SHEET_HEADERS) for r in rows)
 
-        # 3. Plan jobs from research & run dry-run batch videos across distinct brand templates.
-        jobs = plan_jobs_from_research(ws, page_ids=["page_001", "page_002"], top_n=1)
-        assert len(jobs) == 2
-
-        v_summary = run_batch_videos(ws, jobs, workers=2, upload=False, dry_run=True, resume=True)
-        assert v_summary["completed"] == 2 and v_summary["failed"] == 0
-
+        # 3. Verify page templates resolve through tools.video_engine.
         for pid, expected_cyan in (("page_001", "#FFDE59"), ("page_002", "#63F2F7")):
-            slug = jobs[0]["slug"] if pid == "page_001" else jobs[1]["slug"]
-            html_path = page_work_dir(ws, pid, slug) / "hf_work" / "index.html"
-            assert html_path.exists(), f"Missing index.html for {pid}"
-            html_text = html_path.read_text(encoding="utf-8")
-            assert expected_cyan in html_text, f"Template color {expected_cyan} missing in {pid} HTML"
-
-            final_dir = page_videos_dir(ws, pid) / slug
-            final_files = sorted(f.name for f in final_dir.iterdir())
-            assert final_files == ["caption.md", "template.json"], f"Unexpected files in {final_dir}: {final_files}"
-
-        # 4. Verify resumable state skips already-completed jobs.
-        v_resume = run_batch_videos(ws, jobs, workers=2, upload=False, dry_run=True, resume=True)
-        assert v_resume["skipped"] == 2 and v_resume["completed"] == 0
+            tmpl = load_page_template(ws, pid)
+            assert tmpl["theme"]["cyan"] == expected_cyan, f"Template color {expected_cyan} missing in {pid}"
 
         # 5. Verify rclone resolution & fast upload/batch-sync command generation.
         assert find_rclone(), "Expected rclone binary to be found (matching scripts/gdrive_sync.sh)"
         up_cmd = build_rclone_upload_cmd(
-            page_videos_dir(ws, "page_001") / jobs[0]["slug"],
+            page_videos_dir(ws, "page_001") / "sample-slug",
             page_id="page_001",
-            slug=jobs[0]["slug"],
+            slug="sample-slug",
             page_folder_id="gdrive_folder_001",
             dry_run=True,
         )
@@ -401,28 +384,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     if args.command == "video":
-        if args.vid_cmd == "plan":
-            jobs = plan_jobs_from_research(ws, page_ids=_split_multi(args.page), top_n=args.top_n)
-            atomic_write_json(args.out, {"jobs": jobs})
-            _print_json({"planned_jobs": len(jobs), "out": str(args.out)})
-            return 0
-        if args.vid_cmd == "build":
-            raw = json.loads(args.jobs.read_text(encoding="utf-8"))
-            jobs = raw.get("jobs") if isinstance(raw, dict) else raw
-            pid_filter = set(_split_multi(args.page))
-            if pid_filter:
-                jobs = [j for j in jobs if str(j.get("page_id", "")).lower() in pid_filter]
-            summary = run_batch_videos(
-                ws,
-                jobs,
-                workers=args.workers,
-                upload=not args.no_upload,
-                upload_backend=args.backend,
-                dry_run=args.dry_run,
-                resume=not args.no_resume,
-            )
-            _print_json(summary)
-            return 1 if summary["failed"] else 0
+        print("factory/video.py has been removed; use `uv run python -m tools.video_engine <group>` directly.", file=sys.stderr)
+        return 1
 
     if args.command == "upload":
         cfg = load_workspace_config(ws)

@@ -54,7 +54,7 @@ def analyze_reference_reel(
     *,
     gcp_project: str | None = None,
     gcp_location: str = "global",
-    analysis_model: str = "gemini-3.8-flash",
+    analysis_model: str = "gemini-3.5-flash-lite",
 ) -> str:
     """Download (if URL) and analyze a reference reel with Gemini."""
     from google import genai
@@ -89,7 +89,11 @@ def analyze_reference_reel(
             check=True,
         )
 
-    client = genai.Client(enterprise=True, project=project, location=gcp_location)
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if api_key:
+        client = genai.Client(api_key=api_key, vertexai=False, enterprise=False)
+    else:
+        client = genai.Client(enterprise=True, project=project, location=gcp_location)
     part = types.Part.from_bytes(data=audio_mp3.read_bytes(), mime_type="audio/mp3")
     prompt = (
         "Phân tích video/audio này để clone sang kịch bản UGC ngắn:\n"

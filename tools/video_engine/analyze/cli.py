@@ -21,7 +21,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     p_reel = sub.add_parser("reel", help="Download and analyze a reference reel URL or local MP4")
     p_reel.add_argument("url_or_path")
-    p_reel.add_argument("--model", default="gemini-3.8-flash")
+    p_reel.add_argument("--model", default="gemini-3.5-flash-lite")
 
     p_probe = sub.add_parser("probe", help="Inspect video metadata via ffprobe")
     p_probe.add_argument("video", type=Path)

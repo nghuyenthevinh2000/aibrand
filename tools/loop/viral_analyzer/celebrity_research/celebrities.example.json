@@ -1,0 +1,31 @@
+{
+  "celebrities": [
+    {
+      "name": "Elon Musk",
+      "geo": "global",
+      "aliases": ["Elon Reeve Musk"],
+      "activity_types": ["podcast", "conference", "announcement"],
+      "platforms": ["youtube", "google", "tiktok"]
+    },
+    {
+      "name": "Bill Gates",
+      "geo": "global",
+      "activity_types": ["podcast", "conference", "announcement"],
+      "platforms": ["youtube", "google"]
+    },
+    {
+      "name": "TS. Pham Hy Hieu",
+      "geo": "vn",
+      "aliases": ["Pham Hy Hieu", "Phạm Hy Hiếu"],
+      "activity_types": ["podcast", "conference", "announcement"],
+      "platforms": ["youtube", "google", "tiktok"]
+    },
+    {
+      "name": "Son Tung M-TP",
+      "geo": "vn",
+      "aliases": ["Sơn Tùng M-TP", "Son Tung"],
+      "activity_types": ["announcement", "podcast", "conference"],
+      "platforms": ["youtube", "tiktok", "google"]
+    }
+  ]
+}

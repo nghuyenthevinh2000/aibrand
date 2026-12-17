@@ -53,6 +53,11 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, Optional[str]]] = {
     "collect_channel_inflow": ("loop.viral_analyzer.inflow_research", "collect_channel_inflow"),
     "analyze_inflow": ("loop.viral_analyzer.inflow_research", "analyze_inflow"),
     "run_inflow_research": ("loop.viral_analyzer.inflow_research", "run_inflow_research"),
+    "celebrity_research": ("loop.viral_analyzer.celebrity_research", None),
+    "CelebritySpec": ("loop.viral_analyzer.celebrity_research", "CelebritySpec"),
+    "CelebrityResearchConfig": ("loop.viral_analyzer.celebrity_research", "CelebrityResearchConfig"),
+    "load_celebrities_config": ("loop.viral_analyzer.celebrity_research", "load_celebrities_config"),
+    "run_celebrity_research": ("loop.viral_analyzer.celebrity_research", "run_celebrity_research"),
 }
 
 __all__ = list(_LAZY_EXPORTS.keys())

@@ -450,6 +450,8 @@ def normalize_search_youtube(
             "author_followers": author_followers,
             "platform": "youtube",
             "matched_query": query,
+            "creation_time": v.get("creation_time") or v.get("publishDate") or v.get("publishedTime") or v.get("publishedTimeText") or "",
+            "published_time": v.get("publishedTimeText") or v.get("publishedTime") or v.get("publishDate") or "",
         })
     return out
 
@@ -501,6 +503,9 @@ def normalize_search_serper(
             "author_url": author_url,
             "platform": real_platform,
             "matched_query": query,
+            "creation_time": v.get("date") or "",
+            "published_time": v.get("date") or "",
+            "snippet": str(v.get("snippet") or ""),
         })
     return out
 
@@ -598,6 +603,8 @@ def normalize_search_tiktok(
             "author_followers": parse_int(author.get("follower_count") or author.get("followerCount")),
             "platform": "tiktok",
             "matched_query": query,
+            "creation_time": v.get("creation_time") or v.get("create_time_utc") or "",
+            "timestamp": v.get("create_time") or v.get("timestamp"),
         })
     return out
 
@@ -648,5 +655,7 @@ def normalize_search_instagram(
             "author_followers": parse_int(user.get("follower_count") or user.get("followers")),
             "platform": "instagram",
             "matched_query": query,
+            "creation_time": v.get("creation_time") or v.get("taken_at") or v.get("taken_at_timestamp") or "",
+            "timestamp": v.get("taken_at") or v.get("taken_at_timestamp"),
         })
     return out

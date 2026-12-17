@@ -19,7 +19,7 @@ from loop.errors import (
     ErrorSeverity,
     handle_glasser_error,
 )
-from loop.viral_analyzer import platforms, profiling, runtime
+from loop.viral_analyzer import enrichment, platforms, profiling, runtime
 from loop.viral_analyzer.cache import (
     persist_to_database,
     read_cached_reels_batch,
@@ -330,6 +330,32 @@ def run_analyzer_pipeline(
 
     print(f"\n[+] Total 48h viral candidates harvested: {len(extracted_reels)}")
     progress_cb and progress_cb(f"[+] Tổng cộng {len(extracted_reels)} reel ứng viên trong 48h.")
+
+    # Enrich target author_followers ($0 cache + public HTML)
+    try:
+        creator_targets = [
+            {
+                "url": str(t.get("url") or "").strip(),
+                "platform": str(t.get("platform") or "").strip().lower(),
+                "handle": str(t.get("handle") or "").strip(),
+                "followers": 0,
+            }
+            for t in normalized_targets
+            if str(t.get("url") or "").strip()
+        ]
+        if creator_targets:
+            resolved_f = enrichment.enrich_creators(creator_targets, stages=("cache", "html"))
+            f_by_handle = {
+                str(ct["handle"]).lstrip("@").lower(): int(ct["followers"])
+                for ct in creator_targets
+                if int(ct.get("followers") or 0) > 0 and ct.get("handle")
+            }
+            for reel in extracted_reels:
+                h_key = str(reel.get("author_handle") or "").lstrip("@").lower()
+                if h_key in f_by_handle:
+                    reel["author_followers"] = f_by_handle[h_key]
+    except Exception:
+        pass
 
     source_summary = (
         f"Thống kê nguồn cào: "

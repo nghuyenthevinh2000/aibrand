@@ -22,7 +22,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 import urllib.request
 
-from loop.viral_analyzer import normalize, runtime
+from loop.viral_analyzer import enrichment, normalize, runtime
 from loop.viral_analyzer.inflow_research.config import ChannelSpec, InflowConfig
 from loop.viral_analyzer.platforms import canonicalize_reel_url, default_profile_url, fallback_video_url, social_handle
 from loop.viral_analyzer.utils import slugify
@@ -886,169 +886,16 @@ def load_snapshots_from_path(path: Path) -> List[Dict[str, Any]]:
     raise ValueError(f"Unrecognized snapshot JSON structure in {target}")
 
 
-_NUMERIC_FB_PROFILE_RE = re.compile(r"^https?://(?:www\.)?facebook\.com/(\d+)/?$", re.I)
+    workers = max(1, min(config.max_workers, len(buckets)))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = [ex.submit(_run_bucket, ch_id, items) for ch_id, items in buckets.items()]
+        for fut in futs:
+            fut.result()
+
+    return updated
 
 
-def _reel_author_url(reel: Dict[str, Any], platform: str) -> str:
-    author_url = str(reel.get("author_url") or "").strip()
-    if not author_url and reel.get("author_handle"):
-        author_url = default_profile_url(platform, str(reel["author_handle"]))
-    if platform == "facebook" and author_url:
-        m = _NUMERIC_FB_PROFILE_RE.match(author_url)
-        if m:
-            return f"https://www.facebook.com/profile.php?id={m.group(1)}"
-    return author_url
-
-
-def enrich_candidates_via_glasser(
-    captures: List[Dict[str, Any]],
-    *,
-    min_views: int = 0,
-    max_followers: Optional[int] = None,
-    min_likes_enrich: int = 500,
-    cache_dir: Optional[Path] = None,
-) -> Dict[str, int]:
-    """2-stage selective Glasser enrichment: followers first, then views for < max_followers creators."""
-    candidate_reels: List[Tuple[str, Dict[str, Any], str]] = []
-    follower_targets: set[str] = set()
-
-    for cap in captures:
-        plat = str(cap.get("platform") or "facebook").lower()
-        if plat != "facebook":
-            continue
-        for reel in cap.get("reels") or []:
-            if not isinstance(reel, dict):
-                continue
-            views = normalize.parse_int(reel.get("views") or reel.get("play_count") or reel.get("view_count"))
-            likes = normalize.parse_int(reel.get("likes") or reel.get("like_count") or reel.get("reaction_count"))
-            if views > 0:
-                is_candidate = views >= min_views
-            else:
-                is_candidate = min_likes_enrich <= 0 or likes > min_likes_enrich
-            if not is_candidate:
-                continue
-            aurl = _reel_author_url(reel, plat)
-            if not aurl:
-                continue
-            candidate_reels.append((plat, reel, aurl))
-            if reel.get("author_followers") is None:
-                follower_targets.add(aurl)
-
-    if not candidate_reels:
-        return {}
-
-    try:
-        from loop.viral_analyzer.outlier_research.collect import (
-            fetch_facebook_profile,
-            fetch_facebook_reels,
-        )
-    except Exception:
-        return {}
-
-    resolved_followers: Dict[str, int] = {}
-    if follower_targets:
-        def _lookup_profile(url: str) -> Tuple[str, Optional[int]]:
-            try:
-                prof = fetch_facebook_profile(url, cache_dir=cache_dir)
-                followers = prof.get("followers")
-                if isinstance(followers, int) and followers > 0:
-                    return url, followers
-            except Exception:
-                pass
-            return url, None
-
-        with ThreadPoolExecutor(max_workers=min(8, len(follower_targets))) as ex:
-            for url, count in ex.map(_lookup_profile, follower_targets):
-                if count is not None:
-                    resolved_followers[url] = count
-
-        for _plat, reel, aurl in candidate_reels:
-            if reel.get("author_followers") is None and aurl in resolved_followers:
-                reel["author_followers"] = resolved_followers[aurl]
-
-    # Stage 2: fetch views via fetch_facebook_reels only for creators passing < max_followers
-    view_targets: set[str] = set()
-    for _plat, reel, aurl in candidate_reels:
-        views = normalize.parse_int(reel.get("views") or reel.get("play_count") or reel.get("view_count"))
-        if views > 0:
-            continue
-        followers = reel.get("author_followers")
-        if max_followers is None or (isinstance(followers, int) and 0 < followers < max_followers):
-            view_targets.add(aurl)
-
-    if view_targets:
-        views_by_vid: Dict[str, int] = {}
-        views_by_url: Dict[str, int] = {}
-        meta_by_vid: Dict[str, Dict[str, Any]] = {}
-
-        def _lookup_reels(url: str) -> List[Dict[str, Any]]:
-            try:
-                return fetch_facebook_reels(url, cache_dir=cache_dir, max_pages=2)
-            except Exception:
-                return []
-
-        with ThreadPoolExecutor(max_workers=min(8, len(view_targets))) as ex:
-            for items in ex.map(_lookup_reels, view_targets):
-                for item in items:
-                    if not isinstance(item, dict):
-                        continue
-                    v = 0
-                    for rk in ("view_count", "play_count", "views", "video_view_count"):
-                        parsed_v = _extract_count_field(item.get(rk))
-                        if parsed_v is not None and parsed_v > 0:
-                            v = parsed_v
-                            break
-                    vid = str(item.get("id") or item.get("video_id") or "").strip()
-                    if vid:
-                        music = item.get("music") if isinstance(item.get("music"), dict) else {}
-                        meta_by_vid[vid] = {
-                            "creation_time": item.get("creation_time"),
-                            "audio_title": str(music.get("title") or "").strip(),
-                        }
-                    if v <= 0:
-                        continue
-                    if vid:
-                        views_by_vid[vid] = max(views_by_vid.get(vid, 0), v)
-                    rurl = str(item.get("url") or "").strip()
-                    if rurl:
-                        canon = canonicalize_reel_url(rurl, resolve_redirects=False)
-                        if canon:
-                            views_by_url[canon[0]] = max(views_by_url.get(canon[0], 0), v)
-
-        for _plat, reel, _aurl in candidate_reels:
-            vid = str(reel.get("video_id") or "").strip()
-            rurl = str(reel.get("url") or "").strip()
-            if vid in meta_by_vid:
-                if not reel.get("creation_time") and meta_by_vid[vid].get("creation_time"):
-                    reel["creation_time"] = meta_by_vid[vid]["creation_time"]
-                if not reel.get("audio_title") and meta_by_vid[vid].get("audio_title"):
-                    reel["audio_title"] = meta_by_vid[vid]["audio_title"]
-            if normalize.parse_int(reel.get("views")) > 0:
-                continue
-            if vid in views_by_vid:
-                reel["views"] = views_by_vid[vid]
-            elif rurl in views_by_url:
-                reel["views"] = views_by_url[rurl]
-
-    return resolved_followers
-
-
-_ENGAGEMENT_PATTERNS = {
-    "likes": (
-        re.compile(r'"unified_reactors"\s*:\s*\{\s*"count"\s*:\s*(\d+)'),
-        re.compile(r'"likers"\s*:\s*\{\s*"count"\s*:\s*(\d+)'),
-    ),
-    "comments": (
-        re.compile(r'"total_comment_count"\s*:\s*(\d+)'),
-        re.compile(r'"comment_count"\s*:\s*\{\s*"total_count"\s*:\s*(\d+)'),
-    ),
-    "shares": (
-        re.compile(r'"share_count_reduced"\s*:\s*"([^"]+)"'),
-    ),
-}
-
-
-def backfill_engagement_via_cdp(
+def enrich_candidates_via_cdp(
     reels: List[Dict[str, Any]],
     channels: List[ChannelSpec],
     config: InflowConfig,
@@ -1095,30 +942,11 @@ def backfill_engagement_via_cdp(
                         timeout=10.0,
                     )
                     blob = str((res.get("result") or {}).get("value") or "")
-                    if not blob:
-                        continue
-                    got = False
-                    for pat in _ENGAGEMENT_PATTERNS["likes"]:
-                        m = pat.search(blob)
-                        if m:
-                            r["likes"] = max(int(r.get("likes") or 0), int(m.group(1)))
-                            got = True
-                            break
-                    for pat in _ENGAGEMENT_PATTERNS["comments"]:
-                        m = pat.search(blob)
-                        if m:
-                            r["comments"] = max(int(r.get("comments") or 0), int(m.group(1)))
-                            got = True
-                            break
-                    for pat in _ENGAGEMENT_PATTERNS["shares"]:
-                        m = pat.search(blob)
-                        if m:
-                            sv = _extract_count_field(m.group(1))
-                            if sv is not None:
-                                r["shares"] = max(int(r.get("shares") or 0), sv)
-                                got = True
-                            break
-                    if got:
+                    parsed = enrichment.parse_engagement_from_html("facebook", blob)
+                    if parsed:
+                        for k in ("likes", "comments", "shares"):
+                            if k in parsed:
+                                r[k] = max(int(r.get(k) or 0), parsed[k])
                         with lock:
                             updated += 1
                 except Exception:
@@ -1141,53 +969,6 @@ def backfill_engagement_via_cdp(
             fut.result()
 
     return updated
-
-
-_FB_PROFILE_ID_RE = re.compile(r"profile\.php\?id=(\d+)", re.I)
-_FB_FOLLOWERS_TEXT_RE = re.compile(
-    r"(\d+(?:[.,]\d+)?\s*(?:K|M|B|N|TR)?)\s*(?:followers|người theo dõi)",
-    re.I,
-)
-_FB_REEL_HREF_RE = re.compile(r"/reel/(\d+)")
-
-
-def build_fb_reels_tab_url(author_url: str) -> str:
-    """Return the Facebook profile Reels tab URL for a creator profile URL."""
-    cleaned = (author_url or "").strip()
-    if not cleaned:
-        return ""
-    m = _FB_PROFILE_ID_RE.search(cleaned)
-    if m:
-        return f"https://www.facebook.com/profile.php?id={m.group(1)}&sk=reels_tab"
-    return cleaned.rstrip("/") + "/reels/"
-
-
-def parse_fb_reels_tab_dom(
-    header_text: str,
-    links: Sequence[Dict[str, Any]],
-) -> Tuple[Optional[int], Dict[str, int]]:
-    """Parse (followers, {video_id: views}) from a Facebook Reels tab DOM snapshot."""
-    followers: Optional[int] = None
-    fm = _FB_FOLLOWERS_TEXT_RE.search(header_text or "")
-    if fm:
-        parsed_f = _extract_count_field(fm.group(1))
-        if parsed_f is not None and parsed_f > 0:
-            followers = parsed_f
-
-    views_by_vid: Dict[str, int] = {}
-    for item in links or ():
-        if not isinstance(item, dict):
-            continue
-        href = str(item.get("href") or "")
-        rm = _FB_REEL_HREF_RE.search(href)
-        if not rm:
-            continue
-        vid = rm.group(1)
-        v = _extract_count_field(str(item.get("text") or "").strip())
-        if v is not None and v > 0:
-            views_by_vid[vid] = max(views_by_vid.get(vid, 0), v)
-
-    return followers, views_by_vid
 
 
 def enrich_candidates_via_cdp(
@@ -1229,7 +1010,9 @@ def enrich_candidates_via_cdp(
                 continue
             if reel.get("author_followers") is not None and views > 0:
                 continue
-            aurl = _reel_author_url(reel, plat)
+            aurl = enrichment.normalize_author_url(
+                str(reel.get("author_url") or ""), plat, str(reel.get("author_handle") or "")
+            )
             if not aurl:
                 continue
             if aurl not in author_jobs:
@@ -1297,20 +1080,20 @@ def enrich_candidates_via_cdp(
 
                 for aurl, reels_list, vids in jobs:
                     try:
-                        tab_url = build_fb_reels_tab_url(aurl)
+                        tab_url = enrichment.build_profile_reels_tab_url("facebook", aurl)
                         client.call("Page.navigate", {"url": tab_url}, timeout=20.0)
                         time.sleep(2.5)
                         res = client.call("Runtime.evaluate", {"expression": js_extract, "returnByValue": True}, timeout=10.0)
                         val = (res.get("result") or {}).get("value") or {}
                         if detect_auth_or_challenge(str(val.get("url") or ""), str(val.get("bodyText") or "")):
                             break
-                        foll, vmap = parse_fb_reels_tab_dom(str(val.get("header") or ""), val.get("links") or [])
+                        foll, vmap = enrichment.parse_profile_reels_from_dom("facebook", str(val.get("header") or ""), val.get("links") or [])
                         if vids and not any(v in vmap for v in vids):
                             client.call("Runtime.evaluate", {"expression": "window.scrollBy(0, 1200)"})
                             time.sleep(1.2)
                             res2 = client.call("Runtime.evaluate", {"expression": js_extract, "returnByValue": True}, timeout=10.0)
                             val2 = (res2.get("result") or {}).get("value") or {}
-                            foll2, vmap2 = parse_fb_reels_tab_dom(str(val2.get("header") or ""), val2.get("links") or [])
+                            foll2, vmap2 = enrichment.parse_profile_reels_from_dom("facebook", str(val2.get("header") or ""), val2.get("links") or [])
                             foll = foll or foll2
                             vmap.update(vmap2)
 
@@ -1351,13 +1134,3 @@ def enrich_candidates_via_cdp(
             fut.result()
 
     return resolved_followers
-
-
-def enrich_author_followers(
-    captures: List[Dict[str, Any]],
-    *,
-    min_views: int = 0,
-    cache_dir: Optional[Path] = None,
-) -> Dict[str, int]:
-    """Backward-compatible wrapper around enrich_candidates_via_glasser."""
-    return enrich_candidates_via_glasser(captures, min_views=min_views, cache_dir=cache_dir)

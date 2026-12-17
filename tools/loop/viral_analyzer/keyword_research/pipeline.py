@@ -29,7 +29,6 @@ PLATFORMS = config.PLATFORMS
 _FALLBACK_EXPANSIONS = config.FALLBACK_EXPANSIONS
 _safe_int = normalize.parse_int
 _parse_compact_count = normalize.parse_compact_count
-_fetch_public_followers = collect._fetch_public_followers
 _enrich_creator_followers = collect._enrich_creator_followers
 _dedup_queries = config.dedup_queries
 expand_keyword = collect.expand_keyword

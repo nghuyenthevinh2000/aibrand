@@ -8,8 +8,9 @@ import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from loop.agent import decisions
+from loop.viral_analyzer import enrichment
 from loop.viral_analyzer.glasser import run_glasser_json
-from loop.viral_analyzer.normalize import parse_int
+from loop.viral_analyzer.normalize import parse_compact_count, parse_int
 from loop.viral_analyzer.outlier_research.prompt import (
     CORE_EMOTION_CRITERIA,
     EMOTIONAL_INTENSITY_CRITERIA,
@@ -22,33 +23,6 @@ def _unwrap_output(data: Any) -> Dict[str, Any]:
     if isinstance(data, dict) and isinstance(data.get("output"), dict) and "provider" in data:
         return data["output"]
     return data if isinstance(data, dict) else {}
-
-
-def fetch_facebook_profile(url: str, cache_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Fetch and normalize a Facebook profile/page via ScrapeCreators."""
-    data, _src, err = run_glasser_json(
-        provider="scrapecreators",
-        endpoint="/v1/facebook/profile",
-        version=4,
-        payload={"url": url},
-        cache_dir=cache_dir,
-        sub_action="outlier_profile",
-        cache_sub_action="outlier_profile_cache",
-    )
-    if err is not None or data is None:
-        return {"url": url, "error": str(err) if err else "no data"}
-    out = _unwrap_output(data)
-    return {
-        "name": out.get("name") or "",
-        "id": str(out.get("id") or ""),
-        "url": out.get("url") or url,
-        "category": out.get("category") or "",
-        "followers": parse_int(out.get("followerCount") or out.get("followers")) or 0,
-        "likes": parse_int(out.get("likeCount") or out.get("likes")) or 0,
-        "talking_about": parse_int(out.get("talkingAboutCount")) or 0,
-        "creation_date": out.get("creationDate") or "",
-        "intro": out.get("pageIntro") or out.get("intro") or out.get("about") or "",
-    }
 
 
 def fetch_facebook_reels(

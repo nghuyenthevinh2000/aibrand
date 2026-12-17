@@ -14,7 +14,7 @@ import sys
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from loop.errors import ErrorAggregator
-from loop.viral_analyzer import platforms, runtime
+from loop.viral_analyzer import enrichment, platforms, runtime
 from loop.viral_analyzer.celebrity_research import collect, config
 from loop.viral_analyzer.outlier_research.pipeline import _parse_post_dt
 
@@ -283,6 +283,31 @@ def run_celebrity_research(
                 seen_global.add(gkey)
                 all_activities.append(item)
 
+    if cfg.enrich and all_activities:
+        enrich_stages = (
+            ("cache", "glasser_profile", "glasser_metrics")
+            if glasser_fn is not None
+            else ("cache", "html", "glasser_profile", "glasser_metrics")
+        )
+        enrichment.enrich_items(
+            all_activities,
+            stages=enrich_stages,
+            cache_dir=cache_dir,
+            glasser_fn=glasser_fn,
+            max_workers=pool_workers,
+        )
+        for item in all_activities:
+            item["score"] = score_activity(
+                int(item.get("views") or 0),
+                item.get("age_hours"),
+                str(item.get("activity_type") or "appearance"),
+                is_official=item.get("source") == "official_profile",
+            )
+        for cs in celeb_summaries:
+            cs["activities"].sort(
+                key=lambda x: (-x["score"], x["age_hours"] if x["age_hours"] is not None else 1e9, -x["views"])
+            )
+
     all_activities.sort(
         key=lambda x: (-x["score"], x["age_hours"] if x["age_hours"] is not None else 1e9, -x["views"])
     )
@@ -326,6 +351,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--strict-date", action="store_true", help="Drop items without a parseable publish date.")
     parser.add_argument("--no-profiles", action="store_true", help="Skip official profile_urls crawl.")
+    parser.add_argument("--no-enrich", action="store_true", help="Skip multi-stage enrichment.")
     parser.add_argument(
         "--output",
         type=Path,
@@ -367,6 +393,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         max_age_days=args.max_age_days,
         strict_date=bool(args.strict_date),
         include_profiles=not bool(args.no_profiles),
+        enrich=not bool(args.no_enrich),
         output_path=args.output,
     )
 

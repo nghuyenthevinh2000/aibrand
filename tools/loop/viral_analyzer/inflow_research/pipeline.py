@@ -12,11 +12,10 @@ from pathlib import Path
 import sys
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from loop.viral_analyzer import normalize, runtime
+from loop.viral_analyzer import enrichment, normalize, runtime
 from loop.viral_analyzer.inflow_research.collect import (
     collect_channel_inflow,
     enrich_candidates_via_cdp,
-    enrich_candidates_via_glasser,
     load_snapshots_from_path,
 )
 from loop.viral_analyzer.inflow_research.config import (
@@ -520,13 +519,22 @@ def run_inflow_research(
                 min_likes_enrich=config.min_likes_enrich,
                 cache_dir=runs_root / "follower_cache",
             )
-        enrich_candidates_via_glasser(
-            captures,
-            min_views=config.min_views,
-            max_followers=config.max_followers,
-            min_likes_enrich=config.min_likes_enrich,
-            cache_dir=runs_root / "follower_cache",
-        )
+        fb_reels = [
+            reel
+            for cap in captures
+            if str(cap.get("platform") or "facebook").lower() == "facebook"
+            for reel in (cap.get("reels") or [])
+            if isinstance(reel, dict)
+        ]
+        if fb_reels:
+            enrichment.enrich_items(
+                fb_reels,
+                stages=("glasser_profile", "glasser_metrics"),
+                min_views=config.min_views,
+                max_followers=config.max_followers,
+                min_likes_enrich=config.min_likes_enrich,
+                cache_dir=runs_root / "follower_cache",
+            )
 
     report = analyze_inflow(
         captures,
@@ -564,7 +572,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         prog="python3 -m loop.viral_analyzer.inflow_research",
         description="Scan algorithmic suggested reels across controlled channels (3 parallel profiles by default).",
     )
-    parser.add_argument("--channels", type=Path, help="Path to channels JSON config (e.g. local/inflow_channels.json)")
+    parser.add_argument("--channels", type=Path, help="Path to channels JSON config (e.g. local/research_db/inflow_research/channels.json)")
     parser.add_argument(
         "--topic",
         action="append",
@@ -593,7 +601,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="Automatically drop a Like on all qualifying matched reels in the same run",
     )
     parser.add_argument("--from-file", type=Path, help="Offline replay from snapshot JSON file or snapshots directory")
-    parser.add_argument("--out", type=Path, help="Output directory for run reports (default: local/app-runs/inflow)")
+    parser.add_argument("--out", type=Path, help="Output directory for run reports (default: local/research_db/inflow_research/runs)")
     parser.add_argument("--init-example", type=Path, help="Write a 3-topic x 3-channel example JSON config and exit")
     args = parser.parse_args(argv)
 

@@ -19,45 +19,13 @@ import urllib.request
 from loop.agent import decisions
 from loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
 from loop.errors import ErrorAggregator, handle_glasser_error
-from loop.viral_analyzer import cache, glasser, normalize, platforms, runtime
+from loop.viral_analyzer import cache, enrichment, glasser, normalize, platforms, runtime
 from loop.viral_analyzer.keyword_research import config
 from loop.viral_analyzer.keyword_research import prompt as prompt_lib
 from loop.viral_analyzer.utils import (
     parse_json_object as _parse_json_object,
     video_duration_sec as _video_duration_sec,
 )
-
-
-def _channel_fetch_headers(url: str, is_yt: bool) -> Dict[str, str]:
-    if is_yt:
-        ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
-    elif "tiktok.com" in url:
-        ua = "facebookexternalhit/1.1"
-    else:
-        ua = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
-    return {"User-Agent": ua, "Accept-Language": "en-US,en;q=0.9"}
-
-
-def _parse_followers_from_html(html: str, is_yt: bool) -> int:
-    if is_yt:
-        m_yt = re.search(
-            r'"metadataParts":\[\{"text":\{"content":"([0-9]+(?:[.,][0-9]+)*\s*[KMB]?)\s+subscribers"',
-            html,
-            re.IGNORECASE,
-        )
-        if m_yt:
-            count = normalize.parse_compact_count(m_yt.group(1))
-            if count > 0:
-                return count
-    m_json = re.search(r'"followerCount"\s*:\s*(\d+)', html)
-    if m_json:
-        return int(m_json.group(1))
-    m = re.search(
-        r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s+(?:subscribers|Followers|followers|người theo dõi|lượt thích|members|thành viên)',
-        html,
-        re.IGNORECASE,
-    )
-    return normalize.parse_compact_count(m.group(1)) if m else 0
 
 
 def _is_renderable_thumb(thumb: str) -> bool:
@@ -130,53 +98,6 @@ def _thumb_dedupe_key(thumb: str) -> str:
     return u
 
 
-def _parse_top_videos_from_html(
-    html: str,
-    url: str,
-    is_yt: bool,
-    existing_thumbs: set[str],
-    need: int,
-) -> List[Dict[str, Any]]:
-    if need <= 0 or not html:
-        return []
-    found: List[Dict[str, Any]] = []
-    seen = {_thumb_dedupe_key(t) for t in existing_thumbs if _is_renderable_thumb(t)}
-    if is_yt:
-        for vid in re.findall(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"', html):
-            thumb = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
-            key = _thumb_dedupe_key(thumb)
-            if key in seen:
-                continue
-            seen.add(key)
-            found.append({
-                "title": "",
-                "url": f"https://www.youtube.com/watch?v={vid}",
-                "thumbnail_url": thumb,
-                "views": 0,
-            })
-            if len(found) >= need:
-                return found
-    else:
-        patterns = (
-            r'"(?:cover|originCover|dynamicCover|thumbnail_url|display_url)"\s*:\s*"(https?:[^"]+)"',
-            r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](https?://[^"\']+)["\']',
-        )
-        for pat in patterns:
-            for raw_u in re.findall(pat, html):
-                thumb = raw_u.replace("\\u002F", "/").replace("\\u0026", "&").replace("\\/", "/").strip()
-                key = _thumb_dedupe_key(thumb)
-                if not thumb.startswith(("http://", "https://")) or key in seen:
-                    continue
-                thumb = _inline_thumb_url(thumb)
-                if not thumb or not _is_renderable_thumb(thumb):
-                    continue
-                seen.add(key)
-                found.append({"title": "", "url": url, "thumbnail_url": thumb, "views": 0})
-                if len(found) >= need:
-                    return found
-    return found
-
-
 def _fetch_channel_public_info(
     url: str,
     platform: str,
@@ -188,42 +109,22 @@ def _fetch_channel_public_info(
     if not url or not url.startswith("http"):
         return 0, []
     is_yt = platform == "youtube" or "youtube.com" in url
-    target_url = url.rstrip("/")
-    if is_yt and need_videos > 0 and not target_url.endswith(("/videos", "/shorts")):
-        target_url = f"{target_url}/videos"
-    headers = _channel_fetch_headers(url, is_yt)
-    read_limit = 262_144 if (is_yt or need_videos > 0) else 32_768
-    html = ""
-    count = 0
-    for attempt in range(2):
-        try:
-            req = urllib.request.Request(target_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read() if is_yt else resp.read(read_limit)
-            html = raw.decode("utf-8", errors="ignore")
-            count = _parse_followers_from_html(html, is_yt)
-            if count > 0 or need_videos > 0:
-                break
-        except Exception:
-            pass
-        if attempt == 0:
-            time.sleep(0.3)
-    videos = _parse_top_videos_from_html(html, url, is_yt, existing_thumbs, need_videos) if html else []
+    plat = "youtube" if is_yt else platform
+    html = enrichment.fetch_public_html(url, plat, timeout=timeout, need_full=need_videos > 0)
+    if not html:
+        return 0, []
+    count = enrichment.parse_followers_from_html(plat, html)
+    videos = enrichment.parse_top_videos_from_html(
+        plat,
+        html,
+        url,
+        existing_thumbs,
+        need_videos,
+        thumb_dedupe_fn=_thumb_dedupe_key,
+        thumb_renderable_fn=_is_renderable_thumb,
+        inline_thumb_fn=_inline_thumb_url,
+    )
     return count, videos
-
-
-def _fetch_public_followers(url: str, timeout: float = 4.0, use_db_cache: bool = True) -> int:
-    """Fetch public follower/subscriber count from channel HTML (<head> 32KB for FB/IG/TT)."""
-    if not url or not url.startswith("http"):
-        return 0
-    if use_db_cache:
-        cached = cache.read_cached_followers([url])
-        if cached.get(url):
-            return cached[url]
-    count, _ = _fetch_channel_public_info(url, "", set(), 0, timeout=timeout)
-    if use_db_cache and count > 0:
-        cache.write_cached_followers([(url, count)])
-    return count
 
 
 def _enrich_creator_followers(creators: List[Dict[str, Any]]) -> None:
@@ -469,7 +370,18 @@ def _fetch_channel_top_videos(
                 req = urllib.request.Request(v_url, headers={"User-Agent": "facebookexternalhit/1.1"})
                 with urllib.request.urlopen(req, timeout=4.0) as resp:
                     html = resp.read(65_536).decode("utf-8", errors="ignore")
-                found.extend(_parse_top_videos_from_html(html, v_url, False, seen, need - len(found)))
+                found.extend(
+                    enrichment.parse_top_videos_from_html(
+                        "",
+                        html,
+                        v_url,
+                        seen,
+                        need - len(found),
+                        thumb_dedupe_fn=_thumb_dedupe_key,
+                        thumb_renderable_fn=_is_renderable_thumb,
+                        inline_thumb_fn=_inline_thumb_url,
+                    )
+                )
             except Exception:
                 pass
 
@@ -478,11 +390,22 @@ def _fetch_channel_top_videos(
         if is_yt and not target_url.endswith(("/videos", "/shorts")):
             target_url = f"{target_url}/videos"
         try:
-            req = urllib.request.Request(target_url, headers=_channel_fetch_headers(url, is_yt))
+            req = urllib.request.Request(target_url, headers=enrichment.channel_fetch_headers(url, "youtube" if is_yt else ""))
             with urllib.request.urlopen(req, timeout=4.0) as resp:
                 raw = resp.read(262_144)
             html = raw.decode("utf-8", errors="ignore")
-            found.extend(_parse_top_videos_from_html(html, url, is_yt, seen, need - len(found)))
+            found.extend(
+                enrichment.parse_top_videos_from_html(
+                    "youtube" if is_yt else "",
+                    html,
+                    url,
+                    seen,
+                    need - len(found),
+                    thumb_dedupe_fn=_thumb_dedupe_key,
+                    thumb_renderable_fn=_is_renderable_thumb,
+                    inline_thumb_fn=_inline_thumb_url,
+                )
+            )
         except Exception:
             pass
     return found[:need]

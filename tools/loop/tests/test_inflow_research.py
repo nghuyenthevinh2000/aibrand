@@ -477,43 +477,51 @@ class TestInflowResearch(unittest.TestCase):
 
     def test_min_likes_enrich_gate(self) -> None:
         from unittest.mock import patch
-        from loop.viral_analyzer.inflow_research.collect import enrich_candidates_via_glasser
+        from loop.viral_analyzer import enrichment
 
         captures = [
             {
                 "channel_id": "ai_p1",
                 "platform": "facebook",
                 "reels": [
-                    {"video_id": "101", "url": "https://www.facebook.com/reel/101", "author_url": "https://www.facebook.com/10001", "views": 0, "likes": 600},
-                    {"video_id": "102", "url": "https://www.facebook.com/reel/102", "author_url": "https://www.facebook.com/10002", "views": 0, "likes": 500},
-                    {"video_id": "103", "url": "https://www.facebook.com/reel/103", "author_url": "https://www.facebook.com/10003", "views": 0, "likes": 400},
+                    {"video_id": "101", "url": "https://www.facebook.com/reel/101", "author_url": "https://www.facebook.com/10001", "platform": "facebook", "views": 0, "likes": 600},
+                    {"video_id": "102", "url": "https://www.facebook.com/reel/102", "author_url": "https://www.facebook.com/10002", "platform": "facebook", "views": 0, "likes": 500},
+                    {"video_id": "103", "url": "https://www.facebook.com/reel/103", "author_url": "https://www.facebook.com/10003", "platform": "facebook", "views": 0, "likes": 400},
                 ],
             }
         ]
         seen_profiles: list[str] = []
 
-        def _fake_profile(url: str, cache_dir=None):
+        def _fake_profile(url: str, platform: str = "facebook", **_kwargs):
             seen_profiles.append(url)
             return {"followers": 12000}
 
-        with patch("loop.viral_analyzer.outlier_research.collect.fetch_facebook_profile", side_effect=_fake_profile), \
-             patch("loop.viral_analyzer.outlier_research.collect.fetch_facebook_reels", return_value=[]):
-            enrich_candidates_via_glasser(captures, min_views=100000, max_followers=50000, min_likes_enrich=500)
+        with patch("loop.viral_analyzer.enrichment.fetch_profile_meta_glasser", side_effect=_fake_profile), \
+             patch("loop.viral_analyzer.enrichment.fetch_item_metrics_glasser", return_value=[]):
+            enrichment.enrich_items(
+                captures[0]["reels"],
+                stages=("glasser_profile", "glasser_metrics"),
+                min_views=100000,
+                max_followers=50000,
+                min_likes_enrich=500,
+                write_cache=False,
+            )
 
         self.assertEqual(seen_profiles, ["https://www.facebook.com/profile.php?id=10001"])
 
     def test_parse_fb_reels_tab_dom_and_url(self) -> None:
-        from loop.viral_analyzer.inflow_research import build_fb_reels_tab_url, parse_fb_reels_tab_dom
+        from loop.viral_analyzer.enrichment import build_profile_reels_tab_url, parse_profile_reels_from_dom
 
         self.assertEqual(
-            build_fb_reels_tab_url("https://www.facebook.com/profile.php?id=61597571420858"),
+            build_profile_reels_tab_url("facebook", "https://www.facebook.com/profile.php?id=61597571420858"),
             "https://www.facebook.com/profile.php?id=61597571420858&sk=reels_tab",
         )
         self.assertEqual(
-            build_fb_reels_tab_url("https://www.facebook.com/giupmehocai/"),
+            build_profile_reels_tab_url("facebook", "https://www.facebook.com/giupmehocai/"),
             "https://www.facebook.com/giupmehocai/reels/",
         )
-        foll, vmap = parse_fb_reels_tab_dom(
+        foll, vmap = parse_profile_reels_from_dom(
+            "facebook",
             "Loki A\n45K followers • 0 following",
             [
                 {"href": "/reel/1804911420805908/?s=fb_shorts_profile", "text": "3.5M"},
@@ -525,7 +533,8 @@ class TestInflowResearch(unittest.TestCase):
 
     def test_cdp_first_skips_glasser_when_resolved(self) -> None:
         from unittest.mock import patch
-        from loop.viral_analyzer.inflow_research import enrich_candidates_via_cdp, enrich_candidates_via_glasser
+        from loop.viral_analyzer import enrichment
+        from loop.viral_analyzer.inflow_research import enrich_candidates_via_cdp
 
         ch = ChannelSpec(channel_id="ai_p1", topic="ai", platform="facebook", profile_dir="/tmp/p1", cdp_port=9222)
         captures = [
@@ -569,13 +578,20 @@ class TestInflowResearch(unittest.TestCase):
 
         glasser_profiles: list[str] = []
 
-        def _fake_profile(url: str, cache_dir=None):
+        def _fake_profile(url: str, platform: str = "facebook", **_kwargs):
             glasser_profiles.append(url)
             return {"followers": 10000}
 
-        with patch("loop.viral_analyzer.outlier_research.collect.fetch_facebook_profile", side_effect=_fake_profile), \
-             patch("loop.viral_analyzer.outlier_research.collect.fetch_facebook_reels", return_value=[]):
-            enrich_candidates_via_glasser(captures, min_views=100000, max_followers=50000, min_likes_enrich=500)
+        with patch("loop.viral_analyzer.enrichment.fetch_profile_meta_glasser", side_effect=_fake_profile), \
+             patch("loop.viral_analyzer.enrichment.fetch_item_metrics_glasser", return_value=[]):
+            enrichment.enrich_items(
+                captures[0]["reels"],
+                stages=("glasser_profile", "glasser_metrics"),
+                min_views=100000,
+                max_followers=50000,
+                min_likes_enrich=500,
+                write_cache=False,
+            )
 
         # Only the unresolved reel's author hit Glasser; CDP-resolved reel skipped Glasser completely.
         self.assertEqual(glasser_profiles, ["https://www.facebook.com/profile.php?id=61500000000000"])

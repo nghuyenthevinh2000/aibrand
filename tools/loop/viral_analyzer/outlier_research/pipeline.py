@@ -25,7 +25,9 @@ from loop.viral_analyzer.utils import (
     slugify,
 )
 
-DEFAULT_OUT_PATH = Path("local/outlier_report.json")
+DEFAULT_RESEARCH_DB_DIR = Path("local/research_db/outlier_research")
+DEFAULT_CREATORS_DB = DEFAULT_RESEARCH_DB_DIR / "creators.json"
+DEFAULT_OUT_PATH = DEFAULT_RESEARCH_DB_DIR / "latest.json"
 DEFAULT_ENV_PATH = Path(__file__).resolve().parents[4] / "local" / "deployment-service" / ".env"
 DEFAULT_PLATFORMS = ("tiktok", "youtube", "instagram", "facebook")
 
@@ -724,6 +726,145 @@ def run_topic_outlier_analysis(
     return report
 
 
+def load_creators_db(
+    db_path: Path,
+    content_lines: Optional[Sequence[str]] = None,
+    page_id: Optional[str] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Load saved creators grouped by content line from a JSON DB file."""
+    raw = json.loads(Path(db_path).read_text(encoding="utf-8"))
+    raw_lines = raw.get("content_lines") or {}
+    if not isinstance(raw_lines, dict):
+        raise ValueError(f"Invalid creators DB (missing content_lines dict): {db_path}")
+
+    wanted = {
+        tok.strip().lower()
+        for item in (content_lines or [])
+        for tok in str(item).split(",")
+        if tok.strip()
+    }
+    target_page = (page_id or "").strip().lower()
+    selected: Dict[str, Dict[str, Any]] = {}
+    for line_key, line_cfg in raw_lines.items():
+        if wanted and line_key.lower() not in wanted:
+            continue
+        if not isinstance(line_cfg, dict):
+            continue
+        if target_page and str(line_cfg.get("page_id") or "").strip().lower() != target_page:
+            continue
+        creators = [
+            c for c in (line_cfg.get("creators") or [])
+            if isinstance(c, dict) and c.get("active", True) is not False and str(c.get("url") or "").startswith("http")
+        ]
+        if creators:
+            selected[line_key] = {**line_cfg, "creators": creators}
+    return selected
+
+
+def run_creators_outlier_analysis(
+    db_path: Path = DEFAULT_CREATORS_DB,
+    content_lines: Optional[Sequence[str]] = None,
+    page_id: Optional[str] = None,
+    run_dir: Path = DEFAULT_RESEARCH_DB_DIR,
+    max_age_days: int = 30,
+    out_path: Optional[Path] = DEFAULT_OUT_PATH,
+) -> Dict[str, Any]:
+    """Track saved creators from `creators.json`, grouped by content line, and score outliers."""
+    from loop.viral_analyzer.glasser import ensure_glasser_env
+    from loop.viral_analyzer.keyword_research import collect as kw_collect
+    from loop.viral_analyzer.outlier_research import collect as out_collect
+    from loop.viral_analyzer.profile_research.config import ViralAnalyzerConfig
+
+    ensure_glasser_env()
+    lines = load_creators_db(db_path, content_lines=content_lines, page_id=page_id)
+    if not lines:
+        raise ValueError(f"No active creators matched in {db_path} (content_lines={content_lines}, page_id={page_id})")
+
+    run_dir = Path(run_dir).resolve()
+    os.environ["VIRAL_APP_RUNS"] = str(run_dir)
+    cache_dir = run_dir / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cfg = ViralAnalyzerConfig()
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=max_age_days)) if max_age_days > 0 else None
+    today_str = now.strftime("%Y-%m-%d")
+    run_stamp = now.strftime("%Y%m%dT%H%M%SZ")
+
+    watchlist: List[Dict[str, Any]] = []
+    posts: List[Dict[str, Any]] = []
+    niches: List[Dict[str, str]] = []
+    matched_followers = 0
+
+    for line_key, line_cfg in lines.items():
+        slug = slugify(line_key, default="line")
+        line_label = str(line_cfg.get("label") or line_key)
+        line_page_id = str(line_cfg.get("page_id") or "")
+        line_strategy = str(line_cfg.get("strategy") or line_key)
+        niches.append({"topic_slug": slug, "niche": line_label, "page_id": line_page_id, "strategy": line_strategy})
+
+        creators: List[Dict[str, Any]] = []
+        for c in line_cfg["creators"]:
+            c_url = str(c["url"]).strip()
+            plat = str(c.get("platform") or detect_platform(c_url)).lower()
+            handle = str(c.get("handle") or social_handle(c_url)[0]).strip()
+            creators.append({
+                "name": str(c.get("name") or handle),
+                "handle": handle,
+                "url": c_url,
+                "platform": plat,
+                "followers": parse_int(c.get("followers")) or 0,
+                "top_views": 0,
+                "video_count": 0,
+                "search_views": [],
+            })
+
+        try:
+            from loop.viral_analyzer import enrichment
+
+            enrichment.enrich_creators(
+                creators,
+                stages=("cache", "html", "glasser"),
+                cache_dir=cache_dir,
+            )
+        except Exception:
+            pass
+
+        creator_reels = _fetch_creator_reels_batch(creators, cfg, cache_dir)
+        line_wl, baseline_by_key, followers_by_key, line_fol = _build_topic_watchlist(
+            creators, creator_reels, line_label, slug, today_str
+        )
+        for item in line_wl:
+            item["content_line"] = line_key
+            item["page_id"] = line_page_id
+            item["strategy"] = line_strategy
+        watchlist.extend(line_wl)
+        matched_followers += line_fol
+        line_posts = _score_topic_posts(
+            [],
+            creators,
+            creator_reels,
+            line_label,
+            followers_by_key,
+            baseline_by_key,
+            cutoff=cutoff,
+            now=now,
+        )
+        for p in line_posts:
+            p["content_line"] = line_key
+            p["page_id"] = line_page_id
+            p["strategy"] = line_strategy
+        posts.extend(line_posts)
+
+    report = _finalize_report(watchlist, posts, niches, matched_followers)
+    report["generated_at"] = now.isoformat()
+    report["creators_db"] = str(db_path)
+    report["content_lines"] = list(lines.keys())
+    atomic_write_json(run_dir / "runs" / run_stamp / "report.json", report)
+    if out_path is not None:
+        atomic_write_json(out_path, report)
+    return report
+
+
 def run_profile_outlier_analysis(
     profile_url: str,
     run_dir: Path,
@@ -748,8 +889,10 @@ def run_profile_outlier_analysis(
     cache_dir = run_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
 
+    from loop.viral_analyzer import enrichment
+
     with ThreadPoolExecutor(max_workers=2) as pool:
-        prof_fut = pool.submit(collect.fetch_facebook_profile, profile_url, cache_dir)
+        prof_fut = pool.submit(enrichment.fetch_profile_meta_glasser, profile_url, "facebook", cache_dir=cache_dir)
         reels_fut = pool.submit(collect.fetch_facebook_reels, profile_url, cache_dir)
         profile = prof_fut.result()
         reels = reels_fut.result()
@@ -1022,6 +1165,22 @@ def _self_test() -> None:
     assert _collect.summarize_trend_series("peaked_kw", [{"value": 90}, {"value": 80}, {"value": 40}, {"value": 20}, {"value": 10}])["trend_status"] == "peaked"
     assert _collect.summarize_trend_series("flat_kw", [{"value": 0}, {"value": 0}, {"value": 0}])["trend_status"] == "flat"
 
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmpd:
+        tmp_db = Path(tmpd) / "creators.json"
+        tmp_db.write_text(json.dumps({
+            "schema_version": 1,
+            "content_lines": {
+                "ai": {"page_id": "ai_page_2", "label": "AI", "creators": [{"handle": "a1", "url": "https://www.facebook.com/a1", "active": True}]},
+                "off": {"page_id": "ai_page_1", "label": "Off", "creators": [{"handle": "a2", "url": "https://www.facebook.com/a2", "active": False}]},
+            },
+        }), encoding="utf-8")
+        loaded = load_creators_db(tmp_db, content_lines=["ai"])
+        assert list(loaded.keys()) == ["ai"] and len(loaded["ai"]["creators"]) == 1
+        assert list(load_creators_db(tmp_db, page_id="ai_page_2").keys()) == ["ai"]
+        assert load_creators_db(tmp_db, content_lines=["off"]) == {}
+
     from loop.viral_analyzer.outlier_research import prompt as _prompt
 
     summary, matrix = _collect.aggregate_intensity([
@@ -1085,8 +1244,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--no-auto-trends", action="store_true", help="Skip extracting Google Trends keywords from comments")
     parser.add_argument("--print-prompt", action="store_true", help="Print the generated agent_prompt to stdout")
     parser.add_argument("--topics", nargs="+", help="Topics to discover and analyze live")
+    parser.add_argument("--creators-db", type=Path, default=DEFAULT_CREATORS_DB, help="Saved creators JSON DB path")
+    parser.add_argument("--content-line", nargs="+", help="Content line(s) from creators.json (e.g. ai)")
+    parser.add_argument("--page", default="", help="Filter creators.json by page_id (e.g. ai_page_1 or ai_page_2)")
     parser.add_argument("--platforms", default=",".join(DEFAULT_PLATFORMS), help="Comma-separated platforms")
-    parser.add_argument("--run-dir", type=Path, default=Path("local/outlier-runs"), help="Cache/run directory")
+    parser.add_argument("--run-dir", type=Path, default=DEFAULT_RESEARCH_DB_DIR, help="Cache/run directory")
     parser.add_argument("--max-creators-per-topic", type=int, default=15, help="Max creators to scrape per topic")
     parser.add_argument("--max-age-days", type=int, default=30, help="Only accept posts within N days (0 disables)")
     parser.add_argument("--env-file", type=Path, default=DEFAULT_ENV_PATH, help="Optional .env file for Glasser/DB keys")
@@ -1140,9 +1302,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps({"out": str(args.out), **report["stats"]}))
         return 0
 
+    if args.content_line or args.page or (not args.dsn and not os.environ.get("DATABASE_URL") and args.creators_db.is_file()):
+        report = run_creators_outlier_analysis(
+            db_path=args.creators_db,
+            content_lines=args.content_line,
+            page_id=args.page or None,
+            run_dir=args.run_dir,
+            max_age_days=args.max_age_days,
+            out_path=args.out,
+        )
+        print(json.dumps({"out": str(args.out), "content_lines": report.get("content_lines", []), **report["stats"]}))
+        return 0
+
     dsn = args.dsn or os.environ.get("DATABASE_URL", "")
     if not dsn:
-        parser.error("Provide --topics or --dsn / DATABASE_URL")
+        parser.error("Provide --content-line / --creators-db, --topics, or --dsn / DATABASE_URL")
 
     report = run_outlier_pipeline(dsn, args.out)
     print(json.dumps({"out": str(args.out), **report["stats"]}))

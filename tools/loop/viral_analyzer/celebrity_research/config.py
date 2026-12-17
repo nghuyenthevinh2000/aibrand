@@ -194,6 +194,7 @@ class CelebrityResearchConfig:
     max_age_days: Optional[int] = None
     strict_date: bool = False
     include_profiles: bool = True
+    enrich: bool = True
     max_queries_per_celebrity: int = 2
     runs_dir: Path = field(default_factory=lambda: default_runs_root() / "celebrity_research")
     output_path: Path = Path("local/research_db/celebrity_research/latest.json")

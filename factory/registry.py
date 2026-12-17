@@ -370,6 +370,7 @@ def _normalize_page_record(
         "gdrive_path": str(raw.get("gdrive_path") or "").strip(),
         "gsheet_id": str(raw.get("gsheet_id") or "").strip(),
         "buffer_channel_id": str(raw.get("buffer_channel_id") or "").strip(),
+        "postiz_integration_id": str(raw.get("postiz_integration_id") or "").strip(),
     }
 
 

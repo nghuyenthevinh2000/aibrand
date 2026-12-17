@@ -10,7 +10,7 @@ import urllib.request
 from loop.agent.cloud import _default_env_files
 
 GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
-DEFAULT_DECISION_MODEL = "models/gemini-decision-1"
+DEFAULT_DECISION_MODEL = "models/gemini-decision-2"
 
 
 def load_gemini_api_key() -> str:

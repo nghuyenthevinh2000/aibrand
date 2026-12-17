@@ -19,10 +19,13 @@ from factory.cloud import (
     ensure_gdrive_folder,
     find_buffer,
     find_rclone,
+    postiz_integrations_list,
     publish_video_to_buffer,
+    publish_video_to_postiz,
     rclone_batch_sync_videos,
     rclone_upload_video_bundle,
     resolve_buffer_channel_id,
+    resolve_postiz_integration_id,
     upload_video_bundle,
 )
 from factory.registry import (
@@ -335,8 +338,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_pub.add_argument("--mode", choices=("addToQueue", "shareNow", "shareNext", "customScheduled"), default="addToQueue")
     p_pub.add_argument("--due-at", default=None, help="ISO-8601 timestamp with offset for customScheduled")
     p_pub.add_argument("--draft", action="store_true", help="Save as Buffer draft instead of scheduling")
-    p_pub.add_argument("--list-channels", action="store_true", help="List connected Buffer channels")
-    p_pub.add_argument("--dry-run", action="store_true", help="Validate locally with Buffer CLI without posting")
+    p_pub.add_argument("--list-channels", action="store_true", help="List connected Buffer/Postiz channels")
+    p_pub.add_argument("--backend", choices=("auto", "postiz", "buffer"), default="auto", help="Publishing backend (default: auto)")
+    p_pub.add_argument("--postiz-url", default="http://127.0.0.1:4007/api/public/v1", help="Postiz public API URL")
+    p_pub.add_argument("--dry-run", action="store_true", help="Validate locally without posting")
 
     # status
     sub.add_parser("status", help="Show workspace counts and batch video state")
@@ -505,7 +510,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.command == "publish":
         if args.list_channels:
-            _print_json(buffer_channels_list())
+            _print_json({
+                "buffer": buffer_channels_list() if find_buffer() else [],
+                "postiz": postiz_integrations_list(args.postiz_url),
+            })
             return 0
         if not args.page_id or not args.slug:
             print("Provide --page and --slug (or pass --list-channels).", file=sys.stderr)
@@ -514,8 +522,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.page_id not in pages:
             print(f"Page not found: {args.page_id}", file=sys.stderr)
             return 1
-        channel_id = args.channel_id or resolve_buffer_channel_id(pages[args.page_id])
+        page = pages[args.page_id]
         final_dir = page_videos_dir(ws, args.page_id) / args.slug
+        bundle_errs = validate_video_bundle(final_dir, page)
+        if bundle_errs:
+            for err in bundle_errs:
+                print(f"Brand/bundle error: {err}", file=sys.stderr)
+            return 1
+
+        use_postiz = args.backend == "postiz" or (
+            args.backend == "auto" and (bool(page.get("postiz_integration_id")) or page.get("platform") == "facebook")
+        )
+        if use_postiz:
+            integration_id = args.channel_id or resolve_postiz_integration_id(page, postiz_url=args.postiz_url)
+            _print_json(publish_video_to_postiz(
+                integration_id,
+                final_dir,
+                text=args.text,
+                schedule=args.due_at,
+                postiz_url=args.postiz_url,
+                dry_run=args.dry_run,
+            ))
+            return 0
+
+        channel_id = args.channel_id or resolve_buffer_channel_id(page)
         _print_json(publish_video_to_buffer(
             channel_id,
             final_dir,

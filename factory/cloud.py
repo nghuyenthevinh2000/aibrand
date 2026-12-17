@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import tempfile
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+import urllib.error
+import urllib.request
 
 DRIVE_ID_RE = re.compile(r"\b([A-Za-z0-9_-]{15,})\b")
 _MARKDOWN_VIOLATIONS = (
@@ -482,3 +484,160 @@ def publish_video_to_buffer(
     )
     payload, raw = _run_cli(cmd, env=_buffer_env())
     return {"channel_id": channel_id, "video": str(video_path), "dry_run": dry_run, "response": payload or raw}
+
+
+POSTIZ_LOCAL_URL = "http://127.0.0.1:4007/api/public/v1"
+
+
+def _load_postiz_api_key() -> str:
+    env = _buffer_env()
+    if env.get("POSTIZ_API_KEY"):
+        return env["POSTIZ_API_KEY"].strip()
+    env_file = Path(__file__).resolve().parents[1] / "local" / "deployment-service" / ".env"
+    if env_file.exists():
+        for raw in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                if k.strip() == "POSTIZ_API_KEY":
+                    return v.strip().strip('"').strip("'")
+    raise RuntimeError("Missing POSTIZ_API_KEY in environment or local/deployment-service/.env")
+
+
+def _postiz_request(url: str, api_key: str, *, data: Optional[bytes] = None, headers: Optional[Dict[str, str]] = None, timeout: float = 15.0) -> Any:
+    hdrs = {"Authorization": api_key, **(headers or {})}
+    req = urllib.request.Request(url, data=data, headers=hdrs)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def ensure_postiz_running(postiz_url: str = POSTIZ_LOCAL_URL, *, api_key: str = "", timeout_sec: int = 60) -> bool:
+    """Check if Postiz API is reachable; if not, deploy Docker stack + restart postiz."""
+    import time as _time
+
+    key = api_key or _load_postiz_api_key()
+    base = postiz_url.rstrip("/")
+    try:
+        _postiz_request(f"{base}/integrations", key, timeout=5.0)
+        return True
+    except (OSError, urllib.error.URLError):
+        pass
+
+    repo_root = Path(__file__).resolve().parents[1]
+    compose_dir = repo_root.parents[1] / "tools" / "postiz-app"
+    override = repo_root / "local" / "postiz-app" / "docker-compose.override.yaml"
+    if not compose_dir.is_dir():
+        raise RuntimeError(f"Postiz compose dir not found: {compose_dir}")
+
+    cmd = ["docker", "compose", "-f", "docker-compose.yaml"]
+    if override.is_file():
+        cmd.extend(["-f", str(override)])
+    cmd.extend(["up", "-d"])
+    subprocess.run(cmd, cwd=str(compose_dir), check=True)
+    subprocess.run(["docker", "restart", "postiz"], check=True)
+
+    deadline = _time.monotonic() + timeout_sec
+    while _time.monotonic() < deadline:
+        try:
+            _postiz_request(f"{base}/integrations", key, timeout=5.0)
+            return True
+        except (OSError, urllib.error.URLError):
+            _time.sleep(3)
+    raise RuntimeError(f"Postiz did not become ready at {base} within {timeout_sec}s")
+
+
+def postiz_integrations_list(postiz_url: str = POSTIZ_LOCAL_URL, *, auto_deploy: bool = True) -> List[Dict[str, Any]]:
+    """Return active Postiz integrations, auto-deploying Docker if needed."""
+    key = _load_postiz_api_key()
+    if auto_deploy:
+        ensure_postiz_running(postiz_url, api_key=key)
+    data = _postiz_request(f"{postiz_url.rstrip('/')}/integrations", key, timeout=15.0)
+    items = data if isinstance(data, list) else data.get("integrations", [])
+    return [it for it in items if isinstance(it, dict) and not it.get("disabled")]
+
+
+def resolve_postiz_integration_id(
+    page: Dict[str, Any],
+    integrations: Optional[List[Dict[str, Any]]] = None,
+    *,
+    postiz_url: str = POSTIZ_LOCAL_URL,
+) -> str:
+    """Resolve a Postiz integration ID from page metadata or active integrations."""
+    explicit = str(page.get("postiz_integration_id") or "").strip()
+    if explicit:
+        return explicit
+    items = integrations if integrations is not None else postiz_integrations_list(postiz_url)
+    plat = str(page.get("platform") or "facebook").strip().lower()
+    matching = [it for it in items if str(it.get("identifier") or "").strip().lower() == plat]
+    name_low = str(page.get("name") or "").strip().lower()
+    for it in matching:
+        if name_low and name_low in str(it.get("name") or "").strip().lower():
+            return str(it["id"])
+    if len(matching) == 1:
+        return str(matching[0]["id"])
+    raise RuntimeError(
+        f"Could not auto-resolve Postiz integration for {page.get('page_id')!r} ({plat}). "
+        "Set `postiz_integration_id` on the page or pass `--channel-id`."
+    )
+
+
+def publish_video_to_postiz(
+    integration_id: str,
+    final_dir: Path,
+    *,
+    text: Optional[str] = None,
+    schedule: Optional[str] = None,
+    postiz_url: str = POSTIZ_LOCAL_URL,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Upload final.mp4 + caption.md from <final_dir> and publish via Postiz."""
+    from datetime import datetime, timezone
+    import uuid
+
+    final_dir = Path(final_dir)
+    video_path = final_dir / "final.mp4"
+    if not video_path.exists():
+        raise FileNotFoundError(f"Missing final.mp4 in {final_dir}")
+
+    if text is None:
+        cap_path = final_dir / "caption.md"
+        raw_cap = cap_path.read_text(encoding="utf-8") if cap_path.exists() else ""
+        if "**Caption:**" in raw_cap:
+            body = raw_cap.split("**Caption:**", 1)[1]
+            raw_cap = body.split("\n---", 1)[0] if "\n---" in body else body
+        text = raw_cap.strip()
+
+    key = _load_postiz_api_key()
+    base = postiz_url.rstrip("/")
+    ensure_postiz_running(base, api_key=key)
+
+    post_date = schedule or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    if dry_run:
+        return {"dry_run": True, "backend": "postiz", "integration_id": integration_id, "video": str(video_path), "text_preview": text[:120]}
+
+    boundary = f"----FactoryPostiz{uuid.uuid4().hex}"
+    mp4_bytes = video_path.read_bytes()
+    body = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{video_path.name}"\r\n'
+        f"Content-Type: video/mp4\r\n\r\n"
+    ).encode("utf-8") + mp4_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+    up = _postiz_request(f"{base}/upload", key, data=body, headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}, timeout=120.0)
+    media_url = up.get("path") or ""
+    if media_url.startswith("/"):
+        media_url = f"https://postiz.zen-labs.link{media_url}"
+
+    payload = {
+        "type": "schedule" if schedule else "now",
+        "date": post_date,
+        "shortLink": False,
+        "tags": [],
+        "posts": [{
+            "integration": {"id": integration_id},
+            "value": [{"content": text, "image": [{"id": up["id"], "path": media_url}]}],
+            "settings": {"__type": "facebook"},
+        }],
+    }
+    res = _postiz_request(f"{base}/posts", key, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, timeout=30.0)
+    post_id = res[0].get("postId") if isinstance(res, list) and res else (res.get("postId") if isinstance(res, dict) else None)
+    return {"backend": "postiz", "post_id": post_id, "integration_id": integration_id, "media_url": media_url}

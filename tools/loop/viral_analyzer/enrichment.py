@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import html as html_lib
 import json
 from pathlib import Path
 import re
@@ -67,38 +68,104 @@ def _extract_count(value: Any) -> Optional[int]:
     return None
 
 
+_WORD_MULTIPLIERS: Dict[str, int] = {
+    "thousand": 1_000,
+    "nghìn": 1_000,
+    "ngàn": 1_000,
+    "million": 1_000_000,
+    "triệu": 1_000_000,
+    "billion": 1_000_000_000,
+    "tỷ": 1_000_000_000,
+}
+
+
+def _parse_follower_token(raw: str) -> int:
+    text = (raw or "").strip().lower()
+    if not text:
+        return 0
+    for word, mult in _WORD_MULTIPLIERS.items():
+        if word in text:
+            num_m = re.search(r"([0-9]+(?:[.,][0-9]+)*)", text)
+            if num_m:
+                try:
+                    return int(round(float(num_m.group(1).replace(",", ".")) * mult))
+                except ValueError:
+                    pass
+    return normalize.parse_compact_count(raw)
+
+
 def parse_followers_from_html(platform: str, html: str) -> int:
     """Extract follower/subscriber count from raw HTML or rendered page text."""
     if not html:
         return 0
     is_yt = (platform or "").strip().lower() == "youtube"
     if is_yt:
-        m_yt = re.search(
-            r'"metadataParts":\[\{"text":\{"content":"([0-9]+(?:[.,][0-9]+)*\s*[KMB]?)\s+subscribers"',
-            html,
-            re.IGNORECASE,
-        )
-        if m_yt:
-            count = normalize.parse_compact_count(m_yt.group(1))
-            if count > 0:
-                return count
+        for pat in (
+            r'"metadataParts":\[\{"text":\{"content":"([0-9]+(?:[.,][0-9]+)*\s*(?:thousand|million|billion|[KMB])?)\s+subscribers"',
+            r'"accessibilityLabel":"([0-9]+(?:[.,][0-9]+)*\s*(?:thousand|million|billion|[KMB])?)\s+subscribers',
+        ):
+            m_yt = re.search(pat, html, re.IGNORECASE)
+            if m_yt:
+                count = _parse_follower_token(m_yt.group(1))
+                if count > 0:
+                    return count
     m_json = re.search(r'"followerCount"\s*:\s*(\d+)', html)
     if m_json:
         return int(m_json.group(1))
     m = re.search(
-        r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s+(?:subscribers|Followers|followers|người theo dõi|lượt thích|members|thành viên)',
+        r'([0-9]+(?:[.,][0-9]+)*\s*(?:thousand|million|billion|nghìn|ngàn|triệu|tỷ|TR|[KMBN])?)\s+(?:subscribers|Followers|followers|người theo dõi|lượt thích|members|thành viên)',
         html,
         re.IGNORECASE,
     )
-    return normalize.parse_compact_count(m.group(1)) if m else 0
+    return _parse_follower_token(m.group(1)) if m else 0
 
 
-def parse_engagement_from_html(platform: str, html: str) -> Dict[str, int]:
-    """Extract likes, comments, and shares from HTML or inline JSON script blobs."""
-    del platform  # Patterns currently target Facebook inline JSON; extensible per platform.
-    out: Dict[str, int] = {}
+def parse_engagement_from_html(platform: str, html: str) -> Dict[str, Any]:
+    """Extract views, likes, comments, shares, and published_at from item HTML or inline JSON."""
+    out: Dict[str, Any] = {}
     if not html:
         return out
+    plat = (platform or "").strip().lower()
+
+    if plat == "youtube":
+        mv = re.search(r'"viewCount"\s*:\s*"(\d+)"', html)
+        if mv:
+            out["views"] = int(mv.group(1))
+        for pat in (
+            r'like this video along with ([0-9,]+) other',
+            r'"likeCount"\s*:\s*(\d+)',
+        ):
+            ml = re.search(pat, html, re.I)
+            if ml:
+                out["likes"] = int(ml.group(1).replace(",", ""))
+                break
+        for pat in (
+            r'"commentCount"\s*:\s*\{\s*"simpleText"\s*:\s*"([^"]+)"',
+            r'"commentCount"\s*:\s*(\d+)',
+        ):
+            mc = re.search(pat, html)
+            if mc:
+                cv = _extract_count(mc.group(1))
+                if cv is not None:
+                    out["comments"] = cv
+                break
+        mp = re.search(r'"publishDate"\s*:\s*"([^"]+)"', html)
+        if mp:
+            out["published_at"] = mp.group(1)
+        return out
+
+    if plat == "tiktok":
+        for field, key in (
+            ("views", "playCount"),
+            ("likes", "diggCount"),
+            ("comments", "commentCount"),
+            ("shares", "shareCount"),
+        ):
+            m = re.search(rf'"{key}"\s*:\s*(\d+)', html)
+            if m:
+                out[field] = int(m.group(1))
+        return out
+
     for pat in _ENGAGEMENT_PATTERNS["likes"]:
         m = pat.search(html)
         if m:
@@ -116,6 +183,20 @@ def parse_engagement_from_html(platform: str, html: str) -> Dict[str, int]:
             if sv is not None:
                 out["shares"] = sv
             break
+
+    if not out:
+        text = html_lib.unescape(html[:131_072])
+        for field, pat in (
+            ("views", r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s*(?:views|lượt xem)'),
+            ("likes", r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s*(?:reactions|likes|cảm xúc|lượt thích)'),
+            ("comments", r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s*(?:comments|bình luận)'),
+            ("shares", r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s*(?:shares|lượt chia sẻ)'),
+        ):
+            m = re.search(pat, text, re.I)
+            if m:
+                v = _extract_count(m.group(1))
+                if v is not None:
+                    out[field] = v
     return out
 
 
@@ -342,6 +423,30 @@ def fetch_public_html(
     return ""
 
 
+def fetch_item_public_html(item: Dict[str, Any], *, timeout: float = 5.0) -> str:
+    """Fetch public HTML for a single video/reel URL ($0)."""
+    url = str(item.get("url") or item.get("reel_url") or "").strip()
+    if not url or not url.startswith("http"):
+        return ""
+    plat = str(item.get("platform") or platforms.detect_platform(url)).strip().lower()
+    if plat == "facebook":
+        headers = {"User-Agent": "facebookexternalhit/1.1", "Accept-Language": "en-US,en;q=0.9"}
+        read_limit = 262_144
+    else:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+        }
+        read_limit = None if plat == "youtube" else 524_288
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read() if read_limit is None else resp.read(read_limit)
+        return raw.decode("utf-8", errors="ignore")
+    except Exception:
+        return ""
+
+
 def fetch_profile_meta_glasser(
     url: str,
     platform: str = "",
@@ -553,26 +658,56 @@ def stage_html_followers(
 def stage_html_engagement(
     items: List[Dict[str, Any]],
     *,
-    html_fetcher: Callable[[Dict[str, Any]], str],
-    max_workers: int = 4,
+    html_fetcher: Optional[Callable[[Dict[str, Any]], str]] = None,
+    max_workers: int = 6,
 ) -> int:
-    """Stage 1b ($0): Extract likes/comments/shares from item HTML provided by `html_fetcher`."""
-    targets = [it for it in items if isinstance(it, dict) and it.get("url") and int(it.get("likes") or 0) == 0]
+    """Stage 1b ($0): Extract views/likes/comments/shares/published_at from item HTML."""
+    targets = [
+        it for it in items
+        if isinstance(it, dict)
+        and it.get("url")
+        and (
+            int(it.get("views") or 0) == 0
+            or int(it.get("likes") or 0) == 0
+            or (str(it.get("platform") or "").lower() == "youtube" and not it.get("published_at"))
+        )
+    ]
     if not targets:
         return 0
+
+    def _apply(it: Dict[str, Any], html_str: str) -> bool:
+        parsed = parse_engagement_from_html(str(it.get("platform") or ""), html_str)
+        if not parsed:
+            return False
+        changed = False
+        for k in ("views", "likes", "comments", "shares"):
+            if k in parsed and isinstance(parsed[k], int):
+                prev = int(it.get(k) or 0)
+                if parsed[k] > prev:
+                    it[k] = parsed[k]
+                    changed = True
+        if parsed.get("published_at") and not it.get("published_at"):
+            it["published_at"] = parsed["published_at"]
+            if "timestamp_unknown" in it:
+                it["timestamp_unknown"] = False
+            changed = True
+        return changed
+
     updated = 0
-    for it in targets:
-        try:
-            html = html_fetcher(it)
-            parsed = parse_engagement_from_html(str(it.get("platform") or ""), html)
-            if not parsed:
+    if html_fetcher is not None:
+        for it in targets:
+            try:
+                if _apply(it, html_fetcher(it)):
+                    updated += 1
+            except Exception:
                 continue
-            for k in ("likes", "comments", "shares"):
-                if k in parsed:
-                    it[k] = max(int(it.get(k) or 0), parsed[k])
+        return updated
+
+    with ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(targets)))) as pool:
+        html_list = list(pool.map(fetch_item_public_html, targets))
+    for it, html_str in zip(targets, html_list):
+        if html_str and _apply(it, html_str):
             updated += 1
-        except Exception:
-            continue
     return updated
 
 
@@ -814,7 +949,7 @@ def enrich_creators(
 def enrich_items(
     items: List[Dict[str, Any]],
     *,
-    stages: Sequence[str] = ("cache", "html", "glasser_profile", "glasser_metrics"),
+    stages: Sequence[str] = ("cache", "html", "html_engagement", "glasser_profile", "glasser_metrics"),
     html_fetcher: Optional[Callable[[str, str], str]] = None,
     engagement_html_fetcher: Optional[Callable[[Dict[str, Any]], str]] = None,
     dom_fetcher: Optional[Callable[[str, str, set[str]], Tuple[str, Sequence[Dict[str, Any]]]]] = None,
@@ -859,7 +994,7 @@ def enrich_items(
             resolved_followers.update(
                 stage_dom_profile_reels(candidates, dom_fetcher=dom_fetcher, cache_dir=cache_dir)
             )
-        elif stage == "html_engagement" and engagement_html_fetcher is not None:
+        elif stage == "html_engagement":
             stage_html_engagement(candidates, html_fetcher=engagement_html_fetcher, max_workers=max_workers)
         elif stage == "glasser_profile":
             resolved_followers.update(

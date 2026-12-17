@@ -11,6 +11,7 @@ from loop.viral_analyzer.cache import default_runs_root
 
 DEFAULT_PLATFORMS: Tuple[str, ...] = ("youtube", "google", "tiktok")
 SUPPORTED_PLATFORMS: Tuple[str, ...] = ("youtube", "google", "tiktok", "instagram", "facebook")
+DEFAULT_MIN_VIEWS = 100_000
 
 GEO_PRESETS: Dict[str, Dict[str, Any]] = {
     "global": {
@@ -195,6 +196,7 @@ class CelebrityResearchConfig:
     strict_date: bool = False
     include_profiles: bool = True
     enrich: bool = True
+    min_views: int = DEFAULT_MIN_VIEWS
     max_queries_per_celebrity: int = 2
     runs_dir: Path = field(default_factory=lambda: default_runs_root() / "celebrity_research")
     output_path: Path = Path("local/research_db/celebrity_research/latest.json")

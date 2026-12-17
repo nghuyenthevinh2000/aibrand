@@ -255,6 +255,42 @@ def validate_template(tmpl: Dict[str, Any]) -> List[str]:
     return errors
 
 
+def validate_video_bundle(final_dir: Path, page: Dict[str, Any]) -> List[str]:
+    """Verify a video bundle's final.mp4, template.json, and caption.md match the target page."""
+    errors: List[str] = []
+    final_dir = Path(final_dir)
+    if not (final_dir / "final.mp4").is_file():
+        errors.append(f"Missing final.mp4 in {final_dir}")
+
+    page_id = str(page.get("page_id") or "").strip().lower()
+    expected_base = str(page.get("base_template") or "").strip()
+
+    tmpl_path = final_dir / "template.json"
+    if tmpl_path.is_file():
+        try:
+            tmpl = json.loads(tmpl_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            errors.append(f"Invalid template.json in {final_dir}: {exc}")
+            tmpl = {}
+        if isinstance(tmpl, dict):
+            t_name = str(tmpl.get("name") or "").strip().lower()
+            if t_name and page_id and t_name != page_id:
+                errors.append(f"template.json name {t_name!r} does not match target page {page_id!r}")
+            t_base = str(tmpl.get("base_template") or "").strip()
+            if t_base and expected_base and t_base != expected_base:
+                errors.append(f"template.json base_template {t_base!r} != page base_template {expected_base!r}")
+
+    cap_path = final_dir / "caption.md"
+    if cap_path.is_file():
+        for raw in cap_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            m = re.match(r"^\s*-\s*Page\s*:\s*(.+)$", raw, re.I)
+            if m and page_id:
+                cap_page = m.group(1).strip().split()[0].lower()
+                if cap_page != page_id:
+                    errors.append(f"caption.md Page {cap_page!r} does not match target page {page_id!r}")
+    return errors
+
+
 def _resolve_template_path(workspace: Path, page: Dict[str, Any]) -> Path:
     raw = str(page.get("template_path") or "").strip()
     if raw:
@@ -326,7 +362,11 @@ def _normalize_page_record(
         "strategy_summary": str(raw.get("strategy_summary") or "").strip(),
         "outlier_content_line": str(raw.get("outlier_content_line") or raw.get("content_strategy") or raw.get("topic") or default_topic).strip(),
         "research_tools": list(raw.get("research_tools") or ()),
-        "gdrive_folder_id": str(raw.get("gdrive_folder_id") or "").strip(),
+        "gdrive_folder_id": (
+            ""
+            if str(raw.get("gdrive_folder_id") or "").strip().upper().startswith("REPLACE_WITH_")
+            else str(raw.get("gdrive_folder_id") or "").strip()
+        ),
         "gdrive_path": str(raw.get("gdrive_path") or "").strip(),
         "gsheet_id": str(raw.get("gsheet_id") or "").strip(),
         "buffer_channel_id": str(raw.get("buffer_channel_id") or "").strip(),

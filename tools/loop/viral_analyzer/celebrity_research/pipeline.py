@@ -255,8 +255,10 @@ def run_celebrity_research(
                 "views": views,
                 "likes": int(raw.get("likes") or 0),
                 "comments": int(raw.get("comments") or 0),
+                "shares": int(raw.get("shares") or 0),
                 "author_name": str(raw.get("author_name") or ""),
                 "author_url": str(raw.get("author_url") or ""),
+                "author_followers": int(raw.get("author_followers") or 0) or None,
                 "thumbnail_url": str(raw.get("thumbnail_url") or ""),
                 "source": str(raw.get("source") or "search"),
                 "matched_query": str(raw.get("matched_query") or ""),
@@ -287,7 +289,7 @@ def run_celebrity_research(
         enrich_stages = (
             ("cache", "glasser_profile", "glasser_metrics")
             if glasser_fn is not None
-            else ("cache", "html", "glasser_profile", "glasser_metrics")
+            else ("cache", "html", "html_engagement", "glasser_profile", "glasser_metrics")
         )
         enrichment.enrich_items(
             all_activities,
@@ -297,6 +299,10 @@ def run_celebrity_research(
             max_workers=pool_workers,
         )
         for item in all_activities:
+            if item.get("age_hours") is None and item.get("published_at"):
+                dt_enriched = _parse_activity_dt({"creation_time": item["published_at"]}, ref_now)
+                if dt_enriched is not None:
+                    item["age_hours"] = round(max(0.0, (ref_now - dt_enriched).total_seconds() / 3600.0), 2)
             item["score"] = score_activity(
                 int(item.get("views") or 0),
                 item.get("age_hours"),
@@ -307,6 +313,13 @@ def run_celebrity_research(
             cs["activities"].sort(
                 key=lambda x: (-x["score"], x["age_hours"] if x["age_hours"] is not None else 1e9, -x["views"])
             )
+
+    if cfg.min_views > 0:
+        min_v = int(cfg.min_views)
+        all_activities = [a for a in all_activities if int(a.get("views") or 0) >= min_v]
+        for cs in celeb_summaries:
+            cs["activities"] = [a for a in cs["activities"] if int(a.get("views") or 0) >= min_v]
+            cs["activity_count"] = len(cs["activities"])
 
     all_activities.sort(
         key=lambda x: (-x["score"], x["age_hours"] if x["age_hours"] is not None else 1e9, -x["views"])
@@ -353,6 +366,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-profiles", action="store_true", help="Skip official profile_urls crawl.")
     parser.add_argument("--no-enrich", action="store_true", help="Skip multi-stage enrichment.")
     parser.add_argument(
+        "--min-views",
+        type=int,
+        default=config.DEFAULT_MIN_VIEWS,
+        help="Minimum views threshold after enrichment (default: 100000; 0 to disable).",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=Path("local/research_db/celebrity_research/latest.json"),
@@ -394,6 +413,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         strict_date=bool(args.strict_date),
         include_profiles=not bool(args.no_profiles),
         enrich=not bool(args.no_enrich),
+        min_views=max(0, int(args.min_views)),
         output_path=args.output,
     )
 

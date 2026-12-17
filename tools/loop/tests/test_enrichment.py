@@ -36,6 +36,10 @@ class TestEnrichment(unittest.TestCase):
     def test_pure_extractors(self) -> None:
         yt_html = '{"metadataParts":[{"text":{"content":"1.25M subscribers"}}]}'
         self.assertEqual(enrichment.parse_followers_from_html("youtube", yt_html), 1_250_000)
+        yt_a11y = '{"accessibilityLabel":"246 thousand subscribers, 860 videos"}'
+        self.assertEqual(enrichment.parse_followers_from_html("youtube", yt_a11y), 246_000)
+        yt_mil = '{"accessibilityLabel":"1.25 million subscribers"}'
+        self.assertEqual(enrichment.parse_followers_from_html("youtube", yt_mil), 1_250_000)
 
         fb_html = '<span>45.2K người theo dõi</span>'
         self.assertEqual(enrichment.parse_followers_from_html("facebook", fb_html), 45_200)
@@ -47,6 +51,21 @@ class TestEnrichment(unittest.TestCase):
         self.assertEqual(
             enrichment.parse_engagement_from_html("facebook", eng_blob),
             {"likes": 320, "comments": 41, "shares": 1500},
+        )
+        fb_og = '<meta property="og:title" content="36K l&#x1b0;&#x1ee3;t xem &#xb7; 166 c&#x1ea3;m x&#xfa;c | Clip" />'
+        self.assertEqual(
+            enrichment.parse_engagement_from_html("facebook", fb_og),
+            {"views": 36_000, "likes": 166},
+        )
+        yt_watch = '"viewCount":"12252210","publishDate":"2025-11-30T05:25:06-08:00","label":"like this video along with 302,780 other people"'
+        self.assertEqual(
+            enrichment.parse_engagement_from_html("youtube", yt_watch),
+            {"views": 12_252_210, "likes": 302_780, "published_at": "2025-11-30T05:25:06-08:00"},
+        )
+        tt_vid = '{"playCount":218,"diggCount":2,"commentCount":1,"shareCount":4}'
+        self.assertEqual(
+            enrichment.parse_engagement_from_html("tiktok", tt_vid),
+            {"views": 218, "likes": 2, "comments": 1, "shares": 4},
         )
 
         self.assertEqual(

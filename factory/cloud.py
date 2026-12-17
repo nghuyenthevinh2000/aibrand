@@ -115,6 +115,14 @@ def find_rclone() -> Optional[str]:
     return shutil.which("rclone")
 
 
+def _clean_folder_id(value: str) -> str:
+    """Return stripped Drive folder ID, ignoring template placeholders like REPLACE_WITH_*."""
+    cleaned = str(value or "").strip()
+    if not cleaned or cleaned.upper().startswith("REPLACE_WITH_") or (cleaned.startswith("<") and cleaned.endswith(">")):
+        return ""
+    return cleaned
+
+
 def build_rclone_upload_cmd(
     final_dir: Path,
     *,
@@ -133,6 +141,8 @@ def build_rclone_upload_cmd(
     """Build a fast rclone copy command for one <page>/<slug> video bundle."""
     rclone_bin = find_rclone() or "rclone"
     rem = remote if remote.endswith(":") else f"{remote}:"
+    page_folder_id = _clean_folder_id(page_folder_id)
+    root_folder_id = _clean_folder_id(root_folder_id)
     extra_flags: List[str] = []
 
     if page_gdrive_path:
@@ -178,6 +188,7 @@ def build_rclone_batch_sync_cmd(
     """Build a one-shot parallel rclone copy command syncing all pages/*/videos/* bundles."""
     rclone_bin = find_rclone() or "rclone"
     rem = remote if remote.endswith(":") else f"{remote}:"
+    root_folder_id = _clean_folder_id(root_folder_id)
     extra_flags: List[str] = []
 
     if root_folder_id:

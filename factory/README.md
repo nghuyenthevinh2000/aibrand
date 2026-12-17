@@ -26,7 +26,7 @@ local/factory/
 python3 -m factory init \
   --gsheet-id "<SPREADSHEET_ID>" \
   --gdrive-root "<GDRIVE_ROOT_FOLDER_ID>" \
-  --from-inflow local/inflow_research/channels.json
+  --from-inflow local/research_db/inflow_research/channels.json
 
 # 2. Bulk-import 100 pages from JSON or CSV
 python3 -m factory page import factory/pages.example.json

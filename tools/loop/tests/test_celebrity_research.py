@@ -212,16 +212,27 @@ class TestCelebrityResearch(unittest.TestCase):
             self.assertTrue(out_path.exists())
             written = json.loads(out_path.read_text(encoding="utf-8"))
             self.assertEqual(written["summary"]["celebrities"], 2)
-            # Old (3 weeks) and undated (strict_date=True) dropped; duplicate vidNew11111 deduped.
-            self.assertEqual(written["summary"]["activities"], 3)
+            # Default min_views=100_000 drops 42k vidVi444444, old (3 weeks), and undated; dedupes vidNew11111.
+            self.assertEqual(written["summary"]["activities"], 2)
             urls = [a["url"] for a in res["activities"]]
             self.assertIn("https://www.youtube.com/watch?v=vidProf9999", urls)
             self.assertIn("https://www.youtube.com/watch?v=vidNew11111", urls)
-            self.assertIn("https://www.youtube.com/watch?v=vidVi444444", urls)
+            self.assertNotIn("https://www.youtube.com/watch?v=vidVi444444", urls)
             self.assertNotIn("https://www.youtube.com/watch?v=vidOld22222", urls)
             # Official 1h-old announcement ranks first
             self.assertEqual(res["activities"][0]["url"], "https://www.youtube.com/watch?v=vidProf9999")
             self.assertEqual(res["activities"][0]["activity_type"], "announcement")
+
+            # min_views=0 disables the threshold and includes the 42k Vietnamese video
+            cfg.min_views = 0
+            res_all = run_celebrity_research(
+                cfg,
+                glasser_fn=fake_glasser,
+                profile_fetch_fn=fake_profile_fetch,
+                now=ref_now,
+            )
+            self.assertEqual(res_all["summary"]["activities"], 3)
+            self.assertIn("https://www.youtube.com/watch?v=vidVi444444", [a["url"] for a in res_all["activities"]])
 
     def test_cli_dry_run_and_example_config(self) -> None:
         example_path = CELEB_DIR / "celebrities.example.json"

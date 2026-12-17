@@ -39,6 +39,7 @@ from factory.registry import (
     set_dotted_key,
     upsert_page,
     validate_template,
+    validate_video_bundle,
 )
 from factory.research import (
     RESEARCH_SHEET_HEADERS,
@@ -173,6 +174,23 @@ def run_check() -> int:
         )
         assert "--drive-root-folder-id" in up_cmd and "gdrive_folder_001" in up_cmd
         assert "/final.mp4" in up_cmd and "--dry-run" in up_cmd
+        ph_cmd = build_rclone_upload_cmd(
+            page_videos_dir(ws, "page_001") / "sample-slug",
+            page_id="page_001",
+            slug="sample-slug",
+            page_folder_id="REPLACE_WITH_PAGE_1_GDRIVE_FOLDER_ID",
+            dry_run=True,
+        )
+        assert "--drive-root-folder-id" not in ph_cmd
+
+        # 5b. Verify bundle brand guard rejects cross-page mixups.
+        sample_dir = page_videos_dir(ws, "page_001") / "sample-slug"
+        sample_dir.mkdir(parents=True, exist_ok=True)
+        (sample_dir / "final.mp4").write_bytes(b"mp4")
+        (sample_dir / "template.json").write_text(json.dumps({"name": "page_001", "base_template": "nas-daily-review"}), encoding="utf-8")
+        (sample_dir / "caption.md").write_text("- Page: page_001\n", encoding="utf-8")
+        assert not validate_video_bundle(sample_dir, pages[0])
+        assert validate_video_bundle(sample_dir, pages[1]), "Expected mismatch for wrong page_id"
 
         batch_cmd = build_rclone_batch_sync_cmd(ws / "pages", root_folder_id="drive_root_123", dry_run=True)
         assert "--fast-list" in batch_cmd and "16" in batch_cmd and "64M" in batch_cmd
@@ -456,7 +474,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 1
         page = pages[args.page_id]
         folder_id = str(page.get("gdrive_folder_id") or "").strip()
+        if folder_id.upper().startswith("REPLACE_WITH_"):
+            folder_id = ""
         final_dir = page_videos_dir(ws, args.page_id) / args.slug
+        bundle_errs = validate_video_bundle(final_dir, page)
+        if bundle_errs:
+            for err in bundle_errs:
+                print(f"Brand/bundle error: {err}", file=sys.stderr)
+            return 1
 
         if backend == "rclone" and find_rclone():
             _print_json(rclone_upload_video_bundle(

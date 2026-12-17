@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from factory import atomic_write_json, ensure_tools_on_path
+from factory import REPO_ROOT, atomic_write_json, ensure_tools_on_path
 from factory.cloud import sync_rows_to_gsheet
 from factory.registry import (
     load_pages,
@@ -15,6 +15,66 @@ from factory.registry import (
     page_research_dir,
     pages_to_channel_specs,
 )
+
+CONTENT_STRATEGIES: Dict[str, Dict[str, Any]] = {
+    "clipping": {
+        "label": "Clipping (Viral & Famous People)",
+        "summary": "Clip breakout moments from podcasts and interviews with famous people (founders, celebrities, experts).",
+        "recommended_tools": ["celebrity_research", "outlier_research", "inflow_research"],
+        "inflow_min_views": 100_000,
+        "inflow_max_followers": 50_000,
+        "outlier_max_age_days": 30,
+        "focus": "viral people, interviews, high-heat comment threads",
+    },
+    "ai_teaching": {
+        "label": "AI Teaching (Practical & Beginner-Friendly)",
+        "summary": "Teach practical, beginner-friendly AI skills and everyday tools in Vietnamese.",
+        "recommended_tools": ["outlier_research", "inflow_research"],
+        "inflow_min_views": 50_000,
+        "inflow_max_followers": 100_000,
+        "outlier_max_age_days": 30,
+        "focus": "practical AI tutorials, beginner workflows, VN tools",
+    },
+}
+
+
+def resolve_page_strategy(page: Dict[str, Any]) -> Dict[str, Any]:
+    """Resolve a page's content strategy preset merged with page-level overrides."""
+    pid = str(page.get("page_id") or "")
+    strategy_key = str(page.get("content_strategy") or page.get("strategy") or page.get("topic") or "default").strip() or "default"
+    preset = CONTENT_STRATEGIES.get(strategy_key, {})
+    return {
+        "content_strategy": strategy_key,
+        "label": str(preset.get("label") or strategy_key),
+        "summary": str(page.get("strategy_summary") or preset.get("summary") or "").strip(),
+        "inflow_channel_id": str(page.get("inflow_channel_id") or pid),
+        "inflow_topic": str(page.get("inflow_topic") or page.get("topic") or strategy_key),
+        "outlier_content_line": str(page.get("outlier_content_line") or strategy_key),
+        "recommended_tools": list(page.get("research_tools") or preset.get("recommended_tools") or ["inflow_research", "outlier_research"]),
+        "inflow_min_views": int(page.get("inflow_min_views") if page.get("inflow_min_views") is not None else preset.get("inflow_min_views", 0)),
+        "inflow_max_followers": page.get("inflow_max_followers") if page.get("inflow_max_followers") is not None else preset.get("inflow_max_followers"),
+        "outlier_max_age_days": int(page.get("outlier_max_age_days") if page.get("outlier_max_age_days") is not None else preset.get("outlier_max_age_days", 30)),
+        "focus": str(page.get("focus") or preset.get("focus") or "").strip(),
+    }
+
+
+def load_page_strategies(repo_root: Path = REPO_ROOT) -> List[Dict[str, Any]]:
+    """Load pages from `local/research_db/pages.json` (or `local/factory/pages.json`) with resolved strategies."""
+    candidates = [
+        Path(repo_root) / "local" / "research_db" / "pages.json",
+        Path(repo_root) / "local" / "factory" / "pages.json",
+    ]
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        pages = raw.get("pages") if isinstance(raw, dict) else raw
+        if isinstance(pages, list):
+            return [{**p, "resolved_strategy": resolve_page_strategy(p)} for p in pages if isinstance(p, dict)]
+    return []
 
 RESEARCH_SHEET_HEADERS = [
     "run_at",
@@ -121,11 +181,14 @@ def extract_page_research(report: Dict[str, Any], pages: Sequence[Dict[str, Any]
                 seen_vids.add(vid)
             reels.append(r)
 
+        strategy = resolve_page_strategy(page)
         out[pid] = {
             "run_at": run_at,
             "page_id": pid,
             "page_name": page.get("name") or pid,
             "topic": topic,
+            "content_strategy": strategy["content_strategy"],
+            "strategy": strategy,
             "platform": page.get("platform") or "facebook",
             "status": ch_info.get("status") or ("ok" if reels else "no_data"),
             "reel_count": int(ch_info.get("reel_count") or len(reels)),
@@ -237,9 +300,11 @@ def run_batch_research(
     sync_gsheet: bool = True,
     gsheet_id: Optional[str] = None,
     gsheet_tab: Optional[str] = None,
+    run_outliers: bool = False,
+    creators_db: Optional[Path] = None,
     collector_fn: Optional[Callable[..., Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Run inflow_research across managed pages, save per-page JSONs, and sync to Google Sheets."""
+    """Run inflow_research (and optional strategy-guided outlier_research) across managed pages."""
     ws = Path(workspace)
     cfg = load_workspace_config(ws)
     pages = load_pages(ws, page_ids=page_ids, topics=topics)
@@ -304,12 +369,25 @@ def run_batch_research(
     if sync_gsheet:
         sheet_sync = _sync_grouped_sheets(per_page, pages_by_id, target_sheet, target_tab)
 
+    strategies = {p["page_id"]: resolve_page_strategy(p) for p in pages}
+    outlier_summary: Optional[Dict[str, Any]] = None
+    if run_outliers:
+        from loop.viral_analyzer.outlier_research.pipeline import DEFAULT_CREATORS_DB, run_creators_outlier_analysis
+        db_file = Path(creators_db) if creators_db else (REPO_ROOT / DEFAULT_CREATORS_DB)
+        if db_file.is_file():
+            lines = sorted({s["outlier_content_line"] for s in strategies.values() if s.get("outlier_content_line")})
+            max_age = max((int(s.get("outlier_max_age_days") or 30) for s in strategies.values()), default=30)
+            rep = run_creators_outlier_analysis(db_path=db_file, content_lines=lines or None, max_age_days=max_age)
+            outlier_summary = rep.get("stats")
+
     return {
         "workspace": str(ws),
         "pages_processed": len(pages),
         "total_reels": combined.get("total_reels", 0),
         "matched_count": combined.get("matched_count", 0),
         "latest_json": str(ws / "research" / "latest.json"),
+        "strategies": strategies,
+        "outlier_summary": outlier_summary,
         "sheet_sync": sheet_sync,
     }
 

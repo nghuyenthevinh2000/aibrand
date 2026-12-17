@@ -128,6 +128,7 @@ def normalize_effects_stack(cfg: dict) -> list[dict]:
                 "type": "subtitles",
                 "alignment_json": cfg["alignment_json"],
                 "clause_bounds": cfg.get("clause_bounds"),
+                "subtitle_replacements": cfg.get("subtitle_replacements"),
                 "badges": badges,
                 "hook_banner": cfg.get("hook_banner"),
                 "hook_card": hook_card if hook_card_active else None,
@@ -165,11 +166,15 @@ def build_filtergraph(
     in_video = resolve_path(cfg["input_video"], base_dir)
     sfx_dir = resolve_path(cfg.get("sfx_dir", DEFAULT_SFX_DIR), base_dir)
 
+    outro = cfg.get("outro_poster")
+    outro_enabled = isinstance(outro, dict) and bool(outro.get("image")) and bool(outro.get("enabled", True))
+    outro_dur = float(outro.get("duration", 3.5)) if outro_enabled else 0.0
+
     ctx = RenderContext(
         width=w,
         height=h,
         fps=fps,
-        duration=dur,
+        duration=dur + outro_dur,
         has_audio=bool(info.get("has_audio", True)),
         base_dir=base_dir,
         work_dir=work_dir,
@@ -196,6 +201,18 @@ def build_filtergraph(
         if handler is None:
             raise ValueError(f"Unknown effect type {eff_type!r}. Valid types: {', '.join(sorted(EFFECT_REGISTRY))}")
         handler(eff, ctx)
+
+    if outro_enabled:
+        outro_idx = ctx.add_input([
+            "-loop", "1", "-t", f"{outro_dur:.3f}", "-framerate", str(fps),
+            "-i", str(resolve_path(outro["image"], base_dir)),
+        ])
+        ctx.v_filters.append(
+            f"[{outro_idx}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps={fps},format=yuv420p,setsar=1,settb=AVTB[v_outro]"
+        )
+        ctx.v_filters.append(f"{ctx.cur_v}format=yuv420p,setsar=1,settb=AVTB[v_pre_outro]")
+        ctx.v_filters.append("[v_pre_outro][v_outro]concat=n=2:v=1:a=0[v_with_outro]")
+        ctx.cur_v = "[v_with_outro]"
 
     ctx.v_filters.append(f"{ctx.cur_v}null[vout]")
     full_a_filter = finalize_audio_graph(ctx, loudnorm=bool(cfg.get("loudnorm", True)))
@@ -318,6 +335,13 @@ def self_test() -> None:
     assert is_effect_enabled(test_cfg, "bgm", True) is True
     assert is_effect_enabled(test_cfg, "hook_card", True) is False
     assert is_effect_enabled(test_cfg, "color_grade", True) is False
+
+    from tools.video_engine.edit.effects.subtitles import apply_word_replacements
+    replaced = apply_word_replacements(
+        [{"word": "khổ", "start": 0.0, "end": 0.2}, {"word": "bảy", "start": 0.2, "end": 0.4}, {"word": "mươi", "start": 0.4, "end": 0.6}, {"word": "chín,", "start": 0.6, "end": 0.8}],
+        [{"match": "bảy mươi chín", "replace": "79"}],
+    )
+    assert [w["word"] for w in replaced] == ["khổ", "79,"], f"Unexpected replacement: {replaced}"
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)

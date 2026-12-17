@@ -14,8 +14,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 DRIVE_ID_RE = re.compile(r"\b([A-Za-z0-9_-]{15,})\b")
 
 
-def _run_cli(cmd: Sequence[str]) -> Tuple[Any, str]:
-    proc = subprocess.run(list(cmd), capture_output=True, text=True)
+def _run_cli(cmd: Sequence[str], *, env: Optional[Dict[str, str]] = None) -> Tuple[Any, str]:
+    proc = subprocess.run(list(cmd), capture_output=True, text=True, env=env)
     stdout = (proc.stdout or "").strip()
     stderr = (proc.stderr or "").strip()
     if proc.returncode != 0:
@@ -81,7 +81,7 @@ def upload_video_bundle(page_folder_id: str, slug: str, final_dir: Path) -> Dict
         if not fpath.exists():
             continue
         cmd = ["gdrive", "mutate", "upload", str(fpath), "--parent", slug_folder_id, "--json"]
-        payload, raw = _run_cli(cmd)
+        payload, raw = _run_cli(cmd, env=_buffer_env())
         uploaded[fname] = _extract_id(payload, raw) or "uploaded"
 
     if not uploaded:
@@ -324,3 +324,135 @@ def sync_rows_to_gsheet(
         appended += len(chunk)
 
     return {"spreadsheet_id": spreadsheet_id, "tab": tab, "appended_rows": appended}
+
+
+def find_buffer() -> Optional[str]:
+    """Resolve the `@bufferapp/cli` binary (`buffer`)."""
+    return shutil.which("buffer")
+
+
+def _buffer_env() -> Dict[str, str]:
+    """Build subprocess env with BUFFER_API_KEY loaded from local .env files if unset."""
+    env = os.environ.copy()
+    if env.get("BUFFER_API_KEY"):
+        return env
+    repo_root = Path(__file__).resolve().parents[1]
+    for env_path in (repo_root / ".env", repo_root / "local" / "deployment-service" / ".env"):
+        if not env_path.exists():
+            continue
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if s.startswith("BUFFER_API_KEY=") and not s.startswith("#"):
+                val = s.split("=", 1)[1].strip().strip("'\"")
+                if val:
+                    env["BUFFER_API_KEY"] = val
+                    return env
+    return env
+
+
+def buffer_channels_list(*, organization_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """List connected Buffer channels via `buffer channels list --output json`."""
+    buf = find_buffer() or "buffer"
+    env = _buffer_env()
+    org_ids = [organization_id] if organization_id else []
+    if not org_ids:
+        acct, _ = _run_cli([buf, "account", "--fields", "organizations.{id,name}", "--output", "json"], env=env)
+        if isinstance(acct, dict):
+            org_ids = [str(o["id"]) for o in (acct.get("organizations") or []) if isinstance(o, dict) and o.get("id")]
+
+    channels: List[Dict[str, Any]] = []
+    for org_id in org_ids:
+        payload, _ = _run_cli(
+            [buf, "channels", "list", "--organization-id", org_id, "--fields", "id,service,name,displayName", "--output", "json"],
+            env=env,
+        )
+        items = payload.get("items") if isinstance(payload, dict) else payload
+        if isinstance(items, list):
+            channels.extend(x for x in items if isinstance(x, dict))
+    return channels
+
+
+def resolve_buffer_channel_id(page: Dict[str, Any]) -> str:
+    """Resolve Buffer channelId from page config or by matching connected Buffer channels."""
+    explicit = str(page.get("buffer_channel_id") or "").strip()
+    if explicit:
+        return explicit
+
+    platform = str(page.get("platform") or "tiktok").strip().lower()
+    handle = str(page.get("handle") or page.get("name") or page.get("page_id") or "").strip().lstrip("@").lower()
+    channels = [c for c in buffer_channels_list() if str(c.get("service") or "").strip().lower() == platform]
+    for ch in channels:
+        names = {
+            str(ch.get("name") or "").strip().lstrip("@").lower(),
+            str(ch.get("displayName") or "").strip().lstrip("@").lower(),
+        }
+        if handle and handle in names:
+            return str(ch["id"])
+    if len(channels) == 1:
+        return str(channels[0]["id"])
+    raise RuntimeError(
+        f"Could not auto-resolve Buffer channel for {page.get('page_id')!r} ({platform}). "
+        "Run `buffer channels list` and pass `--channel-id` or set `buffer_channel_id` on the page."
+    )
+
+
+def build_buffer_post_cmd(
+    channel_id: str,
+    video_path: Path,
+    *,
+    text: str = "",
+    mode: str = "addToQueue",
+    due_at: Optional[str] = None,
+    draft: bool = False,
+    dry_run: bool = False,
+) -> List[str]:
+    """Build `buffer posts create` command for a local video post."""
+    payload: Dict[str, Any] = {
+        "channelId": channel_id,
+        "schedulingType": "automatic",
+        "mode": mode,
+        "text": text,
+        "assets": [{"video": {"url": str(Path(video_path).resolve())}}],
+    }
+    if due_at:
+        payload["dueAt"] = due_at
+    if draft:
+        payload["saveToDraft"] = True
+
+    cmd = [find_buffer() or "buffer", "posts", "create", "--json", json.dumps(payload, ensure_ascii=False), "--output", "json"]
+    if dry_run:
+        cmd.append("--dry-run")
+    return cmd
+
+
+def publish_video_to_buffer(
+    channel_id: str,
+    final_dir: Path,
+    *,
+    text: Optional[str] = None,
+    mode: str = "addToQueue",
+    due_at: Optional[str] = None,
+    draft: bool = False,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Upload final.mp4 + caption.md from <final_dir> and create a Buffer post."""
+    final_dir = Path(final_dir)
+    video_path = final_dir / "final.mp4"
+    if not video_path.exists():
+        raise FileNotFoundError(f"Missing final.mp4 in {final_dir}")
+
+    if text is None:
+        cap_path = final_dir / "caption.md"
+        text = cap_path.read_text(encoding="utf-8").strip() if cap_path.exists() else ""
+
+    cmd = build_buffer_post_cmd(
+        channel_id,
+        video_path,
+        text=text,
+        mode=mode,
+        due_at=due_at,
+        draft=draft,
+        dry_run=dry_run,
+    )
+    payload, raw = _run_cli(cmd, env=_buffer_env())
+    return {"channel_id": channel_id, "video": str(video_path), "dry_run": dry_run, "response": payload or raw}

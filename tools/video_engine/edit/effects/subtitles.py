@@ -72,6 +72,35 @@ def extract_words_from_alignment(align_path: Path, clause_bounds: list[list[floa
     return mapped
 
 
+def apply_word_replacements(words: list[dict], replacements: list[dict]) -> list[dict]:
+    """Replace spoken multi-word sequences (e.g. spelled-out numbers) with exact display tokens."""
+    rules = [
+        ([t.lower() for t in str(r["match"]).split()], str(r["replace"]))
+        for r in replacements
+        if r.get("match") and r.get("replace") is not None
+    ]
+    out: list[dict] = []
+    i = 0
+    while i < len(words):
+        matched = False
+        for tokens, repl in rules:
+            n = len(tokens)
+            if i + n > len(words):
+                continue
+            window = [words[i + j]["word"].rstrip(",.!?;:").lower() for j in range(n)]
+            if window == tokens:
+                last_w = words[i + n - 1]["word"]
+                punct = last_w[len(last_w.rstrip(",.!?;:")):]
+                out.append({"word": repl + punct, "start": words[i]["start"], "end": words[i + n - 1]["end"]})
+                i += n
+                matched = True
+                break
+        if not matched:
+            out.append(words[i])
+            i += 1
+    return out
+
+
 def group_words_into_chunks(words: list[dict], max_words: int = 4, max_gap: float = 0.45) -> list[list[dict]]:
     """Group sequential aligned words into readable 2-4 word kinetic caption chunks."""
     chunks = []
@@ -319,6 +348,8 @@ def apply_subtitles(cfg: dict, ctx) -> None:
             cand_cb = align_path.parent / "clause_bounds.json"
             clause_bounds = json.loads(cand_cb.read_text(encoding="utf-8")) if cand_cb.exists() else None
         words = extract_words_from_alignment(align_path, clause_bounds)
+        if cfg.get("subtitle_replacements"):
+            words = apply_word_replacements(words, cfg["subtitle_replacements"])
         chunks = group_words_into_chunks(words)
         print(f"  [Captions] Extracted {len(words)} aligned words into {len(chunks)} kinetic chunks")
         build_ass_subtitles(

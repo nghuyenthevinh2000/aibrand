@@ -322,9 +322,14 @@ def _normalize_page_record(
         "follow_pages": follow_pages,
         "base_template": base_template,
         "template_path": tmpl_rel,
+        "content_strategy": str(raw.get("content_strategy") or raw.get("strategy") or raw.get("topic") or default_topic).strip() or "default",
+        "strategy_summary": str(raw.get("strategy_summary") or "").strip(),
+        "outlier_content_line": str(raw.get("outlier_content_line") or raw.get("content_strategy") or raw.get("topic") or default_topic).strip(),
+        "research_tools": list(raw.get("research_tools") or ()),
         "gdrive_folder_id": str(raw.get("gdrive_folder_id") or "").strip(),
         "gdrive_path": str(raw.get("gdrive_path") or "").strip(),
         "gsheet_id": str(raw.get("gsheet_id") or "").strip(),
+        "buffer_channel_id": str(raw.get("buffer_channel_id") or "").strip(),
     }
 
 

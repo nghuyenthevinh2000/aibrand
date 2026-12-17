@@ -45,21 +45,39 @@ if str(SCRIPT_DIR) not in sys.path:
 from match_lighting import PROJECT_DIR, compute_ml_scene_luts, resolve_persona_config
 
 
+def _ensure_mediapipe():
+    """Import mediapipe, attempting a one-time uv pip install if missing."""
+    global mp
+    if mp is not None:
+        return mp
+    try:
+        subprocess.run(["uv", "pip", "install", "--python", sys.executable, "mediapipe"], check=True)
+        import mediapipe as _mp
+        mp = _mp
+    except Exception:
+        pass
+    return mp
+
+
 def extract_scene_lip_signal(
     video_path: Path,
     model_path: Path,
 ) -> tuple[np.ndarray, np.ndarray, float, int]:
     """Extract per-frame jawOpen blendshape and inner-lip MAR using MediaPipe FaceLandmarker."""
+    cap = cv2.VideoCapture(str(video_path))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
+    frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    if _ensure_mediapipe() is None:
+        cap.release()
+        # ponytail: fallback to audio-RMS alignment when mediapipe install fails
+        return np.zeros(frame_count), np.zeros(frame_count), fps, frame_count
+
     options = mp.tasks.vision.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(model_path)),
         running_mode=mp.tasks.vision.RunningMode.VIDEO,
         output_face_blendshapes=True,
         num_faces=1,
     )
-
-    cap = cv2.VideoCapture(str(video_path))
-    fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
-    frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     jaws, mars = [], []
 
     with mp.tasks.vision.FaceLandmarker.create_from_options(options) as landmarker:
@@ -183,27 +201,31 @@ def compute_ml_lip_synced_bounds(
     cum_offset = 0.0
 
     for s_idx, (scene, video_path) in enumerate(zip(cfg["scenes"], scene_videos)):
-        raw_text = " ".join(c["text"] if isinstance(c, dict) else c for c in scene["clauses"])
-        phrases = [p.strip() for p in re.findall(r"[^,;:.!?]+[,;:.!?]?", raw_text) if p.strip()]
+        phrases = [
+            (c["text"] if isinstance(c, dict) else str(c)).strip()
+            for c in scene["clauses"]
+            if (c["text"] if isinstance(c, dict) else str(c)).strip()
+        ]
 
         jaws, _, fps, frame_count = extract_scene_lip_signal(video_path, model_path)
         scene_dur = frame_count / fps
         bursts = detect_scene_utterance_bursts(video_path, len(phrases), burst_rms_thresh)
         assert len(bursts) == len(phrases), f"Scene {s_idx + 1}: {len(bursts)} bursts != {len(phrases)} phrases"
 
+        prev_t_e = 0.0
         print(f"\n--- Scene {s_idx + 1}: {video_path.name} ({len(phrases)} utterances) ---")
         for b_idx, (phrase, (b_s, b_e)) in enumerate(zip(phrases, bursts)):
-            prev_end = bursts[b_idx - 1][1] + 0.08 if b_idx > 0 else 0.10
-            next_start = bursts[b_idx + 1][0] - 0.08 if b_idx + 1 < len(bursts) else scene_dur - 0.10
+            prev_end = max(prev_t_e + 0.04, bursts[b_idx - 1][1] + 0.08) if b_idx > 0 else 0.10
+            next_start = bursts[b_idx + 1][0] - 0.04 if b_idx + 1 < len(bursts) else scene_dur - 0.05
             f0 = max(0, int(max(prev_end, b_s - 0.35) * fps))
             f1 = min(len(jaws), int(min(next_start, b_e + 0.20) * fps) + 1)
 
             wide_frames = [f for f in range(f0, f1) if jaws[f] > jaw_open_thresh]
-            v_s, v_e = b_s, b_e
+            v_s, v_e = max(b_s, prev_t_e + 0.04 if b_idx > 0 else 0.0), min(b_e, next_start)
             if wide_frames:
                 lip_s = round(wide_frames[0] / fps, 2)
                 lip_e = round((wide_frames[-1] + 1) / fps, 2)
-                if lip_s < v_s:
+                if lip_s < v_s and lip_s >= prev_end:
                     v_s = lip_s
                 if len(phrase.split()) == 1 and lip_e < v_e and jaws[min(len(jaws) - 1, int(v_e * fps))] < 0.035:
                     v_e = max(lip_e, v_s + 0.28)
@@ -221,16 +243,21 @@ def compute_ml_lip_synced_bounds(
             r_e = round(min(s_e_full, s_s + ((act[-1] + 2) * 0.01 + 0.020)), 3) if len(act) else round(s_e_full, 3)
 
             src_dur = r_e - r_s
-            tgt_dur = v_e - v_s
+            tgt_dur = max(0.25, v_e - v_s)
+            avail_dur = max(tgt_dur, next_start - v_s)
             clamped_tempo = max(min_tempo, min(max_tempo, src_dur / tgt_dur))
             eff_dur = src_dur / clamped_tempo
+            if eff_dur > avail_dur:
+                # ponytail: prevent overlapping next utterance when TTS exceeds burst gap
+                eff_dur = avail_dur
             if eff_dur < tgt_dur:
                 pad = (tgt_dur - eff_dur) / 2.0
                 t_s = round(cum_offset + v_s + pad, 2)
                 t_e = round(t_s + eff_dur, 2)
             else:
                 t_s = round(cum_offset + v_s, 2)
-                t_e = min(round(t_s + eff_dur, 2), round(cum_offset + scene_dur, 2))
+                t_e = min(round(t_s + eff_dur, 2), round(cum_offset + next_start, 2))
+            prev_t_e = t_e - cum_offset
 
             print(
                 f"  {phrase:36s} | TTS [{r_s:6.3f}-{r_e:6.3f}] ({src_dur:4.2f}s) -> "

@@ -175,9 +175,17 @@ def render_scene(
     from google import genai
 
     load_env()
-    gcp_project = cfg.get("gcp_project") or os.environ.get("GOOGLE_CLOUD_PROJECT")
-    gcp_location = cfg.get("gcp_location", "global")
-    client = genai.Client(enterprise=True, project=gcp_project, location=gcp_location)
+    has_adc = bool(
+        os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+        or (Path.home() / ".config" / "gcloud" / "application_default_credentials.json").exists()
+    )
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if not has_adc and api_key:
+        client = genai.Client(enterprise=False, api_key=api_key)
+    else:
+        gcp_project = cfg.get("gcp_project") or os.environ.get("GOOGLE_CLOUD_PROJECT")
+        gcp_location = cfg.get("gcp_location", "global")
+        client = genai.Client(enterprise=True, project=gcp_project, location=gcp_location)
     model = scene.get("video_model") or cfg.get("video_model") or DEFAULT_VIDEO_MODEL
     aspect_ratio = scene.get("aspect_ratio") or cfg.get("aspect_ratio", "9:16")
     scene_duration = scene.get("duration") or cfg.get("scene_duration", "10s")

@@ -12,12 +12,17 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from factory import DEFAULT_WORKSPACE, atomic_write_json
 from factory.cloud import (
+    buffer_channels_list,
+    build_buffer_post_cmd,
     build_rclone_batch_sync_cmd,
     build_rclone_upload_cmd,
     ensure_gdrive_folder,
+    find_buffer,
     find_rclone,
+    publish_video_to_buffer,
     rclone_batch_sync_videos,
     rclone_upload_video_bundle,
+    resolve_buffer_channel_id,
     upload_video_bundle,
 )
 from factory.registry import (
@@ -173,6 +178,17 @@ def run_check() -> int:
         assert "--fast-list" in batch_cmd and "16" in batch_cmd and "64M" in batch_cmd
         assert "/*/videos/*/final.mp4" in batch_cmd
 
+        # 6. Verify Buffer CLI resolution & TikTok post command generation.
+        assert find_buffer(), "Expected @bufferapp/cli (`buffer`) binary to be installed"
+        buf_cmd = build_buffer_post_cmd(
+            "ch_tiktok_123",
+            page_videos_dir(ws, "page_001") / "sample-slug" / "final.mp4",
+            text="Test TikTok caption",
+            dry_run=True,
+        )
+        assert "posts" in buf_cmd and "create" in buf_cmd and "--dry-run" in buf_cmd
+        assert '"channelId": "ch_tiktok_123"' in " ".join(buf_cmd)
+
     print("factory self-check passed: 100 pages, templates, research, and dry-run video batching OK.")
     return 0
 
@@ -281,8 +297,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.add_argument("--gdrive-root", default=None, help="Override Drive root folder ID")
     p_up.add_argument("--dry-run", action="store_true", help="Preview rclone transfer without uploading")
 
+    # publish (Buffer CLI)
+    p_pub = sub.add_parser("publish", help="Publish/schedule rendered video to TikTok/social via Buffer CLI")
+    p_pub.add_argument("--page", default=None, dest="page_id", help="Page ID")
+    p_pub.add_argument("--slug", default=None, help="Video slug under pages/<page_id>/videos/<slug>/")
+    p_pub.add_argument("--channel-id", default=None, help="Buffer channel ID (auto-resolved if omitted)")
+    p_pub.add_argument("--text", default=None, help="Override caption (defaults to caption.md)")
+    p_pub.add_argument("--mode", choices=("addToQueue", "shareNow", "shareNext", "customScheduled"), default="addToQueue")
+    p_pub.add_argument("--due-at", default=None, help="ISO-8601 timestamp with offset for customScheduled")
+    p_pub.add_argument("--draft", action="store_true", help="Save as Buffer draft instead of scheduling")
+    p_pub.add_argument("--list-channels", action="store_true", help="List connected Buffer channels")
+    p_pub.add_argument("--dry-run", action="store_true", help="Validate locally with Buffer CLI without posting")
+
     # status
     sub.add_parser("status", help="Show workspace counts and batch video state")
+
+    # web
+    p_web = sub.add_parser("web", help="Launch local research insights dashboard")
+    p_web.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_web.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
 
     return parser
 
@@ -434,6 +467,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         _print_json(upload_video_bundle(folder_id, args.slug, final_dir))
         return 0
 
+    if args.command == "publish":
+        if args.list_channels:
+            _print_json(buffer_channels_list())
+            return 0
+        if not args.page_id or not args.slug:
+            print("Provide --page and --slug (or pass --list-channels).", file=sys.stderr)
+            return 1
+        pages = {p["page_id"]: p for p in load_pages(ws)}
+        if args.page_id not in pages:
+            print(f"Page not found: {args.page_id}", file=sys.stderr)
+            return 1
+        channel_id = args.channel_id or resolve_buffer_channel_id(pages[args.page_id])
+        final_dir = page_videos_dir(ws, args.page_id) / args.slug
+        _print_json(publish_video_to_buffer(
+            channel_id,
+            final_dir,
+            text=args.text,
+            mode=args.mode,
+            due_at=args.due_at,
+            draft=args.draft,
+            dry_run=args.dry_run,
+        ))
+        return 0
+
     if args.command == "status":
         pages = load_pages(ws)
         state_path = ws / "state" / "video_batch.json"
@@ -446,6 +503,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "pages_with_research": researched,
             "video_jobs_tracked": len(vstate),
         })
+        return 0
+
+    if args.command == "web":
+        from factory.web.server import serve
+        serve(host=args.host, port=args.port)
         return 0
 
     return 0

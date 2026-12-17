@@ -13,10 +13,16 @@ def normalize_video(input_path: Path, output_path: Path) -> Path:
     print(f"==> Normalizing: {input_path}")
     print(f"==> Output destination: {output_path}")
 
+    in_cs = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space", "-of", "default=noprint_wrappers=1:nokey=1", str(input_path)],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    vf = "colorspace=all=bt709:iall=bt709:fast=1" if in_cs in ("", "unknown") else "colorspace=all=bt709:fast=1"
+
     subprocess.run(
         [
             "ffmpeg", "-y", "-i", str(input_path),
-            "-vf", "colorspace=all=bt709:fast=1",
+            "-vf", vf,
             "-c:v", "libx264", "-preset", "slow", "-crf", "18",
             "-pix_fmt", "yuv420p",
             "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",

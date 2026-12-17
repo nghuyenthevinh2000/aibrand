@@ -100,7 +100,7 @@ def finalize_audio_graph(ctx, loudnorm: bool = True) -> str:
     """Assemble the complete FFmpeg audio filtergraph string ending at [aout]."""
     parts: list[str] = []
     if ctx.has_audio:
-        parts.append("[0:a]aresample=44100[a_main]")
+        parts.append(f"[0:a]aresample=44100,apad,atrim=0:{max(0.1, ctx.duration):.3f}[a_main]")
     else:
         parts.append(f"anullsrc=channel_layout=stereo:sample_rate=44100,atrim=0:{max(0.1, ctx.duration):.3f}[a_main]")
 

@@ -745,101 +745,10 @@ def _glasser_run_json(
     )
 
 
-_OEMBED_CACHE: Dict[str, Tuple[str, str]] = {}
-
-
-def _infer_serper_author(url: str, real_platform: str, fallback_name: str) -> Tuple[str, str]:
-    parsed = urlparse(url)
-    parts = [p for p in parsed.path.split("/") if p]
-    if real_platform == "tiktok" and parts and parts[0].startswith("@"):
-        return platforms.social_handle(url)
-    if real_platform == "facebook" and parts:
-        if parts[0] == "groups" and len(parts) >= 2:
-            return fallback_name or f"group_{parts[1]}", f"https://www.facebook.com/groups/{parts[1]}"
-        if parts[0] in {"permalink.php", "story.php"}:
-            page_id = (parse_qs(parsed.query).get("id") or [""])[0]
-            if page_id:
-                return fallback_name or f"profile_{page_id}", f"https://www.facebook.com/profile.php?id={page_id}"
-        if parts[0] not in {
-            "reel", "reels", "watch", "share", "groups", "ads", "events", "permalink.php", "story.php", "video.php",
-        }:
-            return platforms.social_handle(url)
-    if real_platform == "instagram" and parts and parts[0] not in {"reel", "reels", "p", "tv", "stories"}:
-        return platforms.social_handle(url)
-    if real_platform == "youtube":
-        if parts and (parts[0].startswith("@") or parts[0] in {"channel", "c", "user"}):
-            return platforms.social_handle(url)
-        cached = _OEMBED_CACHE.get(url)
-        if cached is not None:
-            return cached if cached[1] else (fallback_name, "")
-        with runtime.SINGLE_FLIGHT.acquire(f"oembed:{url}"):
-            cached = _OEMBED_CACHE.get(url)
-            if cached is not None:
-                return cached if cached[1] else (fallback_name, "")
-            resolved: Tuple[str, str] = ("", "")
-            try:
-                oembed_url = f"https://www.youtube.com/oembed?url={quote(url, safe=':/?=&')}&format=json"
-                with urllib.request.urlopen(oembed_url, timeout=3.0) as resp:
-                    au = str(json.loads(resp.read().decode("utf-8")).get("author_url") or "")
-                    if au:
-                        resolved = platforms.social_handle(au)
-            except Exception:
-                pass
-            if len(_OEMBED_CACHE) > 1024:
-                _OEMBED_CACHE.clear()
-            _OEMBED_CACHE[url] = resolved
-            return resolved if resolved[1] else (fallback_name, "")
-    return fallback_name, ""
-
-
-def _resolve_serper_redirects(data: Any) -> Any:
-    if not isinstance(data, dict):
-        return data
-    items_key = "videos" if isinstance(data.get("videos"), list) else ("organic" if isinstance(data.get("organic"), list) else None)
-    if not items_key:
-        return data
-    items = data[items_key]
-    goto_indices = [
-        i for i, item in enumerate(items)
-        if isinstance(item, dict) and "google.com/goto" in str(item.get("link") or item.get("url") or "")
-    ]
-    if not goto_indices:
-        return data
-    new_items = [dict(item) if isinstance(item, dict) else item for item in items]
-    with ThreadPoolExecutor(max_workers=min(8, len(goto_indices))) as pool:
-        resolved = list(pool.map(
-            lambda idx: platforms.resolve_short_url(str(new_items[idx].get("link") or new_items[idx].get("url") or "")),
-            goto_indices,
-        ))
-    for idx, target in zip(goto_indices, resolved):
-        if target and target != (new_items[idx].get("link") or new_items[idx].get("url")):
-            new_items[idx]["link"] = target
-    return {**data, items_key: new_items}
-
-
-def _normalize_search_result(parser_kind: str, data: Any, query: str, platform: str) -> List[Dict[str, Any]]:
-    if data is None:
-        return []
-    if parser_kind == "youtube":
-        return normalize.normalize_search_youtube(data, query)
-    if parser_kind in ("google", "facebook_serper"):
-        return normalize.normalize_search_serper(
-            _resolve_serper_redirects(data),
-            query,
-            platform,
-            detect_platform_fn=platforms.detect_platform,
-            infer_author_fn=_infer_serper_author,
-        )
-    if parser_kind == "facebook_ads":
-        return normalize.normalize_search_fb_ads(data, query)
-    if parser_kind == "tiktok":
-        return normalize.normalize_search_tiktok(data, query)
-    if parser_kind == "instagram":
-        return normalize.normalize_search_instagram(data, query)
-    spec = platforms.get_platform(platform)
-    if spec is not None and spec.normalize_search_fn is not None:
-        return spec.normalize_search_fn(data, query)
-    return []
+_OEMBED_CACHE = normalize._OEMBED_CACHE
+_infer_serper_author = normalize._infer_serper_author
+_resolve_serper_redirects = normalize._resolve_serper_redirects
+_normalize_search_result = normalize.normalize_search_result
 
 
 def search_platform(

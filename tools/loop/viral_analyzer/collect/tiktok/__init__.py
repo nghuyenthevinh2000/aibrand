@@ -1,9 +1,9 @@
-"""TikTok collectible objects: channel, video, keyword_search."""
+"""TikTok collectible objects: channel, content, keyword_search."""
 
 import re
 
 from loop.viral_analyzer.collect.platforms import PlatformSpec
-from loop.viral_analyzer.collect.tiktok import channel, keyword_search, video
+from loop.viral_analyzer.collect.tiktok import channel, content, keyword_search
 
 PLATFORM_SPEC = PlatformSpec(
     name="tiktok",
@@ -20,15 +20,20 @@ PLATFORM_SPEC = PlatformSpec(
         else f"https://www.tiktok.com/video/{vid}"
     ),
     default_profile_url_fn=lambda h: f"https://www.tiktok.com/@{h.lstrip('@')}",
-    profile_query_fn=video.build_profile_query,
+    profile_query_fn=content.build_profile_query,
     search_queries_fn=keyword_search.default_search_queries,
     transcript_endpoint=("/v1/tiktok/video/transcript", 4),
     transcript_url_re=re.compile(
         r"^https?://(?:[\w.-]+\.)?tiktok\.com/(?:@[\w.-]+/(?:video|photo)/\d+|t/[A-Za-z0-9_-]+|[A-Za-z0-9_-]+)",
         re.I,
     ),
-    normalize_profile_fn=video.normalize_profile,
+    normalize_profile_fn=content.normalize_profile,
     normalize_search_fn=keyword_search.normalize_search,
+    profile_meta_query_fn=channel.profile_meta_query,
+    extract_profile_meta_fn=lambda out, url="", handle="": channel.extract_profile_meta(out, handle=handle),
+    parse_engagement_html_fn=content.parse_engagement_from_html,
+    extract_transcript_fn=content.extract_transcript,
+    fetch_headers_fn=channel.fetch_headers,
 )
 
-__all__ = ["PLATFORM_SPEC", "channel", "keyword_search", "video"]
+__all__ = ["PLATFORM_SPEC", "channel", "content", "keyword_search"]

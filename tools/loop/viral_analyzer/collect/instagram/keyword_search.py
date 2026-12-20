@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from loop.errors import ErrorAggregator, handle_glasser_error
-from loop.viral_analyzer import glasser, runtime
+from loop.errors import ErrorAggregator
+from loop.viral_analyzer import runtime
 from loop.viral_analyzer.collect import normalize
 
 
@@ -103,57 +103,16 @@ def fetch_via_glasser(
     ctx: Optional[runtime.EngineContext] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
     """Run Instagram reels keyword search requests via Glasser and return normalized items."""
-    from loop.viral_analyzer.keyword_research.collect import _normalize_search_result
+    from loop.viral_analyzer.collect.glasser_runner import run_keyword_search
 
-    reqs = build_requests(query, geo_cfg=geo_cfg, window_cfg=window_cfg)
-    run_json = glasser_fn or glasser.run_glasser_json
-    videos: List[Dict[str, Any]] = []
-    seen_urls = set()
-    src: Optional[str] = None
-    err: Optional[Exception] = None
-
-    for provider, endpoint, version, payload, parser_kind in reqs:
-        if run_json is glasser.run_glasser_json:
-            q_data, q_src, q_err = run_json(
-                provider=provider,
-                endpoint=endpoint,
-                version=version,
-                payload=payload,
-                cache_dir=cache_dir,
-                task_id=task_id,
-                sub_action="keyword_search",
-                cache_sub_action="keyword_cache",
-                ctx=ctx,
-            )
-        else:
-            q_data, q_src, q_err = run_json(provider, endpoint, version, payload, cache_dir, task_id=task_id)
-        if q_data is not None:
-            for item in _normalize_search_result(parser_kind, q_data, query, "instagram"):
-                u = (item.get("url") or "").strip()
-                if u and u not in seen_urls:
-                    seen_urls.add(u)
-                    videos.append(item)
-            if q_src == "glasser_api" or src is None:
-                src = q_src
-        if q_err is not None:
-            err = q_err
-
-    if err is not None and not videos:
-        if aggregator is not None:
-            aggregator.add(handle_glasser_error(err, log=log))
-        elif log:
-            log(f"[instagram] {err}")
-    return videos, src
-
-
-METHODS: Dict[str, Callable[..., Any]] = {
-    "glasser": fetch_via_glasser,
-}
-
-
-def fetch(*args: Any, method: str = "glasser", **kwargs: Any) -> Any:
-    """Dispatch Instagram keyword search collection to the requested method."""
-    fn = METHODS.get(method)
-    if fn is None:
-        raise ValueError(f"Unsupported method {method!r}; available: {sorted(METHODS)}")
-    return fn(*args, **kwargs)
+    return run_keyword_search(
+        "instagram",
+        query,
+        build_requests(query, geo_cfg=geo_cfg, window_cfg=window_cfg),
+        cache_dir=cache_dir,
+        log=log,
+        task_id=task_id,
+        aggregator=aggregator,
+        glasser_fn=glasser_fn,
+        ctx=ctx,
+    )

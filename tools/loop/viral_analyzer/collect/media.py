@@ -154,11 +154,11 @@ def _download_reel_video(
     reel_url: str,
     video_id: Optional[str],
     log: Callable[[str], None],
+    *,
+    base_dir: Optional[Path] = None,
 ) -> Optional[Path]:
     """Download a single reel into an isolated temp path so parallel calls never collide."""
-    from loop.viral_analyzer.video_research.config import TEMP_DIR
-
-    target = runtime.unique_temp_path(f"reel_{video_id or 'saved'}", ".mp4", base_dir=TEMP_DIR)
+    target = runtime.unique_temp_path(f"reel_{video_id or 'saved'}", ".mp4", base_dir=base_dir)
     log(f"Tải video để phân tích hình ảnh: {target}")
     if download_video_stream(reel_url, target, is_reel_page=True):
         return target

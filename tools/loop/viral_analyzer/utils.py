@@ -14,7 +14,7 @@ from loop.viral_analyzer.collect.urls import (
     is_short_redirect_url,
     resolve_short_url,
 )
-from loop.viral_analyzer.collect.video import (
+from loop.viral_analyzer.collect.media import (
     FFMPEG_BIN,
     download_video_stream,
     extract_audio_ffmpeg,

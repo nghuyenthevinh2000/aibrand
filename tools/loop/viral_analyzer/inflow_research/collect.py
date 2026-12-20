@@ -12,7 +12,7 @@ from loop.viral_analyzer.collect.cdp import (
     _ensure_browser,
     detect_auth_or_challenge,
 )
-from loop.viral_analyzer.collect.facebook.reels import (
+from loop.viral_analyzer.collect.facebook.cdp_reels import (
     _dom_snapshot,
     _extract_count_field,
     _extract_dom_reel_counts,

@@ -2781,8 +2781,8 @@ class BackendTests(unittest.TestCase):
             platforms,
             "resolve_short_url",
             return_value="https://www.facebook.com/reel/1531981332114998",
-        ), mock.patch.object(glasser, "get_cached_transcript", return_value=None), mock.patch.object(
-            glasser, "save_cached_transcript"
+        ), mock.patch("loop.viral_analyzer.cache.get_cached_transcript", return_value=None), mock.patch(
+            "loop.viral_analyzer.cache.save_cached_transcript"
         ), mock.patch(
             "backend.telemetry.cost_control.run_glasser_tracked", side_effect=_fake_glasser
         ):

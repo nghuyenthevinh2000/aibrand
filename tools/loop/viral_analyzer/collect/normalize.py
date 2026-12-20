@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import json
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from urllib.parse import parse_qs, quote, urlparse
+import urllib.request
 
 CONTAINERS: Tuple[Tuple[str, ...], ...] = (
     ("output", "reels"),
@@ -97,6 +101,33 @@ def parse_compact_count(raw: str) -> int:
         return int(float(s) * mult)
     except ValueError:
         return 0
+
+
+_WORD_MULTIPLIERS: Dict[str, int] = {
+    "thousand": 1_000,
+    "nghìn": 1_000,
+    "ngàn": 1_000,
+    "million": 1_000_000,
+    "triệu": 1_000_000,
+    "billion": 1_000_000_000,
+    "tỷ": 1_000_000_000,
+}
+
+
+def parse_follower_token(raw: str) -> int:
+    """Parse follower count tokens with English/Vietnamese word multipliers or compact suffixes."""
+    text = (raw or "").strip().lower()
+    if not text:
+        return 0
+    for word, mult in _WORD_MULTIPLIERS.items():
+        if word in text:
+            num_m = re.search(r"([0-9]+(?:[.,][0-9]+)*)", text)
+            if num_m:
+                try:
+                    return int(round(float(num_m.group(1).replace(",", ".")) * mult))
+                except ValueError:
+                    pass
+    return parse_compact_count(raw)
 
 
 def dig(item: Any, path: str) -> Any:
@@ -257,25 +288,114 @@ def normalize_search_serper(
     return out
 
 
+_OEMBED_CACHE: Dict[str, Tuple[str, str]] = {}
+
+
+def _infer_serper_author(url: str, real_platform: str, fallback_name: str) -> Tuple[str, str]:
+    from loop.viral_analyzer import runtime
+    from loop.viral_analyzer.collect import platforms
+
+    parsed = urlparse(url)
+    parts = [p for p in parsed.path.split("/") if p]
+    if real_platform == "tiktok" and parts and parts[0].startswith("@"):
+        return platforms.social_handle(url)
+    if real_platform == "facebook" and parts:
+        if parts[0] == "groups" and len(parts) >= 2:
+            return fallback_name or f"group_{parts[1]}", f"https://www.facebook.com/groups/{parts[1]}"
+        if parts[0] in {"permalink.php", "story.php"}:
+            page_id = (parse_qs(parsed.query).get("id") or [""])[0]
+            if page_id:
+                return fallback_name or f"profile_{page_id}", f"https://www.facebook.com/profile.php?id={page_id}"
+        if parts[0] not in {
+            "reel", "reels", "watch", "share", "groups", "ads", "events", "permalink.php", "story.php", "video.php",
+        }:
+            return platforms.social_handle(url)
+    if real_platform == "instagram" and parts and parts[0] not in {"reel", "reels", "p", "tv", "stories"}:
+        return platforms.social_handle(url)
+    if real_platform == "youtube":
+        if parts and (parts[0].startswith("@") or parts[0] in {"channel", "c", "user"}):
+            return platforms.social_handle(url)
+        cached = _OEMBED_CACHE.get(url)
+        if cached is not None:
+            return cached if cached[1] else (fallback_name, "")
+        with runtime.SINGLE_FLIGHT.acquire(f"oembed:{url}"):
+            cached = _OEMBED_CACHE.get(url)
+            if cached is not None:
+                return cached if cached[1] else (fallback_name, "")
+            resolved: Tuple[str, str] = ("", "")
+            try:
+                oembed_url = f"https://www.youtube.com/oembed?url={quote(url, safe=':/?=&')}&format=json"
+                with urllib.request.urlopen(oembed_url, timeout=3.0) as resp:
+                    au = str(json.loads(resp.read().decode("utf-8")).get("author_url") or "")
+                    if au:
+                        resolved = platforms.social_handle(au)
+            except Exception:
+                pass
+            if len(_OEMBED_CACHE) > 1024:
+                _OEMBED_CACHE.clear()
+            _OEMBED_CACHE[url] = resolved
+            return resolved if resolved[1] else (fallback_name, "")
+    return fallback_name, ""
+
+
+def _resolve_serper_redirects(data: Any) -> Any:
+    from loop.viral_analyzer.collect import platforms
+
+    if not isinstance(data, dict):
+        return data
+    items_key = "videos" if isinstance(data.get("videos"), list) else ("organic" if isinstance(data.get("organic"), list) else None)
+    if not items_key:
+        return data
+    items = data[items_key]
+    goto_indices = [
+        i for i, item in enumerate(items)
+        if isinstance(item, dict) and "google.com/goto" in str(item.get("link") or item.get("url") or "")
+    ]
+    if not goto_indices:
+        return data
+    new_items = [dict(item) if isinstance(item, dict) else item for item in items]
+    with ThreadPoolExecutor(max_workers=min(8, len(goto_indices))) as pool:
+        resolved = list(pool.map(
+            lambda idx: platforms.resolve_short_url(str(new_items[idx].get("link") or new_items[idx].get("url") or "")),
+            goto_indices,
+        ))
+    for idx, target in zip(goto_indices, resolved):
+        if target and target != (new_items[idx].get("link") or new_items[idx].get("url")):
+            new_items[idx]["link"] = target
+    return {**data, items_key: new_items}
+
+
+def normalize_search_result(parser_kind: str, data: Any, query: str, platform: str) -> List[Dict[str, Any]]:
+    """Dispatch keyword-search payload normalization via PlatformSpec or Serper."""
+    from loop.viral_analyzer.collect import platforms
+
+    if data is None:
+        return []
+    if parser_kind in ("google", "facebook_serper"):
+        return normalize_search_serper(
+            _resolve_serper_redirects(data),
+            query,
+            platform,
+            detect_platform_fn=platforms.detect_platform,
+            infer_author_fn=_infer_serper_author,
+        )
+    target_plat = "facebook" if parser_kind == "facebook_ads" else (parser_kind if platforms.get_platform(parser_kind) else platform)
+    spec = platforms.get_platform(target_plat)
+    if spec is not None and spec.normalize_search_fn is not None:
+        return spec.normalize_search_fn(data, query)
+    return []
+
+
 def extract_transcript_text(data: Any, platform: str) -> Optional[str]:
-    """Normalize provider transcript payloads for Facebook, YouTube, TikTok, and Instagram."""
+    """Normalize provider transcript payloads via PlatformSpec."""
+    from loop.viral_analyzer.collect import platforms
+
     if not isinstance(data, dict):
         return None
-    if platform == "youtube":
-        from loop.viral_analyzer.collect.youtube.video import extract_transcript
-
-        return extract_transcript(data)
-    if platform == "tiktok":
-        from loop.viral_analyzer.collect.tiktok.video import extract_transcript
-
-        return extract_transcript(data)
-    if platform == "instagram":
-        from loop.viral_analyzer.collect.instagram.reels import extract_transcript
-
-        return extract_transcript(data)
-    from loop.viral_analyzer.collect.facebook.reels import extract_transcript
-
-    return extract_transcript(data)
+    spec = platforms.get_platform(platform) or platforms.get_platform("facebook")
+    if spec is not None and spec.extract_transcript_fn is not None:
+        return spec.extract_transcript_fn(data)
+    return None
 
 
 def normalize_profile_facebook(
@@ -283,7 +403,7 @@ def normalize_profile_facebook(
     handle: str,
     fallback_url_fn: Optional[Callable[[str, str], str]] = None,
 ) -> List[Dict[str, Any]]:
-    from loop.viral_analyzer.collect.facebook.reels import normalize_profile
+    from loop.viral_analyzer.collect.facebook.content import normalize_profile
 
     return normalize_profile(data, handle, fallback_url_fn=fallback_url_fn)
 
@@ -293,7 +413,7 @@ def normalize_profile_youtube(
     handle: str,
     fallback_url_fn: Optional[Callable[[str, str], str]] = None,
 ) -> List[Dict[str, Any]]:
-    from loop.viral_analyzer.collect.youtube.video import normalize_profile
+    from loop.viral_analyzer.collect.youtube.content import normalize_profile
 
     return normalize_profile(data, handle, fallback_url_fn=fallback_url_fn)
 
@@ -303,7 +423,7 @@ def normalize_profile_tiktok(
     handle: str,
     fallback_url_fn: Optional[Callable[[str, str], str]] = None,
 ) -> List[Dict[str, Any]]:
-    from loop.viral_analyzer.collect.tiktok.video import normalize_profile
+    from loop.viral_analyzer.collect.tiktok.content import normalize_profile
 
     return normalize_profile(data, handle, fallback_url_fn=fallback_url_fn)
 
@@ -313,7 +433,7 @@ def normalize_profile_instagram(
     handle: str,
     fallback_url_fn: Optional[Callable[[str, str], str]] = None,
 ) -> List[Dict[str, Any]]:
-    from loop.viral_analyzer.collect.instagram.reels import normalize_profile
+    from loop.viral_analyzer.collect.instagram.content import normalize_profile
 
     return normalize_profile(data, handle, fallback_url_fn=fallback_url_fn)
 

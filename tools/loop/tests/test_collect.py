@@ -1,5 +1,7 @@
 """Offline unit tests for consolidated loop.viral_analyzer.collect package."""
 
+import ast
+from pathlib import Path
 import unittest
 
 from loop.viral_analyzer import collect
@@ -17,36 +19,40 @@ class CollectPackageTests(unittest.TestCase):
         self.assertTrue(hasattr(cdp, "ensure_browser"))
         self.assertTrue(hasattr(cdp, "detect_auth_or_challenge"))
 
-    def test_object_methods_and_invalid_dispatch(self) -> None:
-        modules = [
-            (facebook.channel, {"glasser", "html", "cdp"}),
-            (facebook.reels, {"glasser", "cdp", "html"}),
-            (facebook.comments, {"glasser"}),
-            (facebook.keyword_search, {"glasser"}),
-            (youtube.channel, {"glasser", "html"}),
-            (youtube.video, {"glasser", "html"}),
-            (youtube.keyword_search, {"glasser"}),
-            (tiktok.channel, {"glasser", "html"}),
-            (tiktok.video, {"glasser", "html"}),
-            (tiktok.keyword_search, {"glasser"}),
-            (instagram.channel, {"glasser", "html"}),
-            (instagram.reels, {"glasser"}),
-            (instagram.keyword_search, {"glasser"}),
-        ]
-        for mod, expected in modules:
-            self.assertEqual(set(mod.METHODS.keys()), expected)
-            with self.assertRaises(ValueError):
-                mod.fetch("https://example.com", method="bogus")
+    def test_uniform_platform_layout_and_spec_hooks(self) -> None:
+        for plat_mod in (facebook, youtube, tiktok, instagram):
+            for sub in ("channel", "content", "keyword_search"):
+                self.assertTrue(hasattr(plat_mod, sub), f"{plat_mod.__name__} missing {sub}")
+                self.assertFalse(hasattr(getattr(plat_mod, sub), "METHODS"))
+                self.assertFalse(hasattr(getattr(plat_mod, sub), "fetch"))
+            spec = plat_mod.PLATFORM_SPEC
+            self.assertIsNotNone(spec.profile_meta_query_fn)
+            self.assertIsNotNone(spec.extract_profile_meta_fn)
+            self.assertIsNotNone(spec.extract_transcript_fn)
+            self.assertIsNotNone(spec.normalize_profile_fn)
+            self.assertIsNotNone(spec.normalize_search_fn)
 
-        self.assertEqual(set(facebook.interactions.METHODS.keys()), {"cdp"})
-        with self.assertRaises(ValueError):
-            facebook.interactions.act("follow_page", method="bogus")
-        with self.assertRaises(ValueError):
-            facebook.interactions.act("unknown_action", method="cdp")
+        self.assertTrue(hasattr(facebook, "cdp_reels"))
+        self.assertFalse(hasattr(facebook.interactions, "METHODS"))
+        self.assertFalse(hasattr(facebook.interactions, "act"))
+
+    def test_no_upward_research_imports(self) -> None:
+        collect_dir = Path(collect.__file__).resolve().parent
+        violations = []
+        for py_file in sorted(collect_dir.rglob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module and "_research" in node.module:
+                    violations.append(f"{py_file.relative_to(collect_dir)}:{node.lineno} from {node.module}")
+                elif isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if "_research" in alias.name:
+                            violations.append(f"{py_file.relative_to(collect_dir)}:{node.lineno} import {alias.name}")
+        self.assertEqual(violations, [], f"Upward research imports found in collect/: {violations}")
 
     def test_offline_parsers(self) -> None:
         raw = 'for (;;);{"video_id": "123456", "url": "https://www.facebook.com/reel/123456", "play_count": 5000, "caption": "Hello #ai"}'
-        reels = facebook.reels.extract_reels_from_graphql(raw)
+        reels = facebook.cdp_reels.extract_reels_from_graphql(raw)
         self.assertEqual(len(reels), 1)
         self.assertEqual(reels[0]["video_id"], "123456")
         self.assertEqual(reels[0]["views"], 5000)
@@ -101,16 +107,16 @@ class CollectPackageTests(unittest.TestCase):
         self.assertTrue(hasattr(collect, "fetch_target_reels"))
         self.assertTrue(hasattr(collect, "read_cached_reels"))
         self.assertTrue(hasattr(collect, "write_cached_reels"))
-        self.assertTrue(hasattr(collect.video, "register_video"))
-        self.assertTrue(hasattr(collect.video, "purge_expired_videos"))
-        self.assertIs(video_research.collect.register_video, collect.video.register_video)
-        self.assertIs(video_research.collect.purge_expired_videos, collect.video.purge_expired_videos)
-        self.assertIs(video_research.collect._download_reel_video, collect.video._download_reel_video)
+        self.assertTrue(hasattr(collect.media, "register_video"))
+        self.assertTrue(hasattr(collect.media, "purge_expired_videos"))
+        self.assertIs(video_research.collect.register_video, collect.media.register_video)
+        self.assertIs(video_research.collect.purge_expired_videos, collect.media.purge_expired_videos)
+        self.assertIs(video_research.collect._download_reel_video, collect.media._download_reel_video)
         self.assertTrue(hasattr(content_48h_research.collect, "fetch_target_reels"))
         self.assertTrue(hasattr(channel_research.collect, "fetch_channel_videos"))
         self.assertIs(inflow_research.collect.CDPClient, cdp.CDPClient)
-        self.assertIs(inflow_research.collect.collect_channel_inflow, facebook.reels.fetch_inflow_via_cdp)
-        self.assertIs(inflow_research.collect.enrich_candidates_via_cdp, facebook.reels.enrich_reels_via_cdp)
+        self.assertIs(inflow_research.collect.collect_channel_inflow, facebook.cdp_reels.fetch_inflow_via_cdp)
+        self.assertIs(inflow_research.collect.enrich_candidates_via_cdp, facebook.cdp_reels.enrich_reels_via_cdp)
         self.assertIs(inflow_research.interactions.follow_pages, facebook.interactions.follow_pages_via_cdp)
         self.assertIs(outlier_research.collect.normalize_comments, facebook.comments.normalize_comments)
         self.assertTrue(callable(celebrity_research.collect.build_platform_requests))

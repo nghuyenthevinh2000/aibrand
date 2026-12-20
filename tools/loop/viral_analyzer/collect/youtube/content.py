@@ -12,6 +12,14 @@ from loop.viral_analyzer import runtime
 from loop.viral_analyzer.collect import normalize
 
 
+def canonicalize_url(match: re.Match[str], _target_url: str) -> str:
+    """Return canonical YouTube watch or Shorts URL for a matched reel pattern."""
+    vid = match.group(1)
+    if "/shorts/" in match.group(0).lower():
+        return f"https://www.youtube.com/shorts/{vid}"
+    return f"https://www.youtube.com/watch?v={vid}"
+
+
 def build_profile_query(handle: str, profile_url: str, _config: Any) -> Tuple[str, str, int, Dict[str, Any]]:
     clean_h = handle.lstrip("@")
     is_shorts = "/shorts" in profile_url.lower()
@@ -139,7 +147,7 @@ def fetch_transcript_via_glasser(
     ctx: Optional[runtime.EngineContext] = None,
 ) -> Optional[str]:
     """Fetch YouTube video transcript via Glasser ScrapeCreators."""
-    from loop.viral_analyzer.video_research.transcriber.glasser import fetch_reel_transcript
+    from loop.viral_analyzer.collect.glasser_runner import fetch_reel_transcript
 
     return fetch_reel_transcript(url, video_id=video_id, timeout=timeout, ctx=ctx)
 
@@ -157,17 +165,3 @@ def fetch_oembed_author(url: str, *, timeout: float = 3.0) -> Optional[tuple[str
     except Exception:
         pass
     return None
-
-
-METHODS: Dict[str, Callable[..., Any]] = {
-    "glasser": fetch_via_glasser,
-    "html": fetch_via_html,
-}
-
-
-def fetch(*args: Any, method: str = "glasser", **kwargs: Any) -> Any:
-    """Dispatch YouTube video collection to the requested method."""
-    fn = METHODS.get(method)
-    if fn is None:
-        raise ValueError(f"Unsupported method {method!r}; available: {sorted(METHODS)}")
-    return fn(*args, **kwargs)

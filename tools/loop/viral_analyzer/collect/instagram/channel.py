@@ -25,6 +25,12 @@ def parse_handle(url: str) -> Tuple[str, str]:
     return (parts[0] if parts else parsed.netloc or "instagram"), url
 
 
+def profile_meta_query(url: str, handle: str) -> Tuple[str, str, int, Dict[str, Any], str]:
+    """Return (provider, endpoint, version, payload, sub_action) for Instagram profile metadata."""
+    del url
+    return "scrapecreators", "/v1/instagram/profile", 4, {"handle": handle.lstrip("@")}, "enrich_ig_profile"
+
+
 def extract_profile_meta(out: Dict[str, Any], handle: str = "") -> Dict[str, Any]:
     """Normalize a Glasser Instagram profile metadata payload."""
     return {
@@ -66,17 +72,3 @@ def fetch_via_html(
     html = enrichment.fetch_public_html(url, "instagram", timeout=timeout)
     followers = enrichment.parse_followers_from_html("instagram", html) if html else 0
     return {"url": url, "platform": "instagram", "followers": followers}
-
-
-METHODS: Dict[str, Callable[..., Any]] = {
-    "glasser": fetch_via_glasser,
-    "html": fetch_via_html,
-}
-
-
-def fetch(*args: Any, method: str = "glasser", **kwargs: Any) -> Any:
-    """Dispatch Instagram channel collection to the requested method."""
-    fn = METHODS.get(method)
-    if fn is None:
-        raise ValueError(f"Unsupported method {method!r}; available: {sorted(METHODS)}")
-    return fn(*args, **kwargs)

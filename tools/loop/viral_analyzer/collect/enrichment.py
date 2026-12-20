@@ -16,13 +16,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import urllib.request
 
 from loop.viral_analyzer import runtime
-from loop.viral_analyzer.collect import normalize, platforms
+from loop.viral_analyzer.collect import glasser_runner, normalize, platforms
 
-
-def _unwrap_glasser_output(data: Any) -> Dict[str, Any]:
-    if isinstance(data, dict) and isinstance(data.get("output"), dict) and "provider" in data:
-        return data["output"]
-    return data if isinstance(data, dict) else {}
+_unwrap_glasser_output = glasser_runner.unwrap_output
 
 
 def _extract_count(value: Any) -> Optional[int]:
@@ -47,10 +43,9 @@ def parse_followers_from_html(platform: str, html: str) -> int:
     """Extract follower/subscriber count from raw HTML or rendered page text."""
     if not html:
         return 0
-    if (platform or "").strip().lower() == "youtube":
-        from loop.viral_analyzer.collect.youtube import channel as yt_ch
-
-        count = yt_ch.parse_followers_from_html(html)
+    spec = platforms.get_platform(platform)
+    if spec is not None and spec.parse_followers_html_fn is not None:
+        count = spec.parse_followers_html_fn(html)
         if count > 0:
             return count
     m_json = re.search(r'"followerCount"\s*:\s*(\d+)', html)
@@ -63,27 +58,17 @@ def parse_followers_from_html(platform: str, html: str) -> int:
     )
     if not m:
         return 0
-    from loop.viral_analyzer.collect.youtube.channel import parse_follower_token
-
-    return parse_follower_token(m.group(1))
+    return normalize.parse_follower_token(m.group(1))
 
 
 def parse_engagement_from_html(platform: str, html: str) -> Dict[str, Any]:
     """Extract views, likes, comments, shares, and published_at from item HTML or inline JSON."""
     if not html:
         return {}
-    plat = (platform or "").strip().lower()
-    if plat == "youtube":
-        from loop.viral_analyzer.collect.youtube.video import parse_engagement_from_html as _parse
-
-        return _parse(html)
-    if plat == "tiktok":
-        from loop.viral_analyzer.collect.tiktok.video import parse_engagement_from_html as _parse
-
-        return _parse(html)
-    from loop.viral_analyzer.collect.facebook.reels import parse_engagement_from_html as _parse
-
-    return _parse(html)
+    spec = platforms.get_platform(platform) or platforms.get_platform("facebook")
+    if spec is not None and spec.parse_engagement_html_fn is not None:
+        return spec.parse_engagement_html_fn(html)
+    return {}
 
 
 def build_profile_reels_tab_url(platform: str, author_url: str) -> str:
@@ -92,14 +77,9 @@ def build_profile_reels_tab_url(platform: str, author_url: str) -> str:
     if not cleaned:
         return ""
     plat = (platform or platforms.detect_platform(cleaned)).strip().lower()
-    if plat == "youtube":
-        from loop.viral_analyzer.collect.youtube.channel import build_reels_tab_url
-
-        return build_reels_tab_url(cleaned)
-    if plat == "facebook":
-        from loop.viral_analyzer.collect.facebook.channel import build_reels_tab_url
-
-        return build_reels_tab_url(cleaned)
+    spec = platforms.get_platform(plat)
+    if spec is not None and spec.reels_tab_url_fn is not None:
+        return spec.reels_tab_url_fn(cleaned)
     return cleaned
 
 
@@ -109,10 +89,10 @@ def parse_profile_reels_from_dom(
     links: Sequence[Dict[str, Any]],
 ) -> Tuple[Optional[int], Dict[str, int]]:
     """Parse (followers, {video_id: views}) from a profile Reels tab DOM snapshot."""
-    del platform
-    from loop.viral_analyzer.collect.facebook.channel import parse_profile_reels_from_dom as _parse
-
-    return _parse(header_text, links)
+    spec = platforms.get_platform(platform) or platforms.get_platform("facebook")
+    if spec is not None and spec.parse_profile_reels_dom_fn is not None:
+        return spec.parse_profile_reels_dom_fn(header_text, links)
+    return None, {}
 
 
 def parse_top_videos_from_html(
@@ -132,10 +112,12 @@ def parse_top_videos_from_html(
     dedupe_fn = thumb_dedupe_fn or (lambda u: u)
     renderable_fn = thumb_renderable_fn or (lambda u: bool(u))
     inline_fn = inline_thumb_fn or (lambda u: u)
-    if (platform or "").strip().lower() == "youtube" or "youtube.com" in url:
-        from loop.viral_analyzer.collect.youtube.channel import parse_top_videos_from_html as _parse
-
-        return _parse(html, existing_thumbs, need, thumb_dedupe_fn=dedupe_fn, thumb_renderable_fn=renderable_fn)
+    plat = (platform or platforms.detect_platform(url)).strip().lower()
+    spec = platforms.get_platform(plat)
+    if spec is not None and spec.parse_top_videos_html_fn is not None:
+        return spec.parse_top_videos_html_fn(
+            html, existing_thumbs, need, thumb_dedupe_fn=dedupe_fn, thumb_renderable_fn=renderable_fn
+        )
 
     found: List[Dict[str, Any]] = []
     seen = {dedupe_fn(t) for t in existing_thumbs if renderable_fn(t)}
@@ -167,22 +149,10 @@ def extract_profile_meta(
 ) -> Dict[str, Any]:
     """Normalize a Glasser profile metadata payload into a uniform dict."""
     out = _unwrap_glasser_output(data)
-    plat = (platform or "facebook").strip().lower()
-    if plat == "youtube":
-        from loop.viral_analyzer.collect.youtube.channel import extract_profile_meta as _extract
-
-        return _extract(out, handle=handle)
-    if plat == "facebook":
-        from loop.viral_analyzer.collect.facebook.channel import extract_profile_meta as _extract
-
-        return _extract(out, url=url, handle=handle)
-    if plat == "tiktok":
-        from loop.viral_analyzer.collect.tiktok.channel import extract_profile_meta as _extract
-
-        return _extract(out, handle=handle)
-    from loop.viral_analyzer.collect.instagram.channel import extract_profile_meta as _extract
-
-    return _extract(out, handle=handle)
+    spec = platforms.get_platform(platform or "facebook") or platforms.get_platform("instagram")
+    if spec is not None and spec.extract_profile_meta_fn is not None:
+        return spec.extract_profile_meta_fn(out, url=url, handle=handle)
+    return {}
 
 
 def extract_item_metrics(platform: str, data: Any) -> List[Dict[str, Any]]:
@@ -223,14 +193,10 @@ def extract_item_metrics(platform: str, data: Any) -> List[Dict[str, Any]]:
 
 def channel_fetch_headers(url: str, platform: str = "") -> Dict[str, str]:
     """Return appropriate User-Agent / Accept-Language headers for public channel HTML."""
-    if (platform or "").lower() == "youtube" or "youtube.com" in (url or ""):
-        from loop.viral_analyzer.collect.youtube.channel import fetch_headers
-
-        return fetch_headers()
-    if "tiktok.com" in (url or ""):
-        from loop.viral_analyzer.collect.tiktok.channel import fetch_headers
-
-        return fetch_headers()
+    plat = (platform or (platforms.detect_platform(url) if url else "")).strip().lower()
+    spec = platforms.get_platform(plat)
+    if spec is not None and spec.fetch_headers_fn is not None:
+        return spec.fetch_headers_fn()
     return {
         "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
         "Accept-Language": "en-US,en;q=0.9",
@@ -302,21 +268,15 @@ def fetch_profile_meta_glasser(
 
     plat = (platform or platforms.detect_platform(url)).strip().lower()
     clean_h = (handle or platforms.social_handle(url)[0]).strip().lstrip("@")
-    if plat == "facebook":
-        endpoint, version, payload, sub = "/v1/facebook/profile", 4, {"url": url}, "enrich_fb_profile"
-    elif plat == "youtube":
-        endpoint, version, payload, sub = "/v1/youtube/channel", 6, {"handle": f"@{clean_h}"}, "enrich_yt_channel"
-    elif plat == "tiktok":
-        endpoint, version, payload, sub = "/v1/tiktok/profile", 4, {"handle": clean_h}, "enrich_tt_profile"
-    elif plat == "instagram":
-        endpoint, version, payload, sub = "/v1/instagram/profile", 4, {"handle": clean_h}, "enrich_ig_profile"
-    else:
+    spec = platforms.get_platform(plat)
+    if spec is None or spec.profile_meta_query_fn is None:
         return {"url": url, "followers": 0, "error": f"unsupported platform {plat}"}
+    provider, endpoint, version, payload, sub = spec.profile_meta_query_fn(url, clean_h)
 
     run_json = glasser_fn or glasser.run_glasser_json
     if run_json is glasser.run_glasser_json:
         data, _src, err = run_json(
-            provider="scrapecreators",
+            provider=provider,
             endpoint=endpoint,
             version=version,
             payload=payload,
@@ -325,7 +285,7 @@ def fetch_profile_meta_glasser(
             cache_sub_action=f"{sub}_cache",
         )
     else:
-        data, _src, err = run_json("scrapecreators", endpoint, version, payload, cache_dir)
+        data, _src, err = run_json(provider, endpoint, version, payload, cache_dir)
     if err is not None or data is None:
         return {"url": url, "handle": clean_h, "followers": 0, "error": str(err) if err else "no data"}
     return extract_profile_meta(plat, data, url=url, handle=clean_h)
@@ -408,10 +368,9 @@ def normalize_author_url(url: str, platform: str = "", handle: str = "") -> str:
     plat = (platform or (platforms.detect_platform(author_url) if author_url else "facebook")).strip().lower()
     if not author_url and handle:
         author_url = platforms.default_profile_url(plat, str(handle))
-    if plat == "facebook" and author_url:
-        from loop.viral_analyzer.collect.facebook.channel import normalize_author_url as _norm_fb
-
-        return _norm_fb(author_url)
+    spec = platforms.get_platform(plat)
+    if author_url and spec is not None and spec.normalize_author_url_fn is not None:
+        return spec.normalize_author_url_fn(author_url)
     return author_url
 
 

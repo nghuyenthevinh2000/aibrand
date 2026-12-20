@@ -21,6 +21,12 @@ def parse_handle(url: str) -> Tuple[str, str]:
     return (parts[0] if parts else parsed.netloc or "tiktok"), url
 
 
+def profile_meta_query(url: str, handle: str) -> Tuple[str, str, int, Dict[str, Any], str]:
+    """Return (provider, endpoint, version, payload, sub_action) for TikTok profile metadata."""
+    del url
+    return "scrapecreators", "/v1/tiktok/profile", 4, {"handle": handle.lstrip("@")}, "enrich_tt_profile"
+
+
 def fetch_headers() -> Dict[str, str]:
     return {"User-Agent": "facebookexternalhit/1.1", "Accept-Language": "en-US,en;q=0.9"}
 
@@ -66,17 +72,3 @@ def fetch_via_html(
     html = enrichment.fetch_public_html(url, "tiktok", timeout=timeout)
     followers = enrichment.parse_followers_from_html("tiktok", html) if html else 0
     return {"url": url, "platform": "tiktok", "followers": followers}
-
-
-METHODS: Dict[str, Callable[..., Any]] = {
-    "glasser": fetch_via_glasser,
-    "html": fetch_via_html,
-}
-
-
-def fetch(*args: Any, method: str = "glasser", **kwargs: Any) -> Any:
-    """Dispatch TikTok channel collection to the requested method."""
-    fn = METHODS.get(method)
-    if fn is None:
-        raise ValueError(f"Unsupported method {method!r}; available: {sorted(METHODS)}")
-    return fn(*args, **kwargs)

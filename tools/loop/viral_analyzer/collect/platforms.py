@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Any, Callable, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from urllib.parse import urlparse
 
 from loop.viral_analyzer.collect.urls import (
     SHORT_REDIRECT_MARKERS as _SHORT_REDIRECT_MARKERS,
@@ -32,6 +32,17 @@ class PlatformSpec:
     transcript_url_re: Optional[re.Pattern[str]] = None
     normalize_profile_fn: Optional[Callable[[Any, str], List[Dict[str, Any]]]] = None
     normalize_search_fn: Optional[Callable[..., List[Dict[str, Any]]]] = None
+    canonicalize_url_fn: Optional[Callable[[re.Match[str], str], str]] = None
+    profile_meta_query_fn: Optional[Callable[[str, str], Tuple[str, str, int, Dict[str, Any], str]]] = None
+    extract_profile_meta_fn: Optional[Callable[..., Dict[str, Any]]] = None
+    parse_followers_html_fn: Optional[Callable[[str], int]] = None
+    parse_engagement_html_fn: Optional[Callable[[str], Dict[str, Any]]] = None
+    extract_transcript_fn: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None
+    reels_tab_url_fn: Optional[Callable[[str], str]] = None
+    parse_profile_reels_dom_fn: Optional[Callable[[str, Sequence[Dict[str, Any]]], Tuple[Optional[int], Dict[str, int]]]] = None
+    parse_top_videos_html_fn: Optional[Callable[..., List[Dict[str, Any]]]] = None
+    fetch_headers_fn: Optional[Callable[[], Dict[str, str]]] = None
+    normalize_author_url_fn: Optional[Callable[[str], str]] = None
 
 
 PLATFORMS_REGISTRY: Dict[str, PlatformSpec] = {}
@@ -101,21 +112,9 @@ def canonicalize_reel_url(
         for pattern in spec.reel_patterns:
             match = pattern.search(target_url)
             if match:
-                clean = match.group(0).rstrip("/")
-                lowered = clean.lower()
-                if spec.name == "youtube":
-                    vid = match.group(1)
-                    if "/shorts/" in lowered:
-                        return f"https://www.youtube.com/shorts/{vid}", "youtube"
-                    return f"https://www.youtube.com/watch?v={vid}", "youtube"
-                if spec.name == "facebook" and "/permalink.php" in lowered:
-                    qs = parse_qs(urlparse(target_url).query)
-                    story_fbid = (qs.get("story_fbid") or [match.group(1)])[0]
-                    page_id = (qs.get("id") or [""])[0]
-                    if page_id:
-                        return f"https://www.facebook.com/permalink.php?story_fbid={story_fbid}&id={page_id}", "facebook"
-                    return f"https://www.facebook.com/permalink.php?story_fbid={story_fbid}", "facebook"
-                return clean, spec.name
+                if spec.canonicalize_url_fn is not None:
+                    return spec.canonicalize_url_fn(match, target_url), spec.name
+                return match.group(0).rstrip("/"), spec.name
     return None
 
 

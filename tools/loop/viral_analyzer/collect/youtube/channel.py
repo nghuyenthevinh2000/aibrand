@@ -13,30 +13,13 @@ YOUTUBE_RESERVED_SEGMENTS = frozenset({
     "watch", "shorts", "playlist", "feed", "results", "hashtag", "live", "redirect",
 })
 
-_WORD_MULTIPLIERS: Dict[str, int] = {
-    "thousand": 1_000,
-    "nghìn": 1_000,
-    "ngàn": 1_000,
-    "million": 1_000_000,
-    "triệu": 1_000_000,
-    "billion": 1_000_000_000,
-    "tỷ": 1_000_000_000,
-}
+parse_follower_token = normalize.parse_follower_token
 
 
-def parse_follower_token(raw: str) -> int:
-    text = (raw or "").strip().lower()
-    if not text:
-        return 0
-    for word, mult in _WORD_MULTIPLIERS.items():
-        if word in text:
-            num_m = re.search(r"([0-9]+(?:[.,][0-9]+)*)", text)
-            if num_m:
-                try:
-                    return int(round(float(num_m.group(1).replace(",", ".")) * mult))
-                except ValueError:
-                    pass
-    return normalize.parse_compact_count(raw)
+def profile_meta_query(url: str, handle: str) -> Tuple[str, str, int, Dict[str, Any], str]:
+    """Return (provider, endpoint, version, payload, sub_action) for YouTube channel metadata."""
+    del url
+    return "scrapecreators", "/v1/youtube/channel", 6, {"handle": f"@{handle.lstrip('@')}"}, "enrich_yt_channel"
 
 
 def parse_handle(url: str) -> Tuple[str, str]:
@@ -165,17 +148,3 @@ def fetch_via_html(
     html = enrichment.fetch_public_html(url, "youtube", timeout=timeout)
     followers = enrichment.parse_followers_from_html("youtube", html) if html else 0
     return {"url": url, "platform": "youtube", "followers": followers}
-
-
-METHODS: Dict[str, Callable[..., Any]] = {
-    "glasser": fetch_via_glasser,
-    "html": fetch_via_html,
-}
-
-
-def fetch(*args: Any, method: str = "glasser", **kwargs: Any) -> Any:
-    """Dispatch YouTube channel collection to the requested method."""
-    fn = METHODS.get(method)
-    if fn is None:
-        raise ValueError(f"Unsupported method {method!r}; available: {sorted(METHODS)}")
-    return fn(*args, **kwargs)

@@ -1,6 +1,6 @@
-"""Facade re-exporting platform-agnostic video download and retention helpers from collect.video."""
+"""Facade re-exporting platform-agnostic video download and retention helpers from collect.media."""
 
-from loop.viral_analyzer.collect.video import (
+from loop.viral_analyzer.collect.media import (
     MANIFEST_FILENAME,
     _download_reel_video,
     _extract_video_frames,

@@ -3,16 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from loop.viral_analyzer.glasser import run_glasser_json
 from loop.viral_analyzer.collect.normalize import parse_int
-
-
-def _unwrap_output(data: Any) -> Dict[str, Any]:
-    if isinstance(data, dict) and isinstance(data.get("output"), dict) and "provider" in data:
-        return data["output"]
-    return data if isinstance(data, dict) else {}
 
 
 def normalize_comments(raw_comments: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -83,7 +77,9 @@ def fetch_via_glasser(
         )
         if err is not None or data is None:
             break
-        out = _unwrap_output(data)
+        from loop.viral_analyzer.collect.glasser_runner import unwrap_output
+
+        out = unwrap_output(data)
         batch = out.get("comments") or out.get("data") or []
         if not batch:
             break
@@ -93,16 +89,3 @@ def fetch_via_glasser(
             break
 
     return normalize_comments(raw_all)[:max_comments]
-
-
-METHODS: Dict[str, Callable[..., Any]] = {
-    "glasser": fetch_via_glasser,
-}
-
-
-def fetch(*args: Any, method: str = "glasser", **kwargs: Any) -> Any:
-    """Dispatch Facebook comments collection to the requested method."""
-    fn = METHODS.get(method)
-    if fn is None:
-        raise ValueError(f"Unsupported method {method!r}; available: {sorted(METHODS)}")
-    return fn(*args, **kwargs)

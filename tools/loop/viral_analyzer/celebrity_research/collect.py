@@ -8,10 +8,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from loop.errors import ErrorAggregator, handle_glasser_error
 from loop.viral_analyzer import collect as shared_collect, glasser, runtime
-from loop.viral_analyzer.collect import platforms
+from loop.viral_analyzer.collect import normalize, platforms
 from loop.viral_analyzer.celebrity_research import config
-from loop.viral_analyzer.keyword_research.collect import _normalize_search_result
 from loop.viral_analyzer.collect import fetch_target_reels
+
+_normalize_search_result = normalize.normalize_search_result
 
 
 def build_celebrity_queries(

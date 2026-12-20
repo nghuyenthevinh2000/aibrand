@@ -107,6 +107,12 @@ def parse_profile_reels_from_dom(
     return followers, views_by_vid
 
 
+def profile_meta_query(url: str, handle: str) -> Tuple[str, str, int, Dict[str, Any], str]:
+    """Return (provider, endpoint, version, payload, sub_action) for Facebook profile metadata."""
+    del handle
+    return "scrapecreators", "/v1/facebook/profile", 4, {"url": url}, "enrich_fb_profile"
+
+
 def extract_profile_meta(out: Dict[str, Any], url: str = "", handle: str = "") -> Dict[str, Any]:
     """Normalize a Glasser Facebook profile metadata payload."""
     del handle
@@ -212,18 +218,3 @@ def fetch_via_cdp(
                 spawned_proc.terminate()
             except Exception:
                 pass
-
-
-METHODS: Dict[str, Callable[..., Any]] = {
-    "glasser": fetch_via_glasser,
-    "html": fetch_via_html,
-    "cdp": fetch_via_cdp,
-}
-
-
-def fetch(*args: Any, method: str = "glasser", **kwargs: Any) -> Any:
-    """Dispatch Facebook channel collection to the requested method."""
-    fn = METHODS.get(method)
-    if fn is None:
-        raise ValueError(f"Unsupported method {method!r}; available: {sorted(METHODS)}")
-    return fn(*args, **kwargs)

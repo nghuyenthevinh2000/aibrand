@@ -9,7 +9,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from loop.agent import decisions
 from loop.viral_analyzer.collect import enrichment
-from loop.viral_analyzer.collect.facebook import comments as _fb_comments, reels as _fb_reels
+from loop.viral_analyzer.collect.facebook import comments as _fb_comments, content as _fb_content
+from loop.viral_analyzer.collect.glasser_runner import unwrap_output as _unwrap_output
 from loop.viral_analyzer.glasser import run_glasser_json
 from loop.viral_analyzer.collect.normalize import parse_compact_count, parse_int
 from loop.viral_analyzer.outlier_research.prompt import (
@@ -19,20 +20,13 @@ from loop.viral_analyzer.outlier_research.prompt import (
 )
 
 
-def _unwrap_output(data: Any) -> Dict[str, Any]:
-    """Unwrap Glasser `--json` envelope or return raw provider dict."""
-    if isinstance(data, dict) and isinstance(data.get("output"), dict) and "provider" in data:
-        return data["output"]
-    return data if isinstance(data, dict) else {}
-
-
 def fetch_facebook_reels(
     url: str,
     cache_dir: Optional[Path] = None,
     max_pages: int = 5,
 ) -> List[Dict[str, Any]]:
     """Paginate Facebook profile reels via ScrapeCreators."""
-    return _fb_reels.fetch_paginated_via_glasser(url, cache_dir=cache_dir, max_pages=max_pages)
+    return _fb_content.fetch_paginated_via_glasser(url, cache_dir=cache_dir, max_pages=max_pages)
 
 
 normalize_comments = _fb_comments.normalize_comments
@@ -55,7 +49,7 @@ def fetch_facebook_comments(
 
 def fetch_facebook_transcript(url: str, cache_dir: Optional[Path] = None) -> str:
     """Fetch speech transcript for a Facebook video/reel via ScrapeCreators."""
-    return _fb_reels.fetch_transcript_via_glasser(url, cache_dir=cache_dir) or ""
+    return _fb_content.fetch_transcript_via_glasser(url, cache_dir=cache_dir) or ""
 
 
 def summarize_trend_series(keyword: str, points: Sequence[Dict[str, Any]]) -> Dict[str, Any]:

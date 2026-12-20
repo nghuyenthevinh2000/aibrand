@@ -292,24 +292,3 @@ def like_reels_via_cdp(
         for ch_results in ex.map(_run_channel, channels):
             results.extend(ch_results)
     return results
-
-
-METHODS: Dict[str, Dict[str, Callable[..., Any]]] = {
-    "cdp": {
-        "follow_page": follow_page_via_cdp,
-        "follow_pages": follow_pages_via_cdp,
-        "like_reel": like_reel_via_cdp,
-        "like_reels": like_reels_via_cdp,
-    },
-}
-
-
-def act(action: str, *args: Any, method: str = "cdp", **kwargs: Any) -> Any:
-    """Dispatch a Facebook interaction action to the requested method."""
-    actions = METHODS.get(method)
-    if actions is None:
-        raise ValueError(f"Unsupported method {method!r}; available: {sorted(METHODS)}")
-    fn = actions.get(action)
-    if fn is None:
-        raise ValueError(f"Unsupported action {action!r} for {method!r}; available: {sorted(actions)}")
-    return fn(*args, **kwargs)

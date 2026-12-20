@@ -99,19 +99,6 @@ def fetch_transcript_via_glasser(
     ctx: Optional[runtime.EngineContext] = None,
 ) -> Optional[str]:
     """Fetch Instagram media transcript via Glasser ScrapeCreators."""
-    from loop.viral_analyzer.video_research.transcriber.glasser import fetch_reel_transcript
+    from loop.viral_analyzer.collect.glasser_runner import fetch_reel_transcript
 
     return fetch_reel_transcript(url, video_id=video_id, timeout=timeout, ctx=ctx)
-
-
-METHODS: Dict[str, Callable[..., Any]] = {
-    "glasser": fetch_via_glasser,
-}
-
-
-def fetch(*args: Any, method: str = "glasser", **kwargs: Any) -> Any:
-    """Dispatch Instagram reels collection to the requested method."""
-    fn = METHODS.get(method)
-    if fn is None:
-        raise ValueError(f"Unsupported method {method!r}; available: {sorted(METHODS)}")
-    return fn(*args, **kwargs)

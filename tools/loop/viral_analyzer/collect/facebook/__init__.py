@@ -1,13 +1,14 @@
-"""Facebook collectible objects: channel, reels, comments, interactions, keyword_search."""
+"""Facebook collectible objects: channel, content, cdp_reels, comments, interactions, keyword_search."""
 
 import re
 
 from loop.viral_analyzer.collect.facebook import (
+    cdp_reels,
     channel,
     comments,
+    content,
     interactions,
     keyword_search,
-    reels,
 )
 from loop.viral_analyzer.collect.platforms import PlatformSpec
 
@@ -33,7 +34,7 @@ PLATFORM_SPEC = PlatformSpec(
     handle_fn=channel.parse_handle,
     fallback_url_fn=lambda vid, _h="": f"https://www.facebook.com/reel/{vid}",
     default_profile_url_fn=lambda h: f"https://www.facebook.com/{h}",
-    profile_query_fn=reels.build_profile_query,
+    profile_query_fn=content.build_profile_query,
     search_queries_fn=keyword_search.default_search_queries,
     transcript_endpoint=("/v1/facebook/post/transcript", 4),
     transcript_url_re=re.compile(
@@ -46,15 +47,24 @@ PLATFORM_SPEC = PlatformSpec(
         r")",
         re.I,
     ),
-    normalize_profile_fn=reels.normalize_profile,
+    normalize_profile_fn=content.normalize_profile,
     normalize_search_fn=keyword_search.normalize_search_ads,
+    canonicalize_url_fn=content.canonicalize_url,
+    profile_meta_query_fn=channel.profile_meta_query,
+    extract_profile_meta_fn=channel.extract_profile_meta,
+    parse_engagement_html_fn=content.parse_engagement_from_html,
+    extract_transcript_fn=content.extract_transcript,
+    reels_tab_url_fn=channel.build_reels_tab_url,
+    parse_profile_reels_dom_fn=channel.parse_profile_reels_from_dom,
+    normalize_author_url_fn=channel.normalize_author_url,
 )
 
 __all__ = [
     "PLATFORM_SPEC",
+    "cdp_reels",
     "channel",
     "comments",
+    "content",
     "interactions",
     "keyword_search",
-    "reels",
 ]

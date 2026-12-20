@@ -12,7 +12,8 @@ from pathlib import Path
 import sys
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from loop.viral_analyzer import enrichment, normalize, runtime
+from loop.viral_analyzer import runtime
+from loop.viral_analyzer.collect import enrichment, normalize
 from loop.viral_analyzer.inflow_research.collect import (
     collect_channel_inflow,
     enrich_candidates_via_cdp,
@@ -24,9 +25,8 @@ from loop.viral_analyzer.inflow_research.config import (
     load_channels_config,
 )
 from loop.viral_analyzer.outlier_research.pipeline import _parse_post_dt, classify_format
-from loop.viral_analyzer.platforms import canonicalize_reel_url, fallback_video_url
-from loop.viral_analyzer.profile_research.config import ViralAnalyzerConfig
-from loop.viral_analyzer.profile_research.pipeline import classify_pool
+from loop.viral_analyzer.collect.platforms import canonicalize_reel_url, fallback_video_url
+from loop.viral_analyzer.config import ViralAnalyzerConfig, classify_pool
 
 _POOL_CFG = ViralAnalyzerConfig()
 

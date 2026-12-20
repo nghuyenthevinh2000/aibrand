@@ -31,7 +31,7 @@ from loop.viral_analyzer.video_research.transcriber.transcriber import (
 )
 
 if TYPE_CHECKING:
-    from loop.viral_analyzer.profile_research.config import ViralAnalyzerConfig
+    from loop.viral_analyzer.config import ViralAnalyzerConfig
 
 
 class UnifiedTranscriber:

@@ -51,7 +51,7 @@ from backend.telemetry.constants import (
     WASTED_CALLS_LIMIT,
 )
 from loop.viral_analyzer.glasser import GlasserPolicyError
-from loop.viral_analyzer.platforms import get_platform
+from loop.viral_analyzer.collect.platforms import get_platform
 
 logger = logging.getLogger(__name__)
 

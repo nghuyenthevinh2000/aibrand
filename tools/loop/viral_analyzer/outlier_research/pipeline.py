@@ -12,8 +12,8 @@ import re
 import statistics
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from loop.viral_analyzer.normalize import parse_int
-from loop.viral_analyzer.platforms import (
+from loop.viral_analyzer.collect.normalize import parse_int
+from loop.viral_analyzer.collect.platforms import (
     detect_platform,
     social_handle,
 )
@@ -529,7 +529,7 @@ def _fetch_creator_reels_batch(
     cache_dir: Path,
 ) -> Dict[str, List[Dict[str, Any]]]:
     """Fetch recent reels in parallel for selected creators."""
-    from loop.viral_analyzer.profile_research import collect as prof_collect
+    from loop.viral_analyzer import collect as prof_collect
 
     def _fetch_one(c: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
         target = {"handle": c["handle"], "url": c["url"], "platform": c["platform"], "name": c["name"]}
@@ -678,7 +678,7 @@ def run_topic_outlier_analysis(
 ) -> Dict[str, Any]:
     """Run live cross-platform search, follower enrichment, profile reel baselines, and outlier scoring."""
     from loop.viral_analyzer.glasser import ensure_glasser_env
-    from loop.viral_analyzer.profile_research.config import ViralAnalyzerConfig
+    from loop.viral_analyzer.config import ViralAnalyzerConfig
 
     ensure_glasser_env()
     run_dir = Path(run_dir).resolve()
@@ -773,7 +773,7 @@ def run_creators_outlier_analysis(
     from loop.viral_analyzer.glasser import ensure_glasser_env
     from loop.viral_analyzer.keyword_research import collect as kw_collect
     from loop.viral_analyzer.outlier_research import collect as out_collect
-    from loop.viral_analyzer.profile_research.config import ViralAnalyzerConfig
+    from loop.viral_analyzer.config import ViralAnalyzerConfig
 
     ensure_glasser_env()
     lines = load_creators_db(db_path, content_lines=content_lines, page_id=page_id)
@@ -819,7 +819,7 @@ def run_creators_outlier_analysis(
             })
 
         try:
-            from loop.viral_analyzer import enrichment
+            from loop.viral_analyzer.collect import enrichment
 
             enrichment.enrich_creators(
                 creators,
@@ -889,7 +889,7 @@ def run_profile_outlier_analysis(
     cache_dir = run_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    from loop.viral_analyzer import enrichment
+    from loop.viral_analyzer.collect import enrichment
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         prof_fut = pool.submit(enrichment.fetch_profile_meta_glasser, profile_url, "facebook", cache_dir=cache_dir)

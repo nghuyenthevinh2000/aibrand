@@ -6,7 +6,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from loop.viral_analyzer.platforms import fallback_video_url
+from loop.viral_analyzer.collect.platforms import fallback_video_url
 
 
 def get_video_duration(*_args: Any) -> int:

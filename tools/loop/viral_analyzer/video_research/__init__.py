@@ -1,6 +1,6 @@
 """Video Research Engine: single-reel analysis, downloads, retention, and transcription."""
 
-from loop.viral_analyzer.platforms import (
+from loop.viral_analyzer.collect.platforms import (
     REEL_PATTERNS,
     canonicalize_reel_url,
     detect_platform,

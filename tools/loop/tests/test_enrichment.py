@@ -1,4 +1,4 @@
-"""Offline unit tests for loop.viral_analyzer.enrichment."""
+"""Offline unit tests for loop.viral_analyzer.collect.enrichment."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ import unittest
 from unittest import mock
 
 import loop.viral_analyzer as viral_analyzer
-from loop.viral_analyzer import enrichment
+from loop.viral_analyzer.collect import enrichment
 
-ENRICH_PATH = Path(__file__).resolve().parents[1] / "viral_analyzer" / "enrichment.py"
+ENRICH_PATH = Path(__file__).resolve().parents[1] / "viral_analyzer" / "collect" / "enrichment.py"
 
 
 class TestEnrichment(unittest.TestCase):

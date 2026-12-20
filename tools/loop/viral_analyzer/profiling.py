@@ -34,7 +34,8 @@ WORKSPACE = Path(__file__).resolve().parents[3]
 if str(WORKSPACE) not in sys.path:
     sys.path.insert(0, str(WORKSPACE))
 
-from loop.viral_analyzer import normalize, platforms, runtime
+from loop.viral_analyzer import runtime
+from loop.viral_analyzer.collect import normalize, platforms
 
 ALL_CONTEXTS = ("core", "profile", "video", "keyword", "concurrency", "cache")
 
@@ -300,9 +301,9 @@ def run_core_context(iterations: int, collector: BenchCollector) -> None:
 
 
 def run_profile_context(iterations: int, collector: BenchCollector, workers: int = 5) -> None:
-    """Benchmark profile_research serial vs parallel fan-out and SingleFlight stampede collapse."""
-    from loop.viral_analyzer.profile_research import collect as prof_collect, pipeline as prof_pipeline
-    from loop.viral_analyzer.profile_research.config import StorageConfig, ViralAnalyzerConfig
+    """Benchmark content_48h_research serial vs parallel fan-out and SingleFlight stampede collapse."""
+    from loop.viral_analyzer.content_48h_research import collect as prof_collect, pipeline as prof_pipeline
+    from loop.viral_analyzer.content_48h_research.config import StorageConfig, ViralAnalyzerConfig
 
     fresh_iso = (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat()
     targets = [

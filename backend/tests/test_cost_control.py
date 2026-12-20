@@ -112,8 +112,8 @@ def test_policy_guards_and_budget_circuit_breakers():
                 payload={"url": "https://www.facebook.com/reel/123456"},
             )
 
-    # 3. profile_research blocks transcripts; reel_research caps transcript calls at 3
-    with cost_control.cost_scope("u1", "profile_research", job_id="j3_prof"):
+    # 3. content_48h_research blocks transcripts; reel_research caps transcript calls at 3
+    with cost_control.cost_scope("u1", "content_48h_research", job_id="j3_prof"):
         with pytest.raises(cost_control.CostPolicyError):
             cost_control.check_call_allowed(
                 "scrapecreators",
@@ -299,7 +299,7 @@ def test_cost_store_summaries_and_cli_report():
             (uid,),
         )
 
-    with cost_control.cost_scope(uid, "profile_research", job_id="job_sum_1", sheet_slug="s1"):
+    with cost_control.cost_scope(uid, "content_48h_research", job_id="job_sum_1", sheet_slug="s1"):
         cost_control.record_cost_event(
             provider="scrapecreators",
             endpoint="/v1/facebook/post/transcript",

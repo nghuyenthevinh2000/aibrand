@@ -117,7 +117,7 @@ class PostgresCacheStore:
             return
         from backend.db import tx
         from loop.viral_analyzer.cache import now_iso
-        from loop.viral_analyzer.platforms import detect_platform, fallback_video_url
+        from loop.viral_analyzer.collect.platforms import detect_platform, fallback_video_url
 
         eff_platform = (platform or (detect_platform(url) if url else "") or "facebook").strip().lower()
         if eff_platform not in {"facebook", "youtube", "tiktok", "instagram"}:

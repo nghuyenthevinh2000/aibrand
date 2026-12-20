@@ -38,9 +38,9 @@ from backend.social_profiles import (
 )
 from loop.viral_analyzer.glasser import ensure_glasser_env
 from loop.viral_analyzer.keyword_research.pipeline import run_viral_video_search
-from loop.viral_analyzer.profile_research.pipeline import (
+from loop.viral_analyzer.content_48h_research.pipeline import (
     run_analyzer_pipeline,
-    run_profile_research,
+    run_content_48h_research,
 )
 from loop.viral_analyzer.runtime import submit_with_context
 from loop.viral_analyzer.video_research.pipeline import (
@@ -235,7 +235,7 @@ def run_job(job: Dict[str, Any]) -> None:
 _ACTION_BY_JOB_KIND = {
     "keyword": "keyword_search",
     "reel": "reel_research",
-    "profile": "profile_research",
+    "profile": "content_48h_research",
 }
 
 
@@ -252,7 +252,7 @@ def _process_sheet(
 ) -> None:
     from backend.telemetry import cost_control
 
-    action = _ACTION_BY_JOB_KIND.get(job_kind, "profile_research")
+    action = _ACTION_BY_JOB_KIND.get(job_kind, "content_48h_research")
     with cost_control.cost_scope(user_id=user_id, action=action, job_id=job_id, sheet_slug=sheet["slug"]) as cscope:
         _process_sheet_inner(
             job_id=job_id,
@@ -336,9 +336,9 @@ def _process_sheet_inner(
 
         if is_social_url(sheet_name):
             from types import SimpleNamespace
-            from loop.viral_analyzer import platforms
+            from loop.viral_analyzer.collect import platforms
             from loop.viral_analyzer.keyword_research import expand_keyword
-            from loop.viral_analyzer.profile_research.collect import fetch_target_reels
+            from loop.viral_analyzer.content_48h_research.collect import fetch_target_reels
 
             handle, canonical = platforms.social_handle(sheet_name)
             try:
@@ -443,7 +443,7 @@ def _process_sheet_inner(
             notice = "Không trích xuất được chủ đề nào từ danh sách Reel này."
     else:
         # Standard Profile Research across creator/competitor pages: surface 48h viral reels only
-        prof_res = run_profile_research(
+        prof_res = run_content_48h_research(
             targets=targets,
             run_dir=run_dir,
             options={**options, "transcribe": False},

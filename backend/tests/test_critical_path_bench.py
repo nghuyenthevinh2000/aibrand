@@ -78,7 +78,7 @@ def run_critical_path_benchmark(
     from backend.user_profile import USER_PROFILE_STORE
     from loop.viral_analyzer import cache, runtime
     from loop.viral_analyzer.keyword_research import pipeline as kw_pipeline
-    from loop.viral_analyzer.profile_research import collect as prof_collect
+    from loop.viral_analyzer.content_48h_research import collect as prof_collect
     from loop.agent import cloud as cloud_mod
 
     # In-memory cache backing store to measure cold vs warm creator cache impact

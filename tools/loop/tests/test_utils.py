@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from loop.viral_analyzer import hashtag_research, platforms, utils
+from loop.viral_analyzer import hashtag_research, utils
+from loop.viral_analyzer.collect import platforms
 from loop.viral_analyzer.video_research import collect as video_collect
 from loop.viral_analyzer.video_research.transcriber import transcriber
 

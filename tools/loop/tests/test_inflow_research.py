@@ -477,7 +477,7 @@ class TestInflowResearch(unittest.TestCase):
 
     def test_min_likes_enrich_gate(self) -> None:
         from unittest.mock import patch
-        from loop.viral_analyzer import enrichment
+        from loop.viral_analyzer.collect import enrichment
 
         captures = [
             {
@@ -496,8 +496,8 @@ class TestInflowResearch(unittest.TestCase):
             seen_profiles.append(url)
             return {"followers": 12000}
 
-        with patch("loop.viral_analyzer.enrichment.fetch_profile_meta_glasser", side_effect=_fake_profile), \
-             patch("loop.viral_analyzer.enrichment.fetch_item_metrics_glasser", return_value=[]):
+        with patch("loop.viral_analyzer.collect.enrichment.fetch_profile_meta_glasser", side_effect=_fake_profile), \
+             patch("loop.viral_analyzer.collect.enrichment.fetch_item_metrics_glasser", return_value=[]):
             enrichment.enrich_items(
                 captures[0]["reels"],
                 stages=("glasser_profile", "glasser_metrics"),
@@ -510,7 +510,7 @@ class TestInflowResearch(unittest.TestCase):
         self.assertEqual(seen_profiles, ["https://www.facebook.com/profile.php?id=10001"])
 
     def test_parse_fb_reels_tab_dom_and_url(self) -> None:
-        from loop.viral_analyzer.enrichment import build_profile_reels_tab_url, parse_profile_reels_from_dom
+        from loop.viral_analyzer.collect.enrichment import build_profile_reels_tab_url, parse_profile_reels_from_dom
 
         self.assertEqual(
             build_profile_reels_tab_url("facebook", "https://www.facebook.com/profile.php?id=61597571420858"),
@@ -533,7 +533,7 @@ class TestInflowResearch(unittest.TestCase):
 
     def test_cdp_first_skips_glasser_when_resolved(self) -> None:
         from unittest.mock import patch
-        from loop.viral_analyzer import enrichment
+        from loop.viral_analyzer.collect import enrichment
         from loop.viral_analyzer.inflow_research import enrich_candidates_via_cdp
 
         ch = ChannelSpec(channel_id="ai_p1", topic="ai", platform="facebook", profile_dir="/tmp/p1", cdp_port=9222)
@@ -582,8 +582,8 @@ class TestInflowResearch(unittest.TestCase):
             glasser_profiles.append(url)
             return {"followers": 10000}
 
-        with patch("loop.viral_analyzer.enrichment.fetch_profile_meta_glasser", side_effect=_fake_profile), \
-             patch("loop.viral_analyzer.enrichment.fetch_item_metrics_glasser", return_value=[]):
+        with patch("loop.viral_analyzer.collect.enrichment.fetch_profile_meta_glasser", side_effect=_fake_profile), \
+             patch("loop.viral_analyzer.collect.enrichment.fetch_item_metrics_glasser", return_value=[]):
             enrichment.enrich_items(
                 captures[0]["reels"],
                 stages=("glasser_profile", "glasser_metrics"),

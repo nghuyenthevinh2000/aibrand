@@ -19,7 +19,8 @@ from loop.errors import (
     ErrorSeverity,
     handle_glasser_error,
 )
-from loop.viral_analyzer import enrichment, platforms, profiling, runtime
+from loop.viral_analyzer import profiling, runtime
+from loop.viral_analyzer.collect import enrichment, platforms
 from loop.viral_analyzer.cache import (
     persist_to_database,
     read_cached_reels_batch,
@@ -33,12 +34,13 @@ from loop.viral_analyzer.glasser import (
     check_glasser_status,
     ensure_glasser_env,
 )
-from loop.viral_analyzer.profile_research.collect import (
+from loop.viral_analyzer.content_48h_research.collect import (
     fetch_target_reels,
     resolve_profile_cache_keys,
 )
-from loop.viral_analyzer.profile_research.config import (
+from loop.viral_analyzer.config import (
     ViralAnalyzerConfig,
+    classify_pool,
     load_config,
 )
 from loop.viral_analyzer.video_research.collect import (
@@ -54,17 +56,8 @@ from loop.viral_analyzer.video_research.transcriber import (
     transcribe_reels_local,
 )
 
-logger = logging.getLogger("profile_research")
+logger = logging.getLogger("content_48h_research")
 ensure_glasser_env()
-
-
-def classify_pool(views: int, config: ViralAnalyzerConfig) -> Tuple[int, str]:
-    """Map views to one of the 5 configured traffic pools."""
-    for pool_id in sorted(config.pools.keys(), reverse=True):
-        definition = config.pools[pool_id]
-        if definition.contains(views):
-            return pool_id, definition.name
-    return 1, config.pools.get(1, config.pools[min(config.pools.keys())]).name
 
 
 def _parse_reel_pub_ts(r: Dict[str, Any], now: datetime) -> datetime:
@@ -450,7 +443,7 @@ def run_analyzer_pipeline(
     return summary_payload
 
 
-def run_profile_research(
+def run_content_48h_research(
     targets: List[Dict[str, Any]],
     run_dir: Path,
     options: Dict[str, Any],

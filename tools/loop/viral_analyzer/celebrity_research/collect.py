@@ -7,10 +7,11 @@ from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from loop.errors import ErrorAggregator, handle_glasser_error
-from loop.viral_analyzer import glasser, platforms, runtime
+from loop.viral_analyzer import collect as shared_collect, glasser, runtime
+from loop.viral_analyzer.collect import platforms
 from loop.viral_analyzer.celebrity_research import config
 from loop.viral_analyzer.keyword_research.collect import _normalize_search_result
-from loop.viral_analyzer.profile_research.collect import fetch_target_reels
+from loop.viral_analyzer.collect import fetch_target_reels
 
 
 def build_celebrity_queries(
@@ -51,49 +52,12 @@ def build_platform_requests(
 ) -> List[Tuple[str, str, int, Dict[str, Any], str]]:
     """Return Glasser (provider, endpoint, version, payload, parser_kind) specs with geo & recency."""
     plat = (platform or "").strip().lower()
+    plat_mod = shared_collect.get_platform(plat)
+    if plat_mod is not None and hasattr(plat_mod, "keyword_search"):
+        return plat_mod.keyword_search.build_requests(query, geo_cfg=geo_cfg, window_cfg=window_cfg)
+
     gl = geo_cfg["gl"]
     hl = geo_cfg["hl"]
-    region = geo_cfg["region"]
-
-    if plat == "youtube":
-        yt_query = query if (" OR " in query or query.startswith('"')) else f'"{query}"'
-        return [(
-            "scrapecreators",
-            "/v1/youtube/search",
-            4,
-            {
-                "query": yt_query,
-                "region": region,
-                "sortBy": "relevance",
-                "uploadDate": window_cfg["youtube_upload_date"],
-            },
-            "youtube",
-        )]
-    if plat == "tiktok":
-        return [(
-            "scrapecreators",
-            "/v1/tiktok/search/keyword",
-            4,
-            {
-                "query": query,
-                "region": region,
-                "sort_by": "date-posted",
-                "date_posted": window_cfg["tiktok_date_posted"],
-                "trim": True,
-            },
-            "tiktok",
-        )]
-    if plat == "instagram":
-        return [(
-            "scrapecreators",
-            "/v2/instagram/reels/search",
-            4,
-            {
-                "query": query,
-                "date_posted": window_cfg["instagram_date_posted"],
-            },
-            "instagram",
-        )]
     if plat == "google":
         # ponytail: serper /videos has additionalProperties=false and does not support tbs;
         # time filtering for /videos relies on post-fetch timestamp checks in pipeline.py.
@@ -119,20 +83,6 @@ def build_platform_requests(
                 "google",
             ),
         ]
-    if plat == "facebook":
-        return [(
-            "serper",
-            "/search",
-            2,
-            {
-                "q": f"site:facebook.com {query}",
-                "gl": gl,
-                "hl": hl,
-                "num": 10,
-                "tbs": window_cfg["serper_tbs"],
-            },
-            "facebook_serper",
-        )]
     return []
 
 

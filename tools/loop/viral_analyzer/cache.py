@@ -19,7 +19,7 @@ import time
 from typing import Any, Dict, Iterator, List, Optional, Protocol, Tuple
 
 from loop.viral_analyzer import runtime
-from loop.viral_analyzer.platforms import detect_platform, fallback_video_url
+from loop.viral_analyzer.collect.platforms import detect_platform, fallback_video_url
 
 CURRENT_DIR = Path(__file__).parent.resolve()
 WORKSPACE = CURRENT_DIR.parents[2]

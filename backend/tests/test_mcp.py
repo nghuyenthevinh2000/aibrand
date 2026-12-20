@@ -149,15 +149,15 @@ class TestAnalysisTools(unittest.TestCase):
 
     def test_analyze_channels_and_bad_url_error(self) -> None:
         srv = build_server()
-        fake_pipeline = types.ModuleType("loop.viral_analyzer.profile_research.pipeline")
-        fake_pipeline.run_profile_research = lambda targets, run_dir, options: {
+        fake_pipeline = types.ModuleType("loop.viral_analyzer.content_48h_research.pipeline")
+        fake_pipeline.run_content_48h_research = lambda targets, run_dir, options: {
             "reels": [{"url": "https://www.tiktok.com/@brand/video/123", "views": 5000}],
             "pool_distribution": {"1": 1},
             "source_breakdown": {"ok": [targets[0]["handle"]]},
             "notice": None,
             "error": None,
         }
-        with patch.dict(sys.modules, {"loop.viral_analyzer.profile_research.pipeline": fake_pipeline}):
+        with patch.dict(sys.modules, {"loop.viral_analyzer.content_48h_research.pipeline": fake_pipeline}):
             resp = srv.handle_message(
                 {
                     "jsonrpc": "2.0",
@@ -298,7 +298,7 @@ class TestAnalysisTools(unittest.TestCase):
             sys.modules,
             {"loop.viral_analyzer.video_research.transcriber": fake_transcriber},
         ), patch(
-            "loop.viral_analyzer.platforms.resolve_short_url",
+            "loop.viral_analyzer.collect.platforms.resolve_short_url",
             side_effect=lambda u: u,
         ):
             resp_warn = srv.handle_message(
@@ -362,8 +362,8 @@ class TestAnalysisTools(unittest.TestCase):
             "topics": [{"title": "Demo"}],
         }
 
-        fake_profile_pipeline = types.ModuleType("loop.viral_analyzer.profile_research.pipeline")
-        fake_profile_pipeline.run_profile_research = lambda targets, run_dir, options: {
+        fake_profile_pipeline = types.ModuleType("loop.viral_analyzer.content_48h_research.pipeline")
+        fake_profile_pipeline.run_content_48h_research = lambda targets, run_dir, options: {
             "reels": [{"url": "https://www.tiktok.com/@brand/video/123", "views": 5000}],
             "pool_distribution": {"1": 1},
             "source_breakdown": {"ok": [targets[0]["handle"]]},
@@ -387,7 +387,7 @@ class TestAnalysisTools(unittest.TestCase):
                 "backend.db": fake_db,
                 "backend.store": fake_store,
                 "loop.viral_analyzer.video_research.pipeline": fake_video_pipeline,
-                "loop.viral_analyzer.profile_research.pipeline": fake_profile_pipeline,
+                "loop.viral_analyzer.content_48h_research.pipeline": fake_profile_pipeline,
                 "loop.viral_analyzer.keyword_research.pipeline": fake_keyword_pipeline,
             },
         ):

@@ -17,7 +17,7 @@ from loop.agent.cloud import qwen_chat_completion
 from loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
 from loop.viral_analyzer import profiling, runtime
 from loop.viral_analyzer.utils import extract_json_candidates as _extract_json_candidates
-from loop.viral_analyzer.platforms import (
+from loop.viral_analyzer.collect.platforms import (
     REEL_PATTERNS,
     canonicalize_reel_url,
     detect_platform,

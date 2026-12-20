@@ -1,17 +1,13 @@
 """Centralized, single-purpose & multi-stage platform enrichment utilities.
 
-Layers:
-1. Pure extractors (zero I/O): HTML/DOM/Glasser payload parsers per platform.
-2. Pluggable transport fetchers: public HTTP HTML, Glasser profile/item APIs.
-3. Single-purpose stages: cache, HTML followers, HTML engagement, DOM reels, Glasser profile/metrics.
-4. Multi-stage assemblers: ``enrich_creators()`` and ``enrich_items()``.
+Platform-specific HTML/DOM/Glasser parsers live in ``collect/{facebook,youtube,tiktok,instagram}/``.
+This module coordinates transport fetching, caching, and multi-stage assemblers.
 """
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import html as html_lib
 import json
 from pathlib import Path
 import re
@@ -19,31 +15,8 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import urllib.request
 
-from loop.viral_analyzer import normalize, platforms, runtime
-
-# -- Layer 1: Pure Extractors (zero I/O) -------------------------------------
-
-_ENGAGEMENT_PATTERNS: Dict[str, Tuple[re.Pattern[str], ...]] = {
-    "likes": (
-        re.compile(r'"unified_reactors"\s*:\s*\{\s*"count"\s*:\s*(\d+)'),
-        re.compile(r'"likers"\s*:\s*\{\s*"count"\s*:\s*(\d+)'),
-    ),
-    "comments": (
-        re.compile(r'"total_comment_count"\s*:\s*(\d+)'),
-        re.compile(r'"comment_count"\s*:\s*\{\s*"total_count"\s*:\s*(\d+)'),
-    ),
-    "shares": (
-        re.compile(r'"share_count_reduced"\s*:\s*"([^"]+)"'),
-    ),
-}
-
-_FB_PROFILE_ID_RE = re.compile(r"profile\.php\?id=(\d+)", re.I)
-_NUMERIC_FB_PROFILE_RE = re.compile(r"^https?://(?:www\.)?facebook\.com/(\d+)/?$", re.I)
-_FB_FOLLOWERS_TEXT_RE = re.compile(
-    r"(\d+(?:[.,]\d+)?\s*(?:K|M|B|N|TR)?)\s*(?:followers|người theo dõi)",
-    re.I,
-)
-_FB_REEL_HREF_RE = re.compile(r"/reel/(\d+)")
+from loop.viral_analyzer import runtime
+from loop.viral_analyzer.collect import normalize, platforms
 
 
 def _unwrap_glasser_output(data: Any) -> Dict[str, Any]:
@@ -68,47 +41,18 @@ def _extract_count(value: Any) -> Optional[int]:
     return None
 
 
-_WORD_MULTIPLIERS: Dict[str, int] = {
-    "thousand": 1_000,
-    "nghìn": 1_000,
-    "ngàn": 1_000,
-    "million": 1_000_000,
-    "triệu": 1_000_000,
-    "billion": 1_000_000_000,
-    "tỷ": 1_000_000_000,
-}
-
-
-def _parse_follower_token(raw: str) -> int:
-    text = (raw or "").strip().lower()
-    if not text:
-        return 0
-    for word, mult in _WORD_MULTIPLIERS.items():
-        if word in text:
-            num_m = re.search(r"([0-9]+(?:[.,][0-9]+)*)", text)
-            if num_m:
-                try:
-                    return int(round(float(num_m.group(1).replace(",", ".")) * mult))
-                except ValueError:
-                    pass
-    return normalize.parse_compact_count(raw)
-
+# -- Layer 1: Pure Extractors (delegating per platform) ----------------------
 
 def parse_followers_from_html(platform: str, html: str) -> int:
     """Extract follower/subscriber count from raw HTML or rendered page text."""
     if not html:
         return 0
-    is_yt = (platform or "").strip().lower() == "youtube"
-    if is_yt:
-        for pat in (
-            r'"metadataParts":\[\{"text":\{"content":"([0-9]+(?:[.,][0-9]+)*\s*(?:thousand|million|billion|[KMB])?)\s+subscribers"',
-            r'"accessibilityLabel":"([0-9]+(?:[.,][0-9]+)*\s*(?:thousand|million|billion|[KMB])?)\s+subscribers',
-        ):
-            m_yt = re.search(pat, html, re.IGNORECASE)
-            if m_yt:
-                count = _parse_follower_token(m_yt.group(1))
-                if count > 0:
-                    return count
+    if (platform or "").strip().lower() == "youtube":
+        from loop.viral_analyzer.collect.youtube import channel as yt_ch
+
+        count = yt_ch.parse_followers_from_html(html)
+        if count > 0:
+            return count
     m_json = re.search(r'"followerCount"\s*:\s*(\d+)', html)
     if m_json:
         return int(m_json.group(1))
@@ -117,87 +61,29 @@ def parse_followers_from_html(platform: str, html: str) -> int:
         html,
         re.IGNORECASE,
     )
-    return _parse_follower_token(m.group(1)) if m else 0
+    if not m:
+        return 0
+    from loop.viral_analyzer.collect.youtube.channel import parse_follower_token
+
+    return parse_follower_token(m.group(1))
 
 
 def parse_engagement_from_html(platform: str, html: str) -> Dict[str, Any]:
     """Extract views, likes, comments, shares, and published_at from item HTML or inline JSON."""
-    out: Dict[str, Any] = {}
     if not html:
-        return out
+        return {}
     plat = (platform or "").strip().lower()
-
     if plat == "youtube":
-        mv = re.search(r'"viewCount"\s*:\s*"(\d+)"', html)
-        if mv:
-            out["views"] = int(mv.group(1))
-        for pat in (
-            r'like this video along with ([0-9,]+) other',
-            r'"likeCount"\s*:\s*(\d+)',
-        ):
-            ml = re.search(pat, html, re.I)
-            if ml:
-                out["likes"] = int(ml.group(1).replace(",", ""))
-                break
-        for pat in (
-            r'"commentCount"\s*:\s*\{\s*"simpleText"\s*:\s*"([^"]+)"',
-            r'"commentCount"\s*:\s*(\d+)',
-        ):
-            mc = re.search(pat, html)
-            if mc:
-                cv = _extract_count(mc.group(1))
-                if cv is not None:
-                    out["comments"] = cv
-                break
-        mp = re.search(r'"publishDate"\s*:\s*"([^"]+)"', html)
-        if mp:
-            out["published_at"] = mp.group(1)
-        return out
+        from loop.viral_analyzer.collect.youtube.video import parse_engagement_from_html as _parse
 
+        return _parse(html)
     if plat == "tiktok":
-        for field, key in (
-            ("views", "playCount"),
-            ("likes", "diggCount"),
-            ("comments", "commentCount"),
-            ("shares", "shareCount"),
-        ):
-            m = re.search(rf'"{key}"\s*:\s*(\d+)', html)
-            if m:
-                out[field] = int(m.group(1))
-        return out
+        from loop.viral_analyzer.collect.tiktok.video import parse_engagement_from_html as _parse
 
-    for pat in _ENGAGEMENT_PATTERNS["likes"]:
-        m = pat.search(html)
-        if m:
-            out["likes"] = int(m.group(1))
-            break
-    for pat in _ENGAGEMENT_PATTERNS["comments"]:
-        m = pat.search(html)
-        if m:
-            out["comments"] = int(m.group(1))
-            break
-    for pat in _ENGAGEMENT_PATTERNS["shares"]:
-        m = pat.search(html)
-        if m:
-            sv = _extract_count(m.group(1))
-            if sv is not None:
-                out["shares"] = sv
-            break
+        return _parse(html)
+    from loop.viral_analyzer.collect.facebook.reels import parse_engagement_from_html as _parse
 
-    if not out:
-        text = html_lib.unescape(html[:131_072])
-        for field, pat in (
-            ("views", r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s*(?:views|lượt xem)'),
-            ("likes", r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s*(?:reactions|likes|cảm xúc|lượt thích)'),
-            ("comments", r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s*(?:comments|bình luận)'),
-            ("shares", r'([0-9]+(?:[.,][0-9]+)*\s*(?:TR|[KMBN])?)\s*(?:shares|lượt chia sẻ)'),
-        ):
-            m = re.search(pat, text, re.I)
-            if m:
-                v = _extract_count(m.group(1))
-                if v is not None:
-                    out[field] = v
-    return out
+    return _parse(html)
 
 
 def build_profile_reels_tab_url(platform: str, author_url: str) -> str:
@@ -207,13 +93,13 @@ def build_profile_reels_tab_url(platform: str, author_url: str) -> str:
         return ""
     plat = (platform or platforms.detect_platform(cleaned)).strip().lower()
     if plat == "youtube":
-        base = cleaned.rstrip("/")
-        return base if base.endswith("/shorts") else f"{base}/shorts"
+        from loop.viral_analyzer.collect.youtube.channel import build_reels_tab_url
+
+        return build_reels_tab_url(cleaned)
     if plat == "facebook":
-        m = _FB_PROFILE_ID_RE.search(cleaned)
-        if m:
-            return f"https://www.facebook.com/profile.php?id={m.group(1)}&sk=reels_tab"
-        return cleaned.rstrip("/") + "/reels/"
+        from loop.viral_analyzer.collect.facebook.channel import build_reels_tab_url
+
+        return build_reels_tab_url(cleaned)
     return cleaned
 
 
@@ -224,27 +110,9 @@ def parse_profile_reels_from_dom(
 ) -> Tuple[Optional[int], Dict[str, int]]:
     """Parse (followers, {video_id: views}) from a profile Reels tab DOM snapshot."""
     del platform
-    followers: Optional[int] = None
-    fm = _FB_FOLLOWERS_TEXT_RE.search(header_text or "")
-    if fm:
-        parsed_f = _extract_count(fm.group(1))
-        if parsed_f is not None and parsed_f > 0:
-            followers = parsed_f
+    from loop.viral_analyzer.collect.facebook.channel import parse_profile_reels_from_dom as _parse
 
-    views_by_vid: Dict[str, int] = {}
-    for item in links or ():
-        if not isinstance(item, dict):
-            continue
-        href = str(item.get("href") or "")
-        rm = _FB_REEL_HREF_RE.search(href)
-        if not rm:
-            continue
-        vid = rm.group(1)
-        v = _extract_count(str(item.get("text") or "").strip())
-        if v is not None and v > 0:
-            views_by_vid[vid] = max(views_by_vid.get(vid, 0), v)
-
-    return followers, views_by_vid
+    return _parse(header_text, links)
 
 
 def parse_top_videos_from_html(
@@ -264,43 +132,30 @@ def parse_top_videos_from_html(
     dedupe_fn = thumb_dedupe_fn or (lambda u: u)
     renderable_fn = thumb_renderable_fn or (lambda u: bool(u))
     inline_fn = inline_thumb_fn or (lambda u: u)
-    is_yt = (platform or "").strip().lower() == "youtube" or "youtube.com" in url
+    if (platform or "").strip().lower() == "youtube" or "youtube.com" in url:
+        from loop.viral_analyzer.collect.youtube.channel import parse_top_videos_from_html as _parse
+
+        return _parse(html, existing_thumbs, need, thumb_dedupe_fn=dedupe_fn, thumb_renderable_fn=renderable_fn)
 
     found: List[Dict[str, Any]] = []
     seen = {dedupe_fn(t) for t in existing_thumbs if renderable_fn(t)}
-    if is_yt:
-        for vid in re.findall(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"', html):
-            thumb = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+    patterns = (
+        r'"(?:cover|originCover|dynamicCover|thumbnail_url|display_url)"\s*:\s*"(https?:[^"]+)"',
+        r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](https?://[^"\']+)["\']',
+    )
+    for pat in patterns:
+        for raw_u in re.findall(pat, html):
+            thumb = raw_u.replace("\\u002F", "/").replace("\\u0026", "&").replace("\\/", "/").strip()
             key = dedupe_fn(thumb)
-            if key in seen:
+            if not thumb.startswith(("http://", "https://")) or key in seen:
+                continue
+            thumb = inline_fn(thumb)
+            if not thumb or not renderable_fn(thumb):
                 continue
             seen.add(key)
-            found.append({
-                "title": "",
-                "url": f"https://www.youtube.com/watch?v={vid}",
-                "thumbnail_url": thumb,
-                "views": 0,
-            })
+            found.append({"title": "", "url": url, "thumbnail_url": thumb, "views": 0})
             if len(found) >= need:
                 return found
-    else:
-        patterns = (
-            r'"(?:cover|originCover|dynamicCover|thumbnail_url|display_url)"\s*:\s*"(https?:[^"]+)"',
-            r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](https?://[^"\']+)["\']',
-        )
-        for pat in patterns:
-            for raw_u in re.findall(pat, html):
-                thumb = raw_u.replace("\\u002F", "/").replace("\\u0026", "&").replace("\\/", "/").strip()
-                key = dedupe_fn(thumb)
-                if not thumb.startswith(("http://", "https://")) or key in seen:
-                    continue
-                thumb = inline_fn(thumb)
-                if not thumb or not renderable_fn(thumb):
-                    continue
-                seen.add(key)
-                found.append({"title": "", "url": url, "thumbnail_url": thumb, "views": 0})
-                if len(found) >= need:
-                    return found
     return found
 
 
@@ -314,37 +169,20 @@ def extract_profile_meta(
     out = _unwrap_glasser_output(data)
     plat = (platform or "facebook").strip().lower()
     if plat == "youtube":
-        raw_sub = (
-            out.get("subscriberCountInt")
-            or out.get("subscriberCount")
-            or out.get("subscriberCountText")
-            or out.get("subscribers")
-        )
-        followers = _extract_count(raw_sub) or 0
-        return {
-            "handle": handle or str(out.get("handle") or "").lstrip("@"),
-            "name": out.get("name") or out.get("title") or handle,
-            "followers": followers or 0,
-        }
+        from loop.viral_analyzer.collect.youtube.channel import extract_profile_meta as _extract
+
+        return _extract(out, handle=handle)
     if plat == "facebook":
-        return {
-            "name": out.get("name") or "",
-            "id": str(out.get("id") or ""),
-            "url": out.get("url") or url,
-            "category": out.get("category") or "",
-            "followers": normalize.parse_int(out.get("followerCount") or out.get("followers")) or 0,
-            "likes": normalize.parse_int(out.get("likeCount") or out.get("likes")) or 0,
-            "talking_about": normalize.parse_int(out.get("talkingAboutCount")) or 0,
-            "creation_date": out.get("creationDate") or "",
-            "intro": out.get("pageIntro") or out.get("intro") or out.get("about") or "",
-        }
-    return {
-        "handle": handle or str(out.get("uniqueId") or out.get("username") or ""),
-        "name": out.get("nickname") or out.get("full_name") or out.get("name") or handle,
-        "followers": normalize.parse_int(
-            out.get("followerCount") or out.get("follower_count") or out.get("followers")
-        ) or 0,
-    }
+        from loop.viral_analyzer.collect.facebook.channel import extract_profile_meta as _extract
+
+        return _extract(out, url=url, handle=handle)
+    if plat == "tiktok":
+        from loop.viral_analyzer.collect.tiktok.channel import extract_profile_meta as _extract
+
+        return _extract(out, handle=handle)
+    from loop.viral_analyzer.collect.instagram.channel import extract_profile_meta as _extract
+
+    return _extract(out, handle=handle)
 
 
 def extract_item_metrics(platform: str, data: Any) -> List[Dict[str, Any]]:
@@ -385,14 +223,18 @@ def extract_item_metrics(platform: str, data: Any) -> List[Dict[str, Any]]:
 
 def channel_fetch_headers(url: str, platform: str = "") -> Dict[str, str]:
     """Return appropriate User-Agent / Accept-Language headers for public channel HTML."""
-    is_yt = (platform or "").lower() == "youtube" or "youtube.com" in (url or "")
-    if is_yt:
-        ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
-    elif "tiktok.com" in (url or ""):
-        ua = "facebookexternalhit/1.1"
-    else:
-        ua = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
-    return {"User-Agent": ua, "Accept-Language": "en-US,en;q=0.9"}
+    if (platform or "").lower() == "youtube" or "youtube.com" in (url or ""):
+        from loop.viral_analyzer.collect.youtube.channel import fetch_headers
+
+        return fetch_headers()
+    if "tiktok.com" in (url or ""):
+        from loop.viral_analyzer.collect.tiktok.channel import fetch_headers
+
+        return fetch_headers()
+    return {
+        "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
 
 
 def fetch_public_html(
@@ -567,9 +409,9 @@ def normalize_author_url(url: str, platform: str = "", handle: str = "") -> str:
     if not author_url and handle:
         author_url = platforms.default_profile_url(plat, str(handle))
     if plat == "facebook" and author_url:
-        m = _NUMERIC_FB_PROFILE_RE.match(author_url)
-        if m:
-            return f"https://www.facebook.com/profile.php?id={m.group(1)}"
+        from loop.viral_analyzer.collect.facebook.channel import normalize_author_url as _norm_fb
+
+        return _norm_fb(author_url)
     return author_url
 
 

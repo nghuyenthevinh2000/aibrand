@@ -11,7 +11,8 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from loop.viral_analyzer import normalize, platforms, runtime
+from loop.viral_analyzer import runtime
+from loop.viral_analyzer.collect import normalize, platforms
 from loop.viral_analyzer.cache import (
     NO_TRANSCRIPT_SENTINEL,
     get_cached_transcript,

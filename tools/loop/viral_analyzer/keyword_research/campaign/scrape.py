@@ -11,7 +11,7 @@ import json
 import subprocess
 import sys
 
-from loop.viral_analyzer import normalize, platforms as va_platforms
+from loop.viral_analyzer.collect import normalize, platforms as va_platforms
 from loop.viral_analyzer.keyword_research import config as hc
 from loop.viral_analyzer.keyword_research.campaign import verify as hv
 

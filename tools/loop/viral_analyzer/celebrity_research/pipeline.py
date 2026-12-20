@@ -14,7 +14,8 @@ import sys
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from loop.errors import ErrorAggregator
-from loop.viral_analyzer import enrichment, platforms, runtime
+from loop.viral_analyzer import runtime
+from loop.viral_analyzer.collect import enrichment, platforms
 from loop.viral_analyzer.celebrity_research import collect, config
 from loop.viral_analyzer.outlier_research.pipeline import _parse_post_dt
 

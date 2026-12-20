@@ -25,7 +25,7 @@ def _mcp_run_dir(subdir: str) -> Path:
 
 
 def _normalize_channel_target(url: str) -> Dict[str, Any]:
-    from loop.viral_analyzer.platforms import detect_platform, is_reel_url, social_handle
+    from loop.viral_analyzer.collect.platforms import detect_platform, is_reel_url, social_handle
 
     raw = str(url or "").strip()
     if not raw.lower().startswith(("http://", "https://")):
@@ -322,9 +322,9 @@ def _analyze_channels(
         raise ValueError("urls must be a non-empty list of channel URLs.")
     targets = [_normalize_channel_target(u) for u in urls]
 
-    from loop.viral_analyzer.profile_research.pipeline import run_profile_research
+    from loop.viral_analyzer.content_48h_research.pipeline import run_content_48h_research
 
-    result = run_profile_research(
+    result = run_content_48h_research(
         targets=targets,
         run_dir=_mcp_run_dir("channel_research"),
         options={
@@ -423,7 +423,7 @@ def _get_reel_transcript(
     if not clean_input:
         raise ValueError("reel_url is required.")
 
-    from loop.viral_analyzer.platforms import (
+    from loop.viral_analyzer.collect.platforms import (
         _is_short_redirect_url,
         canonicalize_reel_url,
         detect_platform,
@@ -517,7 +517,7 @@ def _save_reel(
 
     from backend.db import tx
     from backend.store import now_iso
-    from loop.viral_analyzer.platforms import canonicalize_reel_url, detect_platform
+    from loop.viral_analyzer.collect.platforms import canonicalize_reel_url, detect_platform
 
     canon_res = canonicalize_reel_url(raw_url)
     clean_url = canon_res[0] if canon_res else raw_url

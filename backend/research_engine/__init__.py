@@ -12,8 +12,8 @@ from loop.viral_analyzer.keyword_research.pipeline import (
     expand_keyword,
     run_viral_video_search,
 )
-from loop.viral_analyzer.profile_research.pipeline import (
-    run_profile_research,
+from loop.viral_analyzer.content_48h_research.pipeline import (
+    run_content_48h_research,
 )
 from loop.viral_analyzer.video_research.pipeline import (
     analyze_video_structure,
@@ -46,6 +46,6 @@ __all__ = [
     "research_single_reel",
     "resolve_agent",
     "run_job",
-    "run_profile_research",
+    "run_content_48h_research",
     "run_viral_video_search",
 ]

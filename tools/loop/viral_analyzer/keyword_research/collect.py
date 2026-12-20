@@ -19,7 +19,8 @@ import urllib.request
 from loop.agent import decisions
 from loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
 from loop.errors import ErrorAggregator, handle_glasser_error
-from loop.viral_analyzer import cache, enrichment, glasser, normalize, platforms, runtime
+from loop.viral_analyzer import cache, glasser, runtime
+from loop.viral_analyzer.collect import enrichment, normalize, platforms
 from loop.viral_analyzer.keyword_research import config
 from loop.viral_analyzer.keyword_research import prompt as prompt_lib
 from loop.viral_analyzer.utils import (

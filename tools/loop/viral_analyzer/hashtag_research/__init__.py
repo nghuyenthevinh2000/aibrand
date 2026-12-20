@@ -11,7 +11,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from loop.errors import ErrorAggregator, handle_glasser_error
 from loop.agent import decisions
-from loop.viral_analyzer import glasser, normalize, runtime
+from loop.viral_analyzer import glasser, runtime
+from loop.viral_analyzer.collect import normalize
 from loop.viral_analyzer.utils import strip_accents
 
 HASHTAG_PLATFORMS = ("tiktok", "instagram")

@@ -1,4 +1,11 @@
-"""Profile-level reel/video acquisition and single-flight cache management."""
+"""Consolidated per-platform collection package and shared profile/channel acquisition.
+
+Platform subpackages:
+- ``facebook``: channel, reels (incl. single-item video/transcript), comments, interactions, keyword_search
+- ``youtube``: channel, video, keyword_search
+- ``tiktok``: channel, video, keyword_search
+- ``instagram``: channel, reels, keyword_search
+"""
 
 from __future__ import annotations
 
@@ -7,7 +14,8 @@ from pathlib import Path
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from loop.viral_analyzer import platforms, runtime
+from loop.viral_analyzer import runtime
+from loop.viral_analyzer.collect import platforms
 from loop.viral_analyzer.cache import (
     read_cached_reels,
     write_cached_reels,
@@ -58,7 +66,7 @@ def _normalize_profile_reels(data: Any, platform: str, handle: str) -> List[Dict
 
 
 def resolve_profile_cache_keys(target: Dict[str, Any], config: Any) -> Tuple[str, str, str, str, str]:
-    """Return (platform, handle, cache_key, provider, endpoint) for a profile target."""
+    """Return (platform, handle, cache_key, provider, endpoint) for a profile/channel target."""
     platform, handle, _profile_url, provider, endpoint, _ver, _payload = _resolve_profile_query(target, config)
     cache_key = handle if platform == "facebook" else f"{platform}:{handle}"
     return platform, handle, cache_key, provider, endpoint
@@ -76,7 +84,7 @@ def fetch_target_reels(
     pending_cache_writes: Optional[List[Tuple[str, List[Dict[str, Any]], str, str, Optional[float]]]] = None,
     not_found_collector: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
-    """Fetch profile reels/videos via single-flight Glasser ScrapeCreators or centralized cache."""
+    """Fetch profile/channel reels or videos via single-flight Glasser ScrapeCreators or cache."""
     eng_ctx = ctx or runtime.default_context()
     platform, handle, profile_url, provider, endpoint, endpoint_version, query_payload = _resolve_profile_query(
         target, config
@@ -85,7 +93,6 @@ def fetch_target_reels(
     slug = cache_key.replace(":", "_").replace(".", "_")
 
     with eng_ctx.single_flight.acquire(f"profile:{cache_key}"):
-        # 1. Check prefetched batch cache, then centralized cache (with legacy JSON auto-import)
         cached = None
         if prefetched_cache is not None:
             cached = prefetched_cache.get(cache_key)
@@ -122,7 +129,6 @@ def fetch_target_reels(
                 progress_cb(f"[cache] Dùng cache ({len(reels)} reel) cho {handle} ({src_label})")
             return reels
 
-        # 2. Glasser CLI Fetch
         msg = f"    [api] Gọi Glasser ({platform}) cho {handle}..."
         print(msg)
         if progress_cb:
@@ -192,7 +198,6 @@ def fetch_target_reels(
             except OSError:
                 pass
 
-        # Record error if Glasser query failed
         if glasser_err:
             if error_collector is not None:
                 error_collector.append(glasser_err)
@@ -201,7 +206,6 @@ def fetch_target_reels(
             if progress_cb:
                 progress_cb(log_msg)
 
-        # 3. Fallback to expired cache if Glasser query failed or was unavailable
         expired = read_cached_reels(
             cache_key,
             cache_dir=cache_dir,
@@ -225,3 +229,49 @@ def fetch_target_reels(
                 return reels
 
         return []
+
+
+from loop.viral_analyzer.collect import (  # noqa: E402
+    cdp,
+    enrichment,
+    facebook,
+    instagram,
+    normalize,
+    platforms,
+    tiktok,
+    urls,
+    video,
+    youtube,
+)
+
+PLATFORMS: Dict[str, Any] = {
+    "facebook": facebook,
+    "youtube": youtube,
+    "tiktok": tiktok,
+    "instagram": instagram,
+}
+
+
+def get_platform(name: str) -> Optional[Any]:
+    """Return the platform collect subpackage for ``name`` (or None if unsupported)."""
+    return PLATFORMS.get((name or "").strip().lower())
+
+
+__all__ = [
+    "PLATFORMS",
+    "cdp",
+    "enrichment",
+    "facebook",
+    "fetch_target_reels",
+    "get_platform",
+    "instagram",
+    "normalize",
+    "platforms",
+    "read_cached_reels",
+    "resolve_profile_cache_keys",
+    "tiktok",
+    "urls",
+    "video",
+    "write_cached_reels",
+    "youtube",
+]

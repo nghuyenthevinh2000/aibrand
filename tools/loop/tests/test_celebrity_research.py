@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 import loop.viral_analyzer as viral_analyzer
-from loop.viral_analyzer import normalize
+from loop.viral_analyzer.collect import normalize
 from loop.viral_analyzer.celebrity_research import (
     CelebrityResearchConfig,
     CelebritySpec,

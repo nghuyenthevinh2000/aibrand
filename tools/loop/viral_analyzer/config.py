@@ -1,9 +1,11 @@
-"""Configuration parser and validator for profile viral analyzer pipeline."""
+"""Research-agnostic configuration, traffic pool definitions, and loader for viral_analyzer."""
+
+from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from loop.viral_analyzer.cache import default_video_dir
 
@@ -59,6 +61,17 @@ class ViralAnalyzerConfig:
     glasser_endpoint: str = "/v1/facebook/profile/reels"
     glasser_endpoint_version: int = 2
     budget_ceiling_usd: float = 1.0
+
+
+def classify_pool(views: int, config: Optional[ViralAnalyzerConfig] = None) -> Tuple[int, str]:
+    """Map views to one of the configured traffic pools (defaults to DEFAULT_POOLS)."""
+    pools = config.pools if config is not None else DEFAULT_POOLS
+    for pool_id in sorted(pools.keys(), reverse=True):
+        definition = pools[pool_id]
+        if definition.contains(views):
+            return pool_id, definition.name
+    first_id = min(pools.keys())
+    return first_id, pools[first_id].name
 
 
 def load_config(config_path_or_dict: Any) -> ViralAnalyzerConfig:

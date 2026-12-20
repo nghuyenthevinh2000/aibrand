@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from loop.errors import ErrorAggregator
-from loop.viral_analyzer import hashtag_research, normalize, profiling, runtime
+from loop.viral_analyzer import hashtag_research, profiling, runtime
+from loop.viral_analyzer.collect import normalize
 from loop.viral_analyzer.keyword_research import collect, config
 from loop.viral_analyzer.keyword_research.campaign.generate import (
     build_prompt,

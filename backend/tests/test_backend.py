@@ -27,8 +27,8 @@ from backend.research_engine.research import (
     parse_video_analyses,
 )
 from backend.store import JobStore
-from loop.viral_analyzer.profile_research.config import load_config
-from loop.viral_analyzer.profile_research.pipeline import run_analyzer_pipeline
+from loop.viral_analyzer.content_48h_research.config import load_config
+from loop.viral_analyzer.content_48h_research.pipeline import run_analyzer_pipeline
 import unittest.mock as mock
 
 
@@ -441,7 +441,7 @@ class BackendTests(unittest.TestCase):
 
     def test_fetch_target_reels_cache_hit_and_fallback(self):
         from loop.viral_analyzer.cache import write_cached_reels
-        from loop.viral_analyzer.profile_research.collect import fetch_target_reels
+        from loop.viral_analyzer.content_48h_research.collect import fetch_target_reels
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
             fake_reels = [{"video_id": "99", "url": "https://facebook.com/reel/99", "view_count": 1000}]
@@ -480,7 +480,7 @@ class BackendTests(unittest.TestCase):
 
     def test_duplicate_target_uses_cache(self):
         from loop.viral_analyzer.cache import read_cached_reels
-        from loop.viral_analyzer.profile_research.collect import fetch_target_reels
+        from loop.viral_analyzer.content_48h_research.collect import fetch_target_reels
         import subprocess
         import unittest.mock as mock
 
@@ -531,7 +531,7 @@ class BackendTests(unittest.TestCase):
                 self.assertTrue(any("[cache] Dùng cache" in log for log in logs_2))
 
     def test_pipeline_duplicate_targets_hit_cache(self):
-        from loop.viral_analyzer.profile_research.pipeline import run_analyzer_pipeline
+        from loop.viral_analyzer.content_48h_research.pipeline import run_analyzer_pipeline
         import subprocess
         import unittest.mock as mock
 
@@ -1391,7 +1391,7 @@ class BackendTests(unittest.TestCase):
                 "logs": [],
             })
             with mock.patch("backend.research_engine.research.research_single_reel", return_value={"topics": [{"title": "T1", "source_urls": ["https://www.facebook.com/reel/123456"]}], "reel_url": "https://www.facebook.com/reel/123456", "video_id": "123456"}) as mock_reel, \
-                 mock.patch("backend.research_engine.research.run_profile_research") as mock_profile:
+                 mock.patch("backend.research_engine.research.run_content_48h_research") as mock_profile:
                 _process_sheet(job_id, 1, 1, sheet, run_dir, {"agent": "agy"}, job_kind="reel")
             mock_reel.assert_called_once()
             mock_profile.assert_not_called()
@@ -2060,7 +2060,7 @@ class BackendTests(unittest.TestCase):
 
     def test_brand_scout_accepts_creator_link_and_determines_keywords(self):
         from backend.research_engine import research
-        from loop.viral_analyzer.profile_research import collect as profile_collect
+        from loop.viral_analyzer.content_48h_research import collect as profile_collect
         from loop.agent import cloud as cloud_mod
 
         fake_reels = [
@@ -2559,10 +2559,10 @@ class BackendTests(unittest.TestCase):
                     }), encoding="utf-8")
                 return subprocess.CompletedProcess(cmd, 0, stdout="Run ID: r1\nResponse: HTTP 200\nCharge: $0.00188\n", stderr="")
 
-            with mock.patch("loop.viral_analyzer.profile_research.collect.read_cached_reels", return_value=None), \
-                 mock.patch("loop.viral_analyzer.profile_research.collect.write_cached_reels") as mock_write_cache, \
+            with mock.patch("loop.viral_analyzer.collect.read_cached_reels", return_value=None), \
+                 mock.patch("loop.viral_analyzer.collect.write_cached_reels") as mock_write_cache, \
                  mock.patch("loop.viral_analyzer.glasser.check_glasser_key", return_value=(True, None)), \
-                 mock.patch("loop.viral_analyzer.profile_research.pipeline.persist_to_database"), \
+                 mock.patch("loop.viral_analyzer.content_48h_research.pipeline.persist_to_database"), \
                  mock.patch("backend.telemetry.cost_control.record_cost_event"), \
                  mock.patch("backend.telemetry.cost_control.shutil.which", return_value="/usr/local/bin/glasser"), \
                  mock.patch("backend.telemetry.cost_control.subprocess.run", side_effect=fake_run):
@@ -2650,8 +2650,8 @@ class BackendTests(unittest.TestCase):
 
     def test_facebook_share_resolution_validation_and_not_found_notice(self):
         from backend.social_profiles import SocialProfileStore
-        from loop.viral_analyzer import platforms
-        from loop.viral_analyzer.profile_research.pipeline import run_profile_research
+        from loop.viral_analyzer.collect import platforms
+        from loop.viral_analyzer.content_48h_research.pipeline import run_content_48h_research
 
         # 1. Share URL resolves to official page via resolve_short_url
         with mock.patch.object(
@@ -2687,9 +2687,9 @@ class BackendTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.add_profile("Sở thích", "https://www.facebook.com/groups/12345/", "Test", user_id="u_test")
 
-        # 4. not_found channels are surfaced in run_profile_research notice
+        # 4. not_found channels are surfaced in run_content_48h_research notice
         with tempfile.TemporaryDirectory() as tmpdir:
-            res = run_profile_research(
+            res = run_content_48h_research(
                 targets=[{"url": "https://www.facebook.com/badpage", "handle": "badpage"}],
                 run_dir=Path(tmpdir),
                 options={"window_hours": 48},
@@ -2727,7 +2727,7 @@ class BackendTests(unittest.TestCase):
                     store.add_profile("Sở thích", bad_url, "Test", user_id="u_test")
 
     def test_short_url_resolution_html_canonical_and_query_ignore(self):
-        from loop.viral_analyzer import platforms
+        from loop.viral_analyzer.collect import platforms
 
         self.assertFalse(
             platforms._is_short_redirect_url(
@@ -2766,7 +2766,7 @@ class BackendTests(unittest.TestCase):
             )
 
     def test_fetch_reel_transcript_resolves_short_url(self):
-        from loop.viral_analyzer import platforms
+        from loop.viral_analyzer.collect import platforms
         from loop.viral_analyzer.video_research.transcriber import glasser
 
         seen = {}

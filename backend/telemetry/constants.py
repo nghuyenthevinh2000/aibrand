@@ -55,7 +55,7 @@ ACTION_POLICIES: Dict[str, ActionPolicy] = {
         max_calls=55,
         max_cost_micro=80_000,
     ),
-    "profile_research": ActionPolicy(
+    "content_48h_research": ActionPolicy(
         allowed_endpoints=frozenset({
             ("scrapecreators", "/v1/facebook/profile/reels"),
             ("scrapecreators", "/v1/youtube/channel-videos"),

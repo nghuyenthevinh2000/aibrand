@@ -1,7 +1,8 @@
 """Standardized Viral Analyzer Engine.
 
 Subpackages:
-- ``profile_research``: 48h creator/channel scraper, 5-pool classification, and runner
+- ``content_48h_research``: 48h creator/channel scraper, 5-pool classification, and runner
+- ``channel_research``: Single-channel reverse engineering (time blocks, turning points, formats, flops, hooks, monetization)
 - ``video_research``: Single-reel visuals, topic prompts, 7-day retention, and transcription
 - ``keyword_research``: Cross-platform keyword search, campaign hashtag verification, and gated scraping
 """
@@ -12,21 +13,25 @@ import importlib
 from typing import Any, Dict, Optional, Tuple
 
 _LAZY_EXPORTS: Dict[str, Tuple[str, Optional[str]]] = {
-    "profile_research": ("loop.viral_analyzer.profile_research", None),
+    "content_48h_research": ("loop.viral_analyzer.content_48h_research", None),
+    "channel_research": ("loop.viral_analyzer.channel_research", None),
+    "ChannelResearchConfig": ("loop.viral_analyzer.channel_research.config", "ChannelResearchConfig"),
+    "analyze_channel_history": ("loop.viral_analyzer.channel_research.pipeline", "analyze_channel_history"),
+    "run_channel_research": ("loop.viral_analyzer.channel_research.pipeline", "run_channel_research"),
     "video_research": ("loop.viral_analyzer.video_research", None),
     "keyword_research": ("loop.viral_analyzer.keyword_research", None),
     "profiling": ("loop.viral_analyzer.profiling", None),
     "utils": ("loop.viral_analyzer.utils", None),
-    "DEFAULT_POOLS": ("loop.viral_analyzer.profile_research.config", "DEFAULT_POOLS"),
-    "PoolDefinition": ("loop.viral_analyzer.profile_research.config", "PoolDefinition"),
-    "StorageConfig": ("loop.viral_analyzer.profile_research.config", "StorageConfig"),
-    "TranscriptionConfig": ("loop.viral_analyzer.profile_research.config", "TranscriptionConfig"),
-    "ViralAnalyzerConfig": ("loop.viral_analyzer.profile_research.config", "ViralAnalyzerConfig"),
-    "load_config": ("loop.viral_analyzer.profile_research.config", "load_config"),
-    "fetch_target_reels": ("loop.viral_analyzer.profile_research.collect", "fetch_target_reels"),
-    "classify_pool": ("loop.viral_analyzer.profile_research.pipeline", "classify_pool"),
-    "run_analyzer_pipeline": ("loop.viral_analyzer.profile_research.pipeline", "run_analyzer_pipeline"),
-    "run_profile_research": ("loop.viral_analyzer.profile_research.pipeline", "run_profile_research"),
+    "DEFAULT_POOLS": ("loop.viral_analyzer.config", "DEFAULT_POOLS"),
+    "PoolDefinition": ("loop.viral_analyzer.config", "PoolDefinition"),
+    "StorageConfig": ("loop.viral_analyzer.config", "StorageConfig"),
+    "TranscriptionConfig": ("loop.viral_analyzer.config", "TranscriptionConfig"),
+    "ViralAnalyzerConfig": ("loop.viral_analyzer.config", "ViralAnalyzerConfig"),
+    "load_config": ("loop.viral_analyzer.config", "load_config"),
+    "fetch_target_reels": ("loop.viral_analyzer.collect", "fetch_target_reels"),
+    "classify_pool": ("loop.viral_analyzer.config", "classify_pool"),
+    "run_analyzer_pipeline": ("loop.viral_analyzer.content_48h_research.pipeline", "run_analyzer_pipeline"),
+    "run_content_48h_research": ("loop.viral_analyzer.content_48h_research.pipeline", "run_content_48h_research"),
     "load_manifest": ("loop.viral_analyzer.video_research.collect", "load_manifest"),
     "purge_expired_videos": ("loop.viral_analyzer.video_research.collect", "purge_expired_videos"),
     "register_video": ("loop.viral_analyzer.video_research.collect", "register_video"),
@@ -58,9 +63,9 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, Optional[str]]] = {
     "CelebrityResearchConfig": ("loop.viral_analyzer.celebrity_research", "CelebrityResearchConfig"),
     "load_celebrities_config": ("loop.viral_analyzer.celebrity_research", "load_celebrities_config"),
     "run_celebrity_research": ("loop.viral_analyzer.celebrity_research", "run_celebrity_research"),
-    "enrichment": ("loop.viral_analyzer.enrichment", None),
-    "enrich_creators": ("loop.viral_analyzer.enrichment", "enrich_creators"),
-    "enrich_items": ("loop.viral_analyzer.enrichment", "enrich_items"),
+    "enrichment": ("loop.viral_analyzer.collect.enrichment", None),
+    "enrich_creators": ("loop.viral_analyzer.collect.enrichment", "enrich_creators"),
+    "enrich_items": ("loop.viral_analyzer.collect.enrichment", "enrich_items"),
 }
 
 __all__ = list(_LAZY_EXPORTS.keys())

@@ -9,7 +9,7 @@ TOOLS_DIR = str(Path(__file__).resolve().parents[2])
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
-from loop.viral_analyzer.channel_research import (
+from loop.viral_analyzer.research.channel import (
     ChannelResearchConfig,
     analyze_channel_history,
 )

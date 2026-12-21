@@ -302,8 +302,8 @@ def run_core_context(iterations: int, collector: BenchCollector) -> None:
 
 def run_profile_context(iterations: int, collector: BenchCollector, workers: int = 5) -> None:
     """Benchmark content_48h_research serial vs parallel fan-out and SingleFlight stampede collapse."""
-    from loop.viral_analyzer.content_48h_research import collect as prof_collect, pipeline as prof_pipeline
-    from loop.viral_analyzer.content_48h_research.config import StorageConfig, ViralAnalyzerConfig
+    from loop.viral_analyzer.research.content_48h import collect as prof_collect, pipeline as prof_pipeline
+    from loop.viral_analyzer.research.content_48h.config import StorageConfig, ViralAnalyzerConfig
 
     fresh_iso = (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat()
     targets = [
@@ -415,7 +415,7 @@ def run_profile_context(iterations: int, collector: BenchCollector, workers: int
 
 def run_video_context(iterations: int, collector: BenchCollector) -> None:
     """Benchmark video_research topic/prompt generation, single-reel pipeline, FFmpeg, and locked retention."""
-    from loop.viral_analyzer.video_research import collect as vid_collect, pipeline as vid_pipeline
+    from loop.viral_analyzer.research.video import collect as vid_collect, pipeline as vid_pipeline
 
     sample_reels = [
         {
@@ -489,7 +489,7 @@ def run_video_context(iterations: int, collector: BenchCollector) -> None:
         )
 
         # Real FFmpeg frame extraction benchmark (1s synthetic 360x640 clip)
-        from loop.viral_analyzer.video_research.transcriber.transcriber import ffmpeg_bin
+        from loop.viral_analyzer.research.video.transcriber.transcriber import ffmpeg_bin
 
         ffmpeg_path = ffmpeg_bin() if shutil.which("ffmpeg") else ""
         sample_mp4 = tmp_path / "sample.mp4"
@@ -547,8 +547,8 @@ def run_video_context(iterations: int, collector: BenchCollector) -> None:
 
 def run_keyword_context(iterations: int, collector: BenchCollector, workers: int = 5) -> None:
     """Benchmark 5-platform keyword search serial vs parallel fan-out and offline campaign pipeline."""
-    from loop.viral_analyzer.keyword_research import config as hc, pipeline as kw_pipeline
-    from loop.viral_analyzer.keyword_research.campaign import generate as hg, scrape as vs, verify as hv
+    from loop.viral_analyzer.research.keyword import config as hc, pipeline as kw_pipeline
+    from loop.viral_analyzer.research.keyword.campaign import generate as hg, scrape as vs, verify as hv
 
     def _fake_glasser(provider: str, endpoint: str, version: int, payload: Dict[str, Any], *_a: Any, **_k: Any):
         time.sleep(0.012)

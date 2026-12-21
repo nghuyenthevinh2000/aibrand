@@ -1,4 +1,4 @@
-"""Offline unit tests for loop.viral_analyzer.celebrity_research."""
+"""Offline unit tests for loop.viral_analyzer.research.celebrity."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from unittest import mock
 
 import loop.viral_analyzer as viral_analyzer
 from loop.viral_analyzer.collect import normalize
-from loop.viral_analyzer.celebrity_research import (
+from loop.viral_analyzer.research.celebrity import (
     CelebrityResearchConfig,
     CelebritySpec,
     build_platform_requests,
@@ -23,9 +23,9 @@ from loop.viral_analyzer.celebrity_research import (
     resolve_window,
     run_celebrity_research,
 )
-from loop.viral_analyzer.celebrity_research.pipeline import main as celebrity_main
+from loop.viral_analyzer.research.celebrity.pipeline import main as celebrity_main
 
-CELEB_DIR = Path(__file__).resolve().parents[1] / "viral_analyzer" / "celebrity_research"
+CELEB_DIR = Path(__file__).resolve().parents[1] / "viral_analyzer" / "research" / "celebrity"
 
 
 class TestCelebrityResearch(unittest.TestCase):

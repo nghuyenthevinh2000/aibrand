@@ -117,7 +117,7 @@ class TestHooksAndHelpers(unittest.TestCase):
     def test_errors_and_prompt_helpers(self) -> None:
         from loop.agent.agent import resolve_agent_mode
         from loop.errors import ErrorAggregator, ErrorCategory, handle_glasser_error
-        from loop.viral_analyzer.video_research.prompt import format_director_prompt, get_video_duration
+        from loop.viral_analyzer.research.video.prompt import format_director_prompt, get_video_duration
 
         agg = ErrorAggregator()
         err = handle_glasser_error(RuntimeError("Chưa cấu hình GLASSER_API_KEY"), handle="demo")

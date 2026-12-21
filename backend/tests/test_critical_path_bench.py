@@ -77,8 +77,8 @@ def run_critical_path_benchmark(
     from backend.social_profiles import PROFILE_STORE
     from backend.user_profile import USER_PROFILE_STORE
     from loop.viral_analyzer import cache, runtime
-    from loop.viral_analyzer.keyword_research import pipeline as kw_pipeline
-    from loop.viral_analyzer.content_48h_research import collect as prof_collect
+    from loop.viral_analyzer.research.keyword import pipeline as kw_pipeline
+    from loop.viral_analyzer.research.content_48h import collect as prof_collect
     from loop.agent import cloud as cloud_mod
 
     # In-memory cache backing store to measure cold vs warm creator cache impact
@@ -86,7 +86,7 @@ def run_critical_path_benchmark(
     mem_top_videos: Dict[str, List[Dict[str, Any]]] = {}
     mem_relevance: Dict[Tuple[str, str], Dict[str, str]] = {}
     server._BRAND_SCOUT_CACHE.clear()
-    from loop.viral_analyzer.keyword_research import collect as kw_collect
+    from loop.viral_analyzer.research.keyword import collect as kw_collect
     kw_collect._OEMBED_CACHE.clear()
 
     def _sleep(ms: float) -> None:

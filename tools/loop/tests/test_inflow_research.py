@@ -1,4 +1,4 @@
-"""Offline unit tests for loop.viral_analyzer.inflow_research."""
+"""Offline unit tests for loop.viral_analyzer.research.inflow."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import threading
 import time
 import unittest
 
-from loop.viral_analyzer.inflow_research import (
+from loop.viral_analyzer.research.inflow import (
     ChannelSpec,
     InflowConfig,
     analyze_inflow,
@@ -21,9 +21,9 @@ from loop.viral_analyzer.inflow_research import (
     load_channels_config,
     run_inflow_research,
 )
-from loop.viral_analyzer.inflow_research.pipeline import main as inflow_main
+from loop.viral_analyzer.research.inflow.pipeline import main as inflow_main
 
-INFLOW_DIR = Path(__file__).resolve().parents[1] / "viral_analyzer" / "inflow_research"
+INFLOW_DIR = Path(__file__).resolve().parents[1] / "viral_analyzer" / "research" / "inflow"
 
 
 class TestInflowResearch(unittest.TestCase):
@@ -534,7 +534,7 @@ class TestInflowResearch(unittest.TestCase):
     def test_cdp_first_skips_glasser_when_resolved(self) -> None:
         from unittest.mock import patch
         from loop.viral_analyzer.collect import enrichment
-        from loop.viral_analyzer.inflow_research import enrich_candidates_via_cdp
+        from loop.viral_analyzer.research.inflow import enrich_candidates_via_cdp
 
         ch = ChannelSpec(channel_id="ai_p1", topic="ai", platform="facebook", profile_dir="/tmp/p1", cdp_port=9222)
         captures = [
@@ -597,7 +597,7 @@ class TestInflowResearch(unittest.TestCase):
         self.assertEqual(glasser_profiles, ["https://www.facebook.com/profile.php?id=61500000000000"])
 
     def test_follow_pages_interaction(self) -> None:
-        from loop.viral_analyzer.inflow_research import follow_pages
+        from loop.viral_analyzer.research.inflow import follow_pages
 
         channels = [
             ChannelSpec(channel_id="ai_p1", topic="ai", platform="facebook", profile_dir="/tmp/p1", cdp_port=9222),
@@ -646,7 +646,7 @@ class TestInflowResearch(unittest.TestCase):
         ])
 
     def test_like_reels_interaction(self) -> None:
-        from loop.viral_analyzer.inflow_research import like_reels
+        from loop.viral_analyzer.research.inflow import like_reels
 
         ch = ChannelSpec(channel_id="ai_p1", topic="ai", platform="facebook", profile_dir="/tmp/p1", cdp_port=9222)
 

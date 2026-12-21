@@ -315,26 +315,9 @@ def _infer_serper_author(url: str, real_platform: str, fallback_name: str) -> Tu
     if real_platform == "youtube":
         if parts and (parts[0].startswith("@") or parts[0] in {"channel", "c", "user"}):
             return platforms.social_handle(url)
-        cached = _OEMBED_CACHE.get(url)
-        if cached is not None:
-            return cached if cached[1] else (fallback_name, "")
-        with runtime.SINGLE_FLIGHT.acquire(f"oembed:{url}"):
-            cached = _OEMBED_CACHE.get(url)
-            if cached is not None:
-                return cached if cached[1] else (fallback_name, "")
-            resolved: Tuple[str, str] = ("", "")
-            try:
-                oembed_url = f"https://www.youtube.com/oembed?url={quote(url, safe=':/?=&')}&format=json"
-                with urllib.request.urlopen(oembed_url, timeout=3.0) as resp:
-                    au = str(json.loads(resp.read().decode("utf-8")).get("author_url") or "")
-                    if au:
-                        resolved = platforms.social_handle(au)
-            except Exception:
-                pass
-            if len(_OEMBED_CACHE) > 1024:
-                _OEMBED_CACHE.clear()
-            _OEMBED_CACHE[url] = resolved
-            return resolved if resolved[1] else (fallback_name, "")
+        # ponytail: never block search normalization on per-URL oEmbed HTTP calls;
+        # author enrichment runs later in gated collect/enrichment.py.
+        return fallback_name, ""
     return fallback_name, ""
 
 

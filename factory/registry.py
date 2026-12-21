@@ -560,7 +560,7 @@ def import_pages(workspace: Path, source_path: Path) -> List[Dict[str, Any]]:
 def pages_to_channel_specs(pages: Iterable[Dict[str, Any]]) -> List[Any]:
     """Convert factory page dicts into inflow_research ChannelSpec objects."""
     ensure_tools_on_path()
-    from loop.viral_analyzer.inflow_research.config import ChannelSpec
+    from loop.viral_analyzer.research.inflow.config import ChannelSpec
 
     specs = []
     for p in pages:

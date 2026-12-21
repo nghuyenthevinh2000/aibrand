@@ -1449,7 +1449,7 @@ class Handler(BaseHTTPRequestHandler):
                 import base64
                 import tempfile
                 from backend.video_engine.edit import transcribe_client_audio
-                from loop.viral_analyzer.video_research.transcriber.transcriber import extract_audio_ffmpeg
+                from loop.viral_analyzer.research.video.transcriber.transcriber import extract_audio_ffmpeg
 
                 length = int(self.headers.get("Content-Length") or 0)
                 ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
@@ -1862,7 +1862,7 @@ def main() -> None:
     if args.check_asr:
         import traceback
 
-        from loop.viral_analyzer.video_research.transcriber import UnifiedTranscriber
+        from loop.viral_analyzer.research.video.transcriber import UnifiedTranscriber
 
         try:
             transcriber = UnifiedTranscriber()

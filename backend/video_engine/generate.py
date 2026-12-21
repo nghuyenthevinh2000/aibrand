@@ -94,7 +94,7 @@ def _detect_mime(data: bytes) -> str:
     return "image/jpeg"
 
 
-from loop.viral_analyzer.video_research.prompt import (  # noqa: F401
+from loop.viral_analyzer.research.video.prompt import (  # noqa: F401
     _apply_actor_profile_to_structured_prompt,
     _format_actor_cue,
 )

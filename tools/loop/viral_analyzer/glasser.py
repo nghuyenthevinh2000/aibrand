@@ -225,20 +225,29 @@ def ensure_glasser_env() -> Optional[str]:
     return None
 
 
+_KEY_CHECK_CACHE: Optional[Tuple[bool, Optional[str]]] = None
+
+
 def check_glasser_key() -> Tuple[bool, Optional[str]]:
     """Check if GLASSER_API_KEY is set in environment or configured in Glasser CLI."""
+    global _KEY_CHECK_CACHE
+    if _KEY_CHECK_CACHE is not None:
+        return _KEY_CHECK_CACHE
+
     key = ensure_glasser_env() or os.environ.get("GLASSER_API_KEY", "").strip()
     if key:
         if len(key) < 10:
             return False, "GLASSER_API_KEY quá ngắn hoặc không hợp lệ."
-        return True, None
+        _KEY_CHECK_CACHE = (True, None)
+        return _KEY_CHECK_CACHE
 
     glasser_bin = shutil.which("glasser")
     if glasser_bin:
         try:
             res = subprocess.run([glasser_bin, "keys", "list"], capture_output=True, text=True, timeout=3.0)
             if res.returncode == 0 and "*" in res.stdout:
-                return True, None
+                _KEY_CHECK_CACHE = (True, None)
+                return _KEY_CHECK_CACHE
         except Exception:
             pass
 

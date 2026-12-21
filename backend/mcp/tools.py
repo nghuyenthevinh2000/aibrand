@@ -147,7 +147,7 @@ def _analyze_brand_hashtags(
     origin: Optional[str] = None,
 ) -> Dict[str, Any]:
     from backend.user_profile import normalize_brand_keywords
-    from loop.viral_analyzer.hashtag_research import run_hashtag_research
+    from loop.viral_analyzer.research.hashtag import run_hashtag_research
 
     clean_keywords = normalize_brand_keywords(keywords, limit=3)
     if not clean_keywords:
@@ -277,7 +277,7 @@ def _search_brand_viral_content(
     user_id: Optional[str] = None,
     origin: Optional[str] = None,
 ) -> Dict[str, Any]:
-    from loop.viral_analyzer.keyword_research.pipeline import run_viral_video_search
+    from loop.viral_analyzer.research.keyword.pipeline import run_viral_video_search
 
     clean_keyword = str(keyword or "").strip()
     if not clean_keyword and not queries:
@@ -322,7 +322,7 @@ def _analyze_channels(
         raise ValueError("urls must be a non-empty list of channel URLs.")
     targets = [_normalize_channel_target(u) for u in urls]
 
-    from loop.viral_analyzer.content_48h_research.pipeline import run_content_48h_research
+    from loop.viral_analyzer.research.content_48h.pipeline import run_content_48h_research
 
     result = run_content_48h_research(
         targets=targets,
@@ -344,7 +344,7 @@ def _analyze_channels(
         "error": result.get("error"),
     }
     if analyze_structure and reels:
-        from loop.viral_analyzer.video_research.pipeline import research_reels
+        from loop.viral_analyzer.research.video.pipeline import research_reels
 
         analyses, analysis_error = research_reels(reels=reels, sheet_name="MCP Channel Analysis")
         response["analyses"] = analyses
@@ -352,7 +352,7 @@ def _analyze_channels(
     topics_for_job = response.get("analyses")
     if not topics_for_job and reels:
         try:
-            from loop.viral_analyzer.video_research.pipeline import heuristic_video_analyses
+            from loop.viral_analyzer.research.video.pipeline import heuristic_video_analyses
 
             topics_for_job = heuristic_video_analyses("MCP Channel Analysis", reels)
         except Exception:
@@ -386,7 +386,7 @@ def _analyze_reel(
     if not clean_url:
         raise ValueError("reel_url is required.")
 
-    from loop.viral_analyzer.video_research.pipeline import research_single_reel
+    from loop.viral_analyzer.research.video.pipeline import research_single_reel
 
     resolved_agent = agent_id
     if include_visuals and not resolved_agent:
@@ -429,7 +429,7 @@ def _get_reel_transcript(
         detect_platform,
         extract_video_id,
     )
-    from loop.viral_analyzer.video_research.transcriber import fetch_reel_transcript
+    from loop.viral_analyzer.research.video.transcriber import fetch_reel_transcript
 
     canon_res = canonicalize_reel_url(clean_input)
     clean_url = canon_res[0] if canon_res else clean_input
@@ -442,8 +442,8 @@ def _get_reel_transcript(
     transcript = fetch_reel_transcript(clean_url, video_id=vid)
     unresolved_short = _is_short_redirect_url(clean_url)
     if not transcript and not unresolved_short:
-        from loop.viral_analyzer.video_research.collect import _download_reel_video
-        from loop.viral_analyzer.video_research.pipeline import _transcribe_local_fallback
+        from loop.viral_analyzer.research.video.collect import _download_reel_video
+        from loop.viral_analyzer.research.video.pipeline import _transcribe_local_fallback
 
         video_path = _download_reel_video(clean_url, vid, logger.info)
         if video_path:

@@ -88,11 +88,91 @@ def collect_research_data(repo_root: Path = REPO_ROOT, run_id: Optional[str] = N
             inflow_source = inflow_runs[0]["path"]
 
     outlier_db_dir = research_db / "outlier_research"
-    outlier_topic_path = outlier_db_dir / "latest.json"
-    outlier_topic = _read_json_safe(outlier_topic_path)
+    pipeline_files = sorted((local_dir / "app-runs").glob("pipeline_*/latest.json"))
+    outlier_topic: Optional[Dict[str, Any]] = None
+    outlier_topic_source: Optional[str] = None
+
+    if pipeline_files:
+        posts: List[Dict[str, Any]] = []
+        watchlist: List[Dict[str, Any]] = []
+        seen_urls: set[str] = set()
+        seen_creators: set[str] = set()
+        used_paths: List[str] = []
+
+        for p_latest in pipeline_files:
+            pdata = _read_json_safe(p_latest)
+            if not pdata:
+                continue
+            used_paths.append(str(p_latest.relative_to(repo_root)))
+            creator_source: Dict[str, str] = {}
+            default_page_id = "ai_page_1" if "page_1" in p_latest.parent.name else ""
+            default_line = "clipping" if "page_1" in p_latest.parent.name else ""
+            for c in pdata.get("creators") or []:
+                if not isinstance(c, dict):
+                    continue
+                ch = str(c.get("handle") or "").strip()
+                chk = ch.lower().lstrip("@")
+                if chk and c.get("source"):
+                    creator_source[chk] = str(c["source"])
+                if not default_page_id and c.get("page_id"):
+                    default_page_id = str(c["page_id"])
+                if not default_line and c.get("content_line"):
+                    default_line = str(c["content_line"])
+                ckey = f"{str(c.get('platform') or '').lower()}:{chk}"
+                if chk and ckey not in seen_creators:
+                    seen_creators.add(ckey)
+                    watchlist.append(c)
+
+            for it in pdata.get("items") or []:
+                if not isinstance(it, dict):
+                    continue
+                url = str(it.get("url") or "").strip()
+                if not url or url in seen_urls:
+                    continue
+                seen_urls.add(url)
+                h = str(it.get("handle") or "").strip()
+                hk = h.lower().lstrip("@")
+                raw_src = str(it.get("source") or "")
+                disc = creator_source.get(hk) or (
+                    raw_src if raw_src not in {"", "content_48h", "content_7d", "channel", "outlier"} else "saved"
+                )
+                posts.append({
+                    "url": url,
+                    "handle": h or "unknown",
+                    "platform": str(it.get("platform") or "").capitalize(),
+                    "title": str(it.get("title") or ""),
+                    "views": int(it.get("views") or 0),
+                    "followers": it.get("followers"),
+                    "median_views": it.get("median_views"),
+                    "outlier_ratio": it.get("outlier_ratio"),
+                    "is_outlier": bool(it.get("is_outlier", False)),
+                    "format": str(it.get("format") or "General"),
+                    "shares": int(it.get("shares") or 0),
+                    "likes": it.get("likes"),
+                    "comments": it.get("comments"),
+                    "date": str(it.get("published_at") or "")[:10],
+                    "page_id": default_page_id,
+                    "content_line": default_line,
+                    "discovery_mode": disc,
+                    "transcript": str(it.get("transcript") or ""),
+                })
+
+        if posts or watchlist:
+            outlier_topic = {
+                "posts": posts,
+                "watchlist": watchlist,
+                "stats": {
+                    "posts": len(posts),
+                    "outliers_3x": sum(1 for p in posts if p["is_outlier"]),
+                    "watchlist": len(watchlist),
+                },
+            }
+            outlier_topic_source = ", ".join(used_paths)
+
     if outlier_topic is None:
-        outlier_topic_path = local_dir / "outlier_today_report.json"
-        outlier_topic = _read_json_safe(outlier_topic_path)
+        raise FileNotFoundError(
+            f"No pipeline research output found at {local_dir / 'app-runs' / 'pipeline_*' / 'latest.json'}"
+        )
 
     outlier_reports: List[str] = []
     if outlier_db_dir.is_dir():
@@ -141,6 +221,7 @@ def collect_research_data(repo_root: Path = REPO_ROOT, run_id: Optional[str] = N
 
     celebrity_path = research_db / "celebrity_research" / "latest.json"
     celebrity_payload = _read_json_safe(celebrity_path)
+    progress_payload = _read_json_safe(research_db / "pipeline_progress.json")
 
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -151,12 +232,13 @@ def collect_research_data(repo_root: Path = REPO_ROOT, run_id: Optional[str] = N
         "outlier_topic": outlier_topic,
         "outlier_profile": outlier_profile,
         "celebrity_research": celebrity_payload,
+        "pipeline_progress": progress_payload,
         "outlier_reports": outlier_reports,
         "creators_db": creators_db,
         "sources": {
             "pages": str(pages_path.relative_to(repo_root)) if pages_path.is_file() else None,
             "inflow": inflow_source,
-            "outlier_topic": str(outlier_topic_path.relative_to(repo_root)) if outlier_topic else None,
+            "outlier_topic": outlier_topic_source,
             "outlier_profile": str(outlier_profile_path.relative_to(repo_root)) if outlier_profile else None,
             "celebrity_research": str(celebrity_path.relative_to(repo_root)) if celebrity_payload else None,
             "creators_db": creators_db["path"] if creators_db else None,
@@ -213,6 +295,15 @@ def make_handler(repo_root: Path = REPO_ROOT, web_dir: Path = WEB_DIR) -> type[B
                     self._send_bytes(404, "text/plain; charset=utf-8", b"index.html not found", send_body)
                     return
                 self._send_bytes(200, "text/html; charset=utf-8", html_path.read_bytes(), send_body)
+                return
+
+            if path == "/api/progress":
+                prog = _read_json_safe(repo_root / "local" / "research_db" / "pipeline_progress.json") or {
+                    "status": "idle",
+                    "stages": [],
+                }
+                body = json.dumps(prog, ensure_ascii=False).encode("utf-8")
+                self._send_bytes(200, "application/json; charset=utf-8", body, send_body)
                 return
 
             if path == "/api/research":
@@ -277,7 +368,7 @@ def run_check(repo_root: Path = REPO_ROOT) -> int:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Research Insights Dashboard Server")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    parser.add_argument("--port", type=int, default=8766, help="Bind port (default: 8765)")
     parser.add_argument("--check", action="store_true", help="Run self-check and exit")
     args = parser.parse_args(argv)
     if args.check:

@@ -704,6 +704,18 @@ def stage_glasser_item_metrics(
 
 # -- Layer 4: Multi-Stage Assemblers -----------------------------------------
 
+DEFAULT_ENRICHMENT_CACHE_DIR = Path("local/research_db/enrichment_cache")
+FREE_ENRICH_STAGES: Tuple[str, ...] = ("cache", "html", "html_engagement")
+PAID_ENRICH_STAGES: Tuple[str, ...] = ("glasser_profile", "glasser_metrics")
+ALL_ENRICH_STAGES: Tuple[str, ...] = FREE_ENRICH_STAGES + PAID_ENRICH_STAGES
+
+
+def _is_item_fulfilled(it: Dict[str, Any]) -> bool:
+    views = normalize.parse_int(it.get("views") or it.get("play_count") or it.get("view_count"))
+    followers = normalize.parse_int(it.get("author_followers") or it.get("followers"))
+    return views > 0 and followers > 0
+
+
 def enrich_creators(
     creators: List[Dict[str, Any]],
     *,
@@ -715,6 +727,7 @@ def enrich_creators(
     max_workers: int = 6,
 ) -> Dict[str, int]:
     """Run multi-stage follower enrichment across creators, short-circuiting per stage."""
+    cache_dir = cache_dir or DEFAULT_ENRICHMENT_CACHE_DIR
     remaining = [c for c in creators if isinstance(c, dict)]
     for stage in stages:
         if not remaining:
@@ -757,6 +770,8 @@ def enrich_items(
     min_views: int = 0,
     max_followers: Optional[int] = None,
     min_likes_enrich: int = 0,
+    max_items: Optional[int] = None,
+    stop_when_fulfilled: bool = True,
     cache_dir: Optional[Path] = None,
     glasser_fn: Optional[Callable[..., Any]] = None,
     profile_meta_fn: Optional[Callable[..., Dict[str, Any]]] = None,
@@ -765,6 +780,7 @@ def enrich_items(
     max_workers: int = 6,
 ) -> Dict[str, int]:
     """Run gated multi-stage enrichment on video/reel items (followers, views, engagement)."""
+    cache_dir = cache_dir or DEFAULT_ENRICHMENT_CACHE_DIR
     candidates: List[Dict[str, Any]] = []
     for it in items:
         if not isinstance(it, dict):
@@ -775,16 +791,22 @@ def enrich_items(
         if is_candidate:
             candidates.append(it)
 
+    if max_items is not None and max_items > 0:
+        candidates = candidates[:max_items]
+
     if not candidates:
         return {}
 
     resolved_followers: Dict[str, int] = {}
     for stage in stages:
+        pending = [it for it in candidates if not _is_item_fulfilled(it)] if stop_when_fulfilled else candidates
+        if not pending:
+            break
         if stage == "cache":
-            stage_cache_followers(candidates, url_key="author_url", follower_key="author_followers")
+            stage_cache_followers(pending, url_key="author_url", follower_key="author_followers")
         elif stage == "html":
             stage_html_followers(
-                candidates,
+                pending,
                 url_key="author_url",
                 follower_key="author_followers",
                 html_fetcher=html_fetcher,
@@ -793,14 +815,14 @@ def enrich_items(
             )
         elif stage == "dom" and dom_fetcher is not None:
             resolved_followers.update(
-                stage_dom_profile_reels(candidates, dom_fetcher=dom_fetcher, cache_dir=cache_dir)
+                stage_dom_profile_reels(pending, dom_fetcher=dom_fetcher, cache_dir=cache_dir)
             )
         elif stage == "html_engagement":
-            stage_html_engagement(candidates, html_fetcher=engagement_html_fetcher, max_workers=max_workers)
+            stage_html_engagement(pending, html_fetcher=engagement_html_fetcher, max_workers=max_workers)
         elif stage == "glasser_profile":
             resolved_followers.update(
                 stage_glasser_followers(
-                    candidates,
+                    pending,
                     url_key="author_url",
                     follower_key="author_followers",
                     cache_dir=cache_dir,
@@ -812,7 +834,7 @@ def enrich_items(
             )
         elif stage == "glasser_metrics":
             stage_glasser_item_metrics(
-                candidates,
+                pending,
                 max_followers=max_followers,
                 cache_dir=cache_dir,
                 glasser_fn=glasser_fn,

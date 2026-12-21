@@ -312,8 +312,8 @@ def run_batch_research(
         raise ValueError(f"No matching pages registered in {ws / 'pages.json'}.")
 
     ensure_tools_on_path()
-    from loop.viral_analyzer.inflow_research.config import InflowConfig
-    from loop.viral_analyzer.inflow_research.pipeline import run_inflow_research
+    from loop.viral_analyzer.research.inflow.config import InflowConfig
+    from loop.viral_analyzer.research.inflow.pipeline import run_inflow_research
 
     specs = pages_to_channel_specs(pages)
     runs_out = ws / "research" / "runs"
@@ -372,7 +372,7 @@ def run_batch_research(
     strategies = {p["page_id"]: resolve_page_strategy(p) for p in pages}
     outlier_summary: Optional[Dict[str, Any]] = None
     if run_outliers:
-        from loop.viral_analyzer.outlier_research.pipeline import DEFAULT_CREATORS_DB, run_creators_outlier_analysis
+        from loop.viral_analyzer.research.outlier.pipeline import DEFAULT_CREATORS_DB, run_creators_outlier_analysis
         db_file = Path(creators_db) if creators_db else (REPO_ROOT / DEFAULT_CREATORS_DB)
         if db_file.is_file():
             lines = sorted({s["outlier_content_line"] for s in strategies.values() if s.get("outlier_content_line")})

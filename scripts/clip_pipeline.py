@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 try:
-    from tools.loop.viral_analyzer.outlier_research.gsheet import DEFAULT_SPREADSHEET_ID
+    from tools.loop.viral_analyzer.research.outlier.gsheet import DEFAULT_SPREADSHEET_ID
 except Exception:
     DEFAULT_SPREADSHEET_ID = "1jgdzeyfW2uNlBPxMQYzfBu_XswDzVWtXwqe2z1Uonw0"
 

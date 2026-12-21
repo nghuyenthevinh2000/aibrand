@@ -37,13 +37,13 @@ from backend.social_profiles import (
     RUNS_ROOT,
 )
 from loop.viral_analyzer.glasser import ensure_glasser_env
-from loop.viral_analyzer.keyword_research.pipeline import run_viral_video_search
-from loop.viral_analyzer.content_48h_research.pipeline import (
+from loop.viral_analyzer.research.keyword.pipeline import run_viral_video_search
+from loop.viral_analyzer.research.content_48h.pipeline import (
     run_analyzer_pipeline,
     run_content_48h_research,
 )
 from loop.viral_analyzer.runtime import submit_with_context
-from loop.viral_analyzer.video_research.pipeline import (
+from loop.viral_analyzer.research.video.pipeline import (
     analyze_video_structure,
     build_video_structure_prompt,
     format_director_prompt,
@@ -337,8 +337,8 @@ def _process_sheet_inner(
         if is_social_url(sheet_name):
             from types import SimpleNamespace
             from loop.viral_analyzer.collect import platforms
-            from loop.viral_analyzer.keyword_research import expand_keyword
-            from loop.viral_analyzer.content_48h_research.collect import fetch_target_reels
+            from loop.viral_analyzer.research.keyword import expand_keyword
+            from loop.viral_analyzer.research.content_48h.collect import fetch_target_reels
 
             handle, canonical = platforms.social_handle(sheet_name)
             try:

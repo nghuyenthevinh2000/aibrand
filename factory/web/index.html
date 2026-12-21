@@ -33,7 +33,42 @@
   }
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  .wrap { max-width: 1360px; margin: 0 auto; padding: 20px 24px 56px; }
+  .shell {
+    display: flex;
+    align-items: flex-start;
+    gap: 20px;
+    max-width: 1620px;
+    margin: 0 auto;
+    padding: 20px 24px 56px;
+  }
+  .sidebar {
+    flex: 0 0 260px;
+    position: sticky;
+    top: 20px;
+  }
+  .page-switcher {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+  .page-switcher summary {
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    user-select: none;
+  }
+  .page-switcher .strategy-bar {
+    margin: 10px 0 0;
+  }
+  .wrap { flex: 1; min-width: 0; max-width: 1360px; }
+  @media (max-width: 900px) {
+    .shell { flex-direction: column; padding: 14px 16px 40px; }
+    .sidebar { flex: none; width: 100%; position: static; }
+  }
 
   /* Topbar */
   .topbar {
@@ -342,8 +377,52 @@
     padding-top: 6px;
     border-top: 1px dashed var(--line);
   }
+  .mini-bars.four {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px 14px;
+    padding-top: 10px;
+  }
   .mini-stat .k { font-size: 10px; color: var(--muted); text-transform: uppercase; }
   .mini-stat .v { font-family: var(--mono); font-size: 13px; font-weight: 700; }
+  .mini-stat .v.accent { color: var(--accent); }
+  .preview-box {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 9 / 16;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+  }
+  .preview-box iframe, .preview-box video {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    object-fit: cover;
+  }
+  .preview-box.placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-style: dashed;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .preview-tag {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(26,28,25,0.78);
+    color: #fff;
+    pointer-events: none;
+  }
   .bar-track {
     height: 4px;
     background: var(--bg);
@@ -399,6 +478,41 @@
     color: var(--ink);
   }
 
+  /* Live pipeline progress */
+  .progress-bar-box {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .progress-stages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .stage-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface-alt);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .stage-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .stage-pill.running { border-color: var(--amber); background: var(--amber-soft); }
+  .stage-pill.running .stage-dot { background: var(--amber); animation: pulse 1s infinite; }
+  .stage-pill.done { border-color: var(--green); background: var(--green-soft); }
+  .stage-pill.done .stage-dot { background: var(--green); }
+  .stage-pill.error { border-color: var(--accent); background: var(--accent-soft); }
+  .stage-pill.error .stage-dot { background: var(--accent); }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .progress-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
   /* Floating tooltip */
   .tooltip {
     position: fixed;
@@ -426,6 +540,13 @@
 </style>
 </head>
 <body>
+<div class="shell">
+<aside class="sidebar">
+  <details class="page-switcher" open>
+    <summary id="pagesSummary">Pages</summary>
+    <section class="strategy-bar" id="strategyBar"></section>
+  </details>
+</aside>
 <div class="wrap">
   <header class="topbar">
     <div class="brand">
@@ -434,12 +555,17 @@
     </div>
     <div class="tabs" id="tabs"></div>
     <div class="controls-right">
+      <select id="langSelect" title="Language">
+        <option value="en">EN</option>
+        <option value="vi">VI</option>
+      </select>
       <select id="runSelect" style="display:none" title="Select inflow run"></select>
       <button class="btn" id="refreshBtn" type="button">Refresh</button>
     </div>
   </header>
 
-  <section class="strategy-bar" id="strategyBar"></section>
+  <section class="progress-bar-box" id="progressBox" style="display:none"></section>
+
   <div class="strategy-banner" id="strategyBanner" style="display:none"></div>
 
   <section class="kpis" id="kpis"></section>
@@ -493,12 +619,68 @@
     <div id="explorerList"></div>
   </section>
 </div>
+</div>
 
 <div class="tooltip" id="tooltip"></div>
 
 <script>
 const AI_NOISE_EXCLUDE = ["chess", "checkmate", "bacho", "hochiminh", "yentu", "chuadong", "gaixinh", "thathinh", "honnhan", "tailoc", "polybuzz", "deuces ai", "leftonread", "anime", "alightmotion"];
 const AI_KEEP_KW = ["ai", "claude", "gpt", "chatgpt", "gemini", "agent", "assistant", "jarvis", "blender", "code", "tool", "workflow", "automation", "prompt", "ứng dụng", "phần mềm"];
+
+const I18N = {
+  en: {
+    pages: "Pages", pageStrategy: "Page Strategy:", allPages: "All Pages",
+    loading: "Loading research data...", updated: "Updated", sources: "Sources",
+    refresh: "Refresh", tableView: "Table View", cardView: "Card View",
+    copySelected: "Copy Selected", copied: "Copied",
+    searchPh: "Search title, caption, @handle...",
+    allGroups: "All Niches / Channels", allFormats: "All Formats",
+    sortRatio: "Sort: Outlier Ratio", sortViews: "Sort: Views",
+    sortShares: "Sort: Shares", sortWave: "Sort: Wave Score", sortDate: "Sort: Newest",
+    onlyOutliers: "Outliers ≥3x", aiOnly: "AI-relevant only",
+    tabOutlier: "Outlier Topics", tabCeleb: "Celebrity Live", tabInflow: "Inflow Reels", tabProfile: "Profile Deep-Dive",
+    scatterBreakout: "Breakout Map (Followers vs Views)", scatterRecency: "Recency (Age Hours) vs Views",
+    legMega: "Mega outlier (≥50x)", legOut: "Outlier (≥3x)", legBase: "Baseline (<3x)", legSize: "Size = Shares",
+    distPool: "Pool & Format Breakdown", distCeleb: "Appearances by Celebrity",
+    distSubject: "Subject & Emotion Breakdown", distTop: "Top Outliers by Ratio (Nx)",
+    noMatch: "No items match your current filters.", noDist: "No distribution data available.",
+    noScatter: "No items with both followers & views in this dataset.",
+    noCelebScatter: "No appearances with both age & views.",
+    focus: "Focus", tools: "Tools", inflow: "Inflow", creatorsLine: "Creators line",
+    pick: "Pick", creator: "Creator / Channel", title: "Title / Caption",
+    format: "Format", views: "Views", followers: "Followers", medianViews: "Median Views", outlierRatio: "Outlier Ratio", ratio: "Ratio", shares: "Shares", link: "Link", open: "Open",
+    discoveryMode: "Discovery",
+    noPreview: "No 10s preview available",
+    pipelineProgress: "Pipeline",
+    deepSummary: "Comments & Transcript Insights",
+  },
+  vi: {
+    pages: "Trang", pageStrategy: "Chiến lược trang:", allPages: "Tất cả trang",
+    loading: "Đang tải dữ liệu nghiên cứu...", updated: "Cập nhật", sources: "Nguồn",
+    refresh: "Làm mới", tableView: "Xem bảng", cardView: "Xem thẻ",
+    copySelected: "Sao chép đã chọn", copied: "Đã sao chép",
+    searchPh: "Tìm tiêu đề, caption, @handle...",
+    allGroups: "Tất cả chủ đề / kênh", allFormats: "Tất cả định dạng",
+    sortRatio: "Sắp xếp: Tỷ lệ nổi bật", sortViews: "Sắp xếp: Lượt xem",
+    sortShares: "Sắp xếp: Lượt chia sẻ", sortWave: "Sắp xếp: Điểm xu hướng", sortDate: "Sắp xếp: Mới nhất",
+    onlyOutliers: "Nổi bật ≥3x", aiOnly: "Chỉ liên quan AI",
+    tabOutlier: "Chủ đề nổi bật", tabCeleb: "Người nổi tiếng", tabInflow: "Reels đề xuất", tabProfile: "Phân tích hồ sơ",
+    scatterBreakout: "Bản đồ bứt phá (Followers vs Lượt xem)", scatterRecency: "Độ mới (giờ) vs Lượt xem",
+    legMega: "Siêu nổi bật (≥50x)", legOut: "Nổi bật (≥3x)", legBase: "Nền tảng (<3x)", legSize: "Cỡ = Chia sẻ",
+    distPool: "Phân bố Pool & Định dạng", distCeleb: "Xuất hiện theo người nổi tiếng",
+    distSubject: "Phân bố chủ đề & cảm xúc", distTop: "Top nổi bật theo tỷ lệ (Nx)",
+    noMatch: "Không có mục nào khớp bộ lọc hiện tại.", noDist: "Không có dữ liệu phân bố.",
+    noScatter: "Không có mục nào đủ cả followers và lượt xem.",
+    noCelebScatter: "Không có xuất hiện nào đủ cả độ mới và lượt xem.",
+    focus: "Trọng tâm", tools: "Công cụ", inflow: "Nguồn inflow", creatorsLine: "Tuyến creator",
+    pick: "Chọn", creator: "Creator / Kênh", title: "Tiêu đề / Caption",
+    format: "Định dạng", views: "Lượt xem", followers: "Followers", medianViews: "Lượt xem trung vị", outlierRatio: "Tỷ lệ nổi bật", ratio: "Tỷ lệ", shares: "Chia sẻ", link: "Liên kết", open: "Mở",
+    discoveryMode: "Nguồn phát hiện",
+    noPreview: "Chưa có bản xem trước 10s",
+    pipelineProgress: "Tiến trình",
+    deepSummary: "Tóm tắt bình luận & transcript",
+  },
+};
 
 const state = {
   data: null,
@@ -507,7 +689,41 @@ const state = {
   viewMode: "cards",
   selectedIds: new Set(),
   runId: null,
+  lang: localStorage.getItem("factory_lang") === "vi" ? "vi" : "en",
 };
+
+function t(k) {
+  return (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
+}
+
+function applyStaticI18n() {
+  document.documentElement.lang = state.lang;
+  document.getElementById("langSelect").value = state.lang;
+  document.getElementById("pagesSummary").textContent = t("pages");
+  document.getElementById("refreshBtn").textContent = t("refresh");
+  document.getElementById("searchInput").placeholder = t("searchPh");
+  const sortSel = document.getElementById("sortSelect");
+  const sortKeys = ["sortRatio", "sortViews", "sortShares", "sortWave", "sortDate"];
+  Array.from(sortSel.options).forEach((o, i) => { if (sortKeys[i]) o.textContent = t(sortKeys[i]); });
+  const toggles = document.querySelectorAll("label.toggle");
+  if (toggles[0]) toggles[0].lastChild.textContent = " " + t("onlyOutliers");
+  if (toggles[1]) toggles[1].lastChild.textContent = " " + t("aiOnly");
+  const legs = document.querySelectorAll("#chartsGrid .legend span");
+  const legKeys = ["legMega", "legOut", "legBase", "legSize"];
+  legs.forEach((el, i) => {
+    const sw = el.querySelector(".dot-swatch");
+    el.textContent = (sw ? " " : "") + t(legKeys[i]);
+    if (sw) el.prepend(sw);
+  });
+  document.getElementById("viewToggleBtn").textContent = state.viewMode === "cards" ? t("tableView") : t("cardView");
+  if (state.data) {
+    const src = state.data.sources || {};
+    document.getElementById("statusLine").textContent =
+      `${t("updated")} ${new Date(state.data.generated_at).toLocaleString()} · ${t("sources")}: ${Object.values(src).filter(Boolean).join(", ") || "none"}`;
+  } else {
+    document.getElementById("statusLine").textContent = t("loading");
+  }
+}
 
 function escapeHtml(s) {
   return String(s == null ? "" : s)
@@ -526,6 +742,34 @@ function safeUrl(u) {
   } catch {
     return "";
   }
+}
+
+function getYoutubeId(u) {
+  if (!u || typeof u !== "string") return "";
+  try {
+    const p = new URL(u);
+    const h = p.hostname.replace(/^www\./, "");
+    if (h === "youtu.be") return p.pathname.slice(1).split("/")[0] || "";
+    if (h === "youtube.com" || h === "m.youtube.com") {
+      if (p.searchParams.get("v")) return p.searchParams.get("v");
+      const m = p.pathname.match(/^\/(?:shorts|embed)\/([^/?#]+)/);
+      return m ? m[1] : "";
+    }
+  } catch {}
+  return "";
+}
+
+function renderPreview10s(it) {
+  const raw = it.raw || {};
+  const directUrl = safeUrl(raw.preview_url || raw.clip_url || (/\.(mp4|webm|mov)(\?|$)/i.test(it.url || "") ? it.url : ""));
+  if (directUrl) {
+    return `<div class="preview-box"><video src="${escapeHtml(directUrl)}#t=0,10" controls muted playsinline preload="metadata" ontimeupdate="if(this.currentTime>=10){this.pause();this.currentTime=0;}"></video><span class="preview-tag">0–10s</span></div>`;
+  }
+  const ytId = getYoutubeId(it.url);
+  if (ytId) {
+    return `<div class="preview-box"><iframe src="https://www.youtube.com/embed/${encodeURIComponent(ytId)}?start=0&end=10&rel=0&modestbranding=1" loading="lazy" allowfullscreen></iframe><span class="preview-tag">0–10s</span></div>`;
+  }
+  return `<div class="preview-box placeholder"><span>${escapeHtml(t("noPreview"))}</span></div>`;
 }
 
 function fmtNum(n) {
@@ -590,11 +834,13 @@ function normalizeOutlierPosts(posts) {
     platform: p.platform || "TikTok",
     group: p.niche || p.main_subject || "general",
     handle: p.handle || "unknown",
+    discoveryMode: p.discovery_mode || p.source || "saved",
     title: p.title || p.description || "(untitled)",
     format: p.format || "General",
     pool: p.is_outlier ? "outlier" : "baseline",
     views: Number(p.views || 0),
     followers: p.followers != null ? Number(p.followers) : null,
+    medianViews: p.median_views != null ? Number(p.median_views) : null,
     shares: Number(p.shares || 0),
     likes: p.likes != null ? Number(p.likes) : null,
     comments: p.comments != null ? Number(p.comments) : null,
@@ -702,10 +948,10 @@ function getFilteredItems(items) {
 function renderTabs() {
   const d = state.data;
   const defs = [
-    { id: "outlier_topic", label: "Outlier Topics", count: d.outlier_topic ? (d.outlier_topic.posts || []).length : 0, has: !!d.outlier_topic },
-    { id: "celebrity_research", label: "Celebrity Live", count: d.celebrity_research ? (d.celebrity_research.activities || []).length : 0, has: !!d.celebrity_research },
-    { id: "inflow", label: "Inflow Reels", count: d.inflow ? normalizeInflow(d.inflow).length : 0, has: !!d.inflow },
-    { id: "outlier_profile", label: "Profile Deep-Dive", count: d.outlier_profile ? (d.outlier_profile.posts || []).length : 0, has: !!d.outlier_profile },
+    { id: "outlier_topic", label: t("tabOutlier"), count: d.outlier_topic ? (d.outlier_topic.posts || []).length : 0, has: !!d.outlier_topic },
+    { id: "celebrity_research", label: t("tabCeleb"), count: d.celebrity_research ? (d.celebrity_research.activities || []).length : 0, has: !!d.celebrity_research },
+    { id: "inflow", label: t("tabInflow"), count: d.inflow ? normalizeInflow(d.inflow).length : 0, has: !!d.inflow },
+    { id: "outlier_profile", label: t("tabProfile"), count: d.outlier_profile ? (d.outlier_profile.posts || []).length : 0, has: !!d.outlier_profile },
   ];
   if (!state.tab || !defs.find(x => x.id === state.tab && x.has)) {
     const first = defs.find(x => x.has) || defs[0];
@@ -744,9 +990,9 @@ function populateFilterDropdowns() {
   const formats = Array.from(new Set(items.map(i => i.format).filter(Boolean))).sort();
   const gSel = document.getElementById("groupFilter");
   const fSel = document.getElementById("formatFilter");
-  gSel.innerHTML = `<option value="">All Niches / Channels (${groups.length})</option>` +
+  gSel.innerHTML = `<option value="">${escapeHtml(t("allGroups"))} (${groups.length})</option>` +
     groups.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
-  fSel.innerHTML = `<option value="">All Formats (${formats.length})</option>` +
+  fSel.innerHTML = `<option value="">${escapeHtml(t("allFormats"))} (${formats.length})</option>` +
     formats.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join("");
 }
 
@@ -813,14 +1059,14 @@ function renderScatter(items) {
   const isCeleb = state.tab === "celebrity_research";
   const scatterTitle = document.querySelector("#chartsGrid .panel:first-child .panel-head h2");
   if (scatterTitle) {
-    scatterTitle.textContent = isCeleb ? "Recency (Age Hours) vs Views" : "Breakout Map (Followers vs Views)";
+    scatterTitle.textContent = isCeleb ? t("scatterRecency") : t("scatterBreakout");
   }
 
   if (isCeleb) {
     const pts = items.filter(it => it.views > 0 && it.wave != null && it.wave >= 0);
     document.getElementById("scatterMeta").textContent = `${pts.length} with views & age`;
     if (pts.length === 0) {
-      wrap.innerHTML = `<div class="empty">No appearances with both age &amp; views.</div>`;
+      wrap.innerHTML = `<div class="empty">${escapeHtml(t("noCelebScatter"))}</div>`;
       return;
     }
     const W = 560, H = 300;
@@ -878,7 +1124,7 @@ function renderScatter(items) {
     `${pts.length} plotted` + (omitted ? ` (${omitted} missing followers)` : "");
 
   if (pts.length === 0) {
-    wrap.innerHTML = `<div class="empty">No items with both followers &amp; views in this dataset.</div>`;
+    wrap.innerHTML = `<div class="empty">${escapeHtml(t("noScatter"))}</div>`;
     return;
   }
 
@@ -963,7 +1209,7 @@ function renderDistribution(items) {
   let pillItems = [];
 
   if (state.tab === "inflow" && d.inflow) {
-    document.getElementById("distTitle").textContent = "Pool & Format Breakdown";
+    document.getElementById("distTitle").textContent = t("distPool");
     document.getElementById("distMeta").textContent = "inflow_research";
     const poolCounts = {};
     const fmtCounts = {};
@@ -978,7 +1224,7 @@ function renderDistribution(items) {
     pillItems = Object.entries(fmtCounts).sort((a, b) => b[1] - a[1]).slice(0, 8)
       .map(([k, v]) => `${k}: <strong>${v}</strong>`);
   } else if (state.tab === "celebrity_research" && d.celebrity_research) {
-    document.getElementById("distTitle").textContent = "Appearances by Celebrity";
+    document.getElementById("distTitle").textContent = t("distCeleb");
     document.getElementById("distMeta").textContent = "celebrity_research";
     const celCounts = {};
     const typeCounts = {};
@@ -995,7 +1241,7 @@ function renderDistribution(items) {
       ...Object.entries(platCounts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: <strong>${v}</strong>`),
     ];
   } else if (state.tab === "outlier_profile" && d.outlier_profile) {
-    document.getElementById("distTitle").textContent = "Subject & Emotion Breakdown";
+    document.getElementById("distTitle").textContent = t("distSubject");
     document.getElementById("distMeta").textContent = "outlier_profile_report";
     const subs = (d.outlier_profile.subjects || []).slice(0, 6);
     bars = subs.map(s => ({
@@ -1013,7 +1259,7 @@ function renderDistribution(items) {
     pillItems = Object.entries(emotions).sort((a, b) => b[1] - a[1]).slice(0, 8)
       .map(([k, v]) => `${k}: <strong>${Math.round(v)}</strong>`);
   } else {
-    document.getElementById("distTitle").textContent = "Top Outliers by Ratio (Nx)";
+    document.getElementById("distTitle").textContent = t("distTop");
     document.getElementById("distMeta").textContent = "top 7 breakouts";
     const top = [...items].sort((a, b) => (b.ratio || 0) - (a.ratio || 0)).slice(0, 7);
     bars = top.map(t => ({
@@ -1029,7 +1275,7 @@ function renderDistribution(items) {
   }
 
   if (bars.length === 0) {
-    wrap.innerHTML = `<div class="empty">No distribution data available.</div>`;
+    wrap.innerHTML = `<div class="empty">${escapeHtml(t("noDist"))}</div>`;
     pills.innerHTML = "";
     return;
   }
@@ -1071,7 +1317,85 @@ function renderExplorer(items) {
   const filtered = getFilteredItems(items);
   const el = document.getElementById("explorerList");
   if (filtered.length === 0) {
-    el.innerHTML = `<div class="empty">No items match your current filters.</div>`;
+    el.innerHTML = `<div class="empty">${escapeHtml(t("noMatch"))}</div>`;
+    return;
+  }
+
+  if (state.tab === "outlier_topic") {
+    if (state.viewMode === "table") {
+      el.innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>${escapeHtml(t("creator"))}</th>
+                <th>${escapeHtml(t("discoveryMode"))}</th>
+                <th>${escapeHtml(t("title"))}</th>
+                <th>${escapeHtml(t("outlierRatio"))}</th>
+                <th>${escapeHtml(t("followers"))}</th>
+                <th>${escapeHtml(t("medianViews"))}</th>
+                <th>${escapeHtml(t("views"))}</th>
+                <th>${escapeHtml(t("link"))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.map(it => {
+                const link = safeUrl(it.url);
+                const ratioCls = (it.ratio || 0) >= 50 ? "mega" : ((it.ratio || 0) >= 3 ? "out" : "");
+                return `
+                  <tr data-item-id="${escapeHtml(it.id)}">
+                    <td><strong>@${escapeHtml(it.handle)}</strong></td>
+                    <td><span class="badge-pill">${escapeHtml(it.discoveryMode)}</span></td>
+                    <td>${escapeHtml(it.title.slice(0, 140))}</td>
+                    <td><span class="badge-pill ${ratioCls}">${fmtRatio(it.ratio)}</span></td>
+                    <td><code>${fmtNum(it.followers)}</code></td>
+                    <td><code>${fmtNum(it.medianViews)}</code></td>
+                    <td><code>${fmtNum(it.views)}</code></td>
+                    <td>${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener">${escapeHtml(t("open"))} &nearr;</a>` : "—"}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else {
+      el.innerHTML = `<div class="cards">` + filtered.map(it => {
+        const link = safeUrl(it.url);
+        const ratioAccent = (it.ratio || 0) >= 3 ? " accent" : "";
+        return `
+          <article class="card" data-item-id="${escapeHtml(it.id)}">
+            <div class="card-top">
+              <div class="badges">
+                <span class="card-handle">@${escapeHtml(it.handle)}</span>
+                <span class="badge-pill">${escapeHtml(it.discoveryMode)}</span>
+              </div>
+              ${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener">${escapeHtml(t("open"))} &nearr;</a>` : ""}
+            </div>
+            ${renderPreview10s(it)}
+            <div class="card-title">${escapeHtml(it.title.slice(0, 160))}${it.title.length > 160 ? "…" : ""}</div>
+            <div class="mini-bars four">
+              <div class="mini-stat">
+                <div class="k">${escapeHtml(t("outlierRatio"))}</div>
+                <div class="v${ratioAccent}">${fmtRatio(it.ratio)}</div>
+              </div>
+              <div class="mini-stat">
+                <div class="k">${escapeHtml(t("followers"))}</div>
+                <div class="v">${fmtNum(it.followers)}</div>
+              </div>
+              <div class="mini-stat">
+                <div class="k">${escapeHtml(t("medianViews"))}</div>
+                <div class="v">${fmtNum(it.medianViews)}</div>
+              </div>
+              <div class="mini-stat">
+                <div class="k">${escapeHtml(t("views"))}</div>
+                <div class="v">${fmtNum(it.views)}</div>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("") + `</div>`;
+    }
     return;
   }
 
@@ -1084,15 +1408,15 @@ function renderExplorer(items) {
         <table>
           <thead>
             <tr>
-              <th>Pick</th>
-              <th>Creator / Channel</th>
-              <th>Title / Caption</th>
-              <th>Format</th>
-              <th>Views</th>
-              <th>Followers</th>
-              <th>Ratio</th>
-              <th>Shares</th>
-              <th>Link</th>
+              <th>${escapeHtml(t("pick"))}</th>
+              <th>${escapeHtml(t("creator"))}</th>
+              <th>${escapeHtml(t("title"))}</th>
+              <th>${escapeHtml(t("format"))}</th>
+              <th>${escapeHtml(t("views"))}</th>
+              <th>${escapeHtml(t("followers"))}</th>
+              <th>${escapeHtml(t("ratio"))}</th>
+              <th>${escapeHtml(t("shares"))}</th>
+              <th>${escapeHtml(t("link"))}</th>
             </tr>
           </thead>
           <tbody>
@@ -1109,7 +1433,7 @@ function renderExplorer(items) {
                   <td><code>${fmtNum(it.followers)}</code></td>
                   <td><span class="badge-pill ${(it.ratio || 0) >= 50 ? "mega" : ((it.ratio || 0) >= 3 ? "out" : "")}">${fmtRatio(it.ratio)}</span></td>
                   <td><code>${fmtNum(it.shares)}</code></td>
-                  <td>${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener">Open &nearr;</a>` : "—"}</td>
+                  <td>${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener">${escapeHtml(t("open"))} &nearr;</a>` : "—"}</td>
                 </tr>
               `;
             }).join("")}
@@ -1143,24 +1467,24 @@ function renderExplorer(items) {
           <div class="card-title">${escapeHtml(it.title.slice(0, 180))}${it.title.length > 180 ? "…" : ""}</div>
           <div class="mini-bars">
             <div class="mini-stat">
-              <div class="k">Views</div>
+              <div class="k">${escapeHtml(t("views"))}</div>
               <div class="v">${fmtNum(it.views)}</div>
               <div class="bar-track"><div class="bar-fill" style="width:${vPct}%"></div></div>
             </div>
             <div class="mini-stat">
-              <div class="k">Followers</div>
+              <div class="k">${escapeHtml(t("followers"))}</div>
               <div class="v">${fmtNum(it.followers)}</div>
               <div class="bar-track"><div class="bar-fill" style="width:${it.followers ? 45 : 0}%; background:#62665e"></div></div>
             </div>
             <div class="mini-stat">
-              <div class="k">Shares</div>
+              <div class="k">${escapeHtml(t("shares"))}</div>
               <div class="v">${fmtNum(it.shares)}</div>
               <div class="bar-track"><div class="bar-fill" style="width:${sPct}%; background:#d97706"></div></div>
             </div>
           </div>
           ${hasDeep ? `
             <details class="deep">
-              <summary>Comments &amp; Transcript Insights</summary>
+              <summary>${escapeHtml(t("deepSummary"))}</summary>
               ${raw.comments_summary ? `<p><strong>Summary:</strong> ${escapeHtml(raw.comments_summary)}</p>` : ""}
               ${raw.intensity_summary ? `<p><strong>Intensity:</strong> ${escapeHtml(JSON.stringify(raw.intensity_summary))}</p>` : ""}
               ${(raw.top_comments || []).slice(0, 3).map(c => `<div class="comment-item">${escapeHtml(typeof c === "string" ? c : (c.text || JSON.stringify(c)))}</div>`).join("")}
@@ -1169,7 +1493,7 @@ function renderExplorer(items) {
           ` : ""}
           <div class="card-foot">
             <span class="card-handle">${it.likes != null ? "Likes " + fmtNum(it.likes) : ""}${it.comments != null ? " &middot; Comments " + fmtNum(it.comments) : ""}</span>
-            ${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener">Open &nearr;</a>` : ""}
+            ${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener">${escapeHtml(t("open"))} &nearr;</a>` : ""}
           </div>
         </article>
       `;
@@ -1186,7 +1510,7 @@ function renderExplorer(items) {
 }
 
 function updateCopyButton() {
-  document.getElementById("copyPicksBtn").textContent = `Copy Selected (${state.selectedIds.size})`;
+  document.getElementById("copyPicksBtn").textContent = `${t("copySelected")} (${state.selectedIds.size})`;
 }
 
 function renderStrategyBar() {
@@ -1199,8 +1523,8 @@ function renderStrategyBar() {
     return;
   }
   bar.innerHTML = `
-    <span class="card-handle">Page Strategy:</span>
-    <button type="button" class="tab ${state.pageId === "" ? "active" : ""}" data-page="">All Pages</button>
+    <span class="card-handle">${escapeHtml(t("pageStrategy"))}</span>
+    <button type="button" class="tab ${state.pageId === "" ? "active" : ""}" data-page="">${escapeHtml(t("allPages"))}</button>
     ${pages.map(p => {
       const st = p.resolved_strategy || {};
       return `<button type="button" class="tab ${state.pageId === p.page_id ? "active" : ""}" data-page="${escapeHtml(p.page_id)}">
@@ -1227,23 +1551,36 @@ function renderStrategyBar() {
     <div>
       <strong>${escapeHtml(page.name || page.page_id)}</strong>
       <span>&mdash; ${escapeHtml(st.summary || page.strategy_summary || "")}</span>
-      ${st.focus ? `<div class="meta">Focus: ${escapeHtml(st.focus)}</div>` : ""}
+      ${st.focus ? `<div class="meta">${escapeHtml(t("focus"))}: ${escapeHtml(st.focus)}</div>` : ""}
     </div>
     <div class="meta">
-      Tools: ${escapeHtml((st.recommended_tools || []).join(" -> "))} &middot;
-      Inflow: <code>${escapeHtml(st.inflow_channel_id || "")}</code> &middot;
-      Creators line: <code>${escapeHtml(st.outlier_content_line || "")}</code>
+      ${escapeHtml(t("tools"))}: ${escapeHtml((st.recommended_tools || []).join(" -> "))} &middot;
+      ${escapeHtml(t("inflow"))}: <code>${escapeHtml(st.inflow_channel_id || "")}</code> &middot;
+      ${escapeHtml(t("creatorsLine"))}: <code>${escapeHtml(st.outlier_content_line || "")}</code>
     </div>
   `;
 }
 
 function renderAll() {
+  applyStaticI18n();
   renderStrategyBar();
   renderTabs();
   const items = getActiveItems();
-  renderKpis(items);
-  renderScatter(items);
-  renderDistribution(items);
+  const minimalOutlier = state.tab === "outlier_topic";
+  document.getElementById("kpis").style.display = minimalOutlier ? "none" : "";
+  document.getElementById("chartsGrid").style.display = minimalOutlier ? "none" : "";
+  document.getElementById("groupFilter").style.display = minimalOutlier ? "none" : "";
+  document.getElementById("formatFilter").style.display = minimalOutlier ? "none" : "";
+  document.getElementById("copyPicksBtn").style.display = minimalOutlier ? "none" : "";
+  const noiseToggle = document.getElementById("hideNoise").parentElement;
+  if (noiseToggle) noiseToggle.style.display = minimalOutlier ? "none" : "";
+  if (minimalOutlier) {
+    document.getElementById("strategyBanner").style.display = "none";
+  } else {
+    renderKpis(items);
+    renderScatter(items);
+    renderDistribution(items);
+  }
   renderExplorer(items);
   updateCopyButton();
 }
@@ -1279,9 +1616,16 @@ document.getElementById("refreshBtn").addEventListener("click", () => {
   });
 });
 
+document.getElementById("langSelect").addEventListener("change", e => {
+  state.lang = e.target.value === "vi" ? "vi" : "en";
+  localStorage.setItem("factory_lang", state.lang);
+  populateFilterDropdowns();
+  renderAll();
+});
+
 document.getElementById("viewToggleBtn").addEventListener("click", e => {
   state.viewMode = state.viewMode === "cards" ? "table" : "cards";
-  e.target.textContent = state.viewMode === "cards" ? "Table View" : "Card View";
+  e.target.textContent = state.viewMode === "cards" ? t("tableView") : t("cardView");
   renderExplorer(getActiveItems());
 });
 
@@ -1294,16 +1638,60 @@ document.getElementById("copyPicksBtn").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(md);
     const btn = document.getElementById("copyPicksBtn");
-    btn.textContent = `Copied ${items.length}!`;
+    btn.textContent = `${t("copied")} ${items.length}!`;
     setTimeout(updateCopyButton, 1500);
   } catch {
     prompt("Copy selected picks:", md);
   }
 });
 
+let lastProgStatus = null;
+
+function renderProgress(prog) {
+  const box = document.getElementById("progressBox");
+  if (!prog || !prog.stages || !prog.stages.length) {
+    box.style.display = "none";
+    return;
+  }
+  box.style.display = "flex";
+  const pills = prog.stages.map(s => {
+    const label = (s.steps || []).join(" + ");
+    const stats = s.status === "done"
+      ? ` · ${s.creators}c / ${s.items}i (${s.hits}h/${s.misses}m · ${Math.round(s.elapsed_ms)}ms)`
+      : "";
+    return `<span class="stage-pill ${escapeHtml(s.status)}"><i class="stage-dot"></i>${escapeHtml(label)}${escapeHtml(stats)}</span>`;
+  }).join("");
+  const errHtml = prog.error ? ` <span style="color:var(--accent)">${escapeHtml(prog.error)}</span>` : "";
+  box.innerHTML = `
+    <div class="progress-stages">
+      <strong style="font-size:12px">${escapeHtml(t("pipelineProgress"))}: ${escapeHtml(prog.run_name || "")}</strong>
+      ${pills}
+    </div>
+    <div class="progress-meta">${escapeHtml(prog.status || "")}${errHtml}</div>
+  `;
+}
+
+async function pollProgress() {
+  try {
+    const resp = await fetch("/api/progress");
+    if (!resp.ok) return;
+    const prog = await resp.json();
+    renderProgress(prog);
+    if (lastProgStatus === "running" && prog.status === "done") {
+      loadData(state.runId).catch(() => {});
+    }
+    lastProgStatus = prog.status;
+    if (prog.status === "running") {
+      setTimeout(pollProgress, 2000);
+    }
+  } catch {}
+}
+
+applyStaticI18n();
 loadData().catch(err => {
   document.getElementById("statusLine").textContent = "Failed to load /api/research: " + err.message;
 });
+pollProgress();
 </script>
 </body>
 </html>

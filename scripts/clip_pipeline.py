@@ -23,7 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 EFFECT_EDITOR = REPO_ROOT / "tools" / "video_engine" / "edit" / "effect_editor.py"
 DEFAULT_SFX = REPO_ROOT / "local/pham-hy-hieu/.aura_30s_pham_hy_hieu_work/sfx_whoosh.wav"
 DEFAULT_OUTRO = REPO_ROOT / "local/pham-hy-hieu/.aura_v3_work/outro.png"
-DEFAULT_POSTIZ_URL = "https://postiz.zen-labs.link/api/public/v1"
+DEFAULT_POSTIZ_URL = "http://localhost:4007/api/public/v1"
 DEFAULT_ENV_FILE = REPO_ROOT / "local/deployment-service/.env"
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 RCLONE_BIN = Path.home() / ".local/bin/rclone"
@@ -466,31 +466,53 @@ def cmd_publish(args: argparse.Namespace) -> int:
     else:
         raise RuntimeError("Provide either --caption-file or --caption")
 
-    video_path = Path(args.video)
-    if not video_path.exists():
+    if not args.media_url and not args.video:
+        raise RuntimeError("Provide either a local video path or --media-url (public Google Drive link)")
+
+    video_path = Path(args.video) if args.video else None
+    if video_path and not args.media_url and not video_path.exists():
         raise FileNotFoundError(f"Video not found: {video_path}")
 
+    is_local_postiz = "localhost" in base_url or "127.0.0.1" in base_url
+    if not args.media_url and not is_local_postiz:
+        raise RuntimeError(
+            f"Refusing binary upload to remote Postiz ({base_url}). "
+            "Use --postiz-url http://localhost:4007/api/public/v1 or pass --media-url <public gdrive link>."
+        )
+
     if args.dry_run:
-        sample = build_postiz_payload(match["id"], args.platform, caption, "<media_id>", "<media_path>", args.schedule)
+        sample = build_postiz_payload(match["id"], args.platform, caption, "<media_id>", args.media_url or "<media_path>", args.schedule)
         print(json.dumps({
             "dry_run": True,
             "integration_id": match["id"],
             "integration_name": match.get("name"),
-            "video": str(video_path),
+            "postiz_url": base_url,
+            "video": str(video_path) if video_path else None,
+            "media_url": args.media_url,
             "caption_preview": caption[:140],
             "payload_sample": sample,
         }, ensure_ascii=False, indent=2))
         return 0
 
-    up = _run(
-        [
-            "curl", "-sS", "-X", "POST", f"{base_url}/upload",
-            "-H", f"Authorization: {key}", "-H", "User-Agent: curl/8.5",
-            "-F", f"file=@{video_path}",
-        ],
-        capture=True,
-    )
-    up_data = json.loads(up.stdout)
+    if args.media_url:
+        up_req = urllib.request.Request(
+            f"{base_url}/upload-from-url",
+            data=json.dumps({"url": args.media_url}).encode(),
+            headers={"Authorization": key, "Content-Type": "application/json", "User-Agent": "curl/8.5"},
+            method="POST",
+        )
+        with urllib.request.urlopen(up_req, timeout=60) as r:
+            up_data = json.loads(r.read().decode())
+    else:
+        up = _run(
+            [
+                "curl", "-sS", "-X", "POST", f"{base_url}/upload",
+                "-H", f"Authorization: {key}", "-H", "User-Agent: curl/8.5",
+                "-F", f"file=@{video_path}",
+            ],
+            capture=True,
+        )
+        up_data = json.loads(up.stdout)
     media_url = up_data["path"]
     if "localhost" in media_url or not media_url.startswith("https://"):
         print(f"WARNING: non-HTTPS media URL returned: {media_url}", file=sys.stderr)
@@ -589,8 +611,9 @@ def main() -> int:
     p_sync.add_argument("slug", help="Video slug under local/AI Branding/video/")
     p_sync.add_argument("--bisync", action="store_true", help="Run full gdrive_sync.sh bisync instead of fast copy")
 
-    p_pub = sub.add_parser("publish", help="Upload MP4 and publish post via Postiz API")
-    p_pub.add_argument("video", help="Path to rendered .mp4 file")
+    p_pub = sub.add_parser("publish", help="Publish post via local Postiz API or public --media-url")
+    p_pub.add_argument("video", nargs="?", help="Local .mp4 path (local Postiz only)")
+    p_pub.add_argument("--media-url", help="Public video URL (e.g. Google Drive direct download link) ingested via /upload-from-url")
     p_pub.add_argument("--caption-file", help="Path to markdown or plain caption file")
     p_pub.add_argument("--caption", help="Inline caption text")
     p_pub.add_argument("--platform", default="facebook", help="Integration identifier (default: facebook)")

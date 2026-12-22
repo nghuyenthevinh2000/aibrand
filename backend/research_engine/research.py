@@ -361,6 +361,8 @@ def _process_sheet_inner(
             kw_keyword = (expanded[0].get("anchor") if expanded else None) or (exp_terms[0]["text"] if exp_terms else handle or sheet_name)
             kw_queries = [{"kind": "original", "text": kw_keyword}, *exp_terms] if exp_terms else None
 
+        from loop.viral_analyzer.research.creator_discovery import discover_creators_from_contents
+
         kw_res = run_viral_video_search(
             keyword=kw_keyword,
             run_dir=run_dir,
@@ -373,7 +375,19 @@ def _process_sheet_inner(
         )
         queries = kw_res.get("queries", [])
         reels = kw_res.get("reels", [])
-        creators = kw_res.get("creators", [])
+        creators = kw_res.get("creators")
+        if creators is None and reels:
+            cd_res = discover_creators_from_contents(
+                reels,
+                kw_keyword,
+                run_dir=run_dir,
+                agent_id=agent_choice,
+                language=user_language,
+                log=log,
+            )
+            creators = cd_res["creators"]
+            reels = cd_res["reels"]
+        creators = creators or []
         source_breakdown = kw_res.get("source_breakdown", {})
         error = kw_res.get("error")
         notice = kw_res.get("notice")

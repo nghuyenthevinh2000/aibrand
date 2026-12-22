@@ -10,12 +10,17 @@ from loop.viral_analyzer.research.contracts import (
     CreatorRef,
     PipelineState,
     StageResult,
+    TIME_RANGES,
+    TimeRange,
+    normalize_time_range,
 )
 
 _SUBMODULES: Dict[str, Tuple[str, Optional[str]]] = {
     "celebrity": ("loop.viral_analyzer.research.celebrity", None),
     "inflow": ("loop.viral_analyzer.research.inflow", None),
     "keyword": ("loop.viral_analyzer.research.keyword", None),
+    "keyword_trend_7d": ("loop.viral_analyzer.research.keyword_trend_7d", None),
+    "creator_discovery": ("loop.viral_analyzer.research.creator_discovery", None),
     "hashtag": ("loop.viral_analyzer.research.hashtag", None),
     "saved": ("loop.viral_analyzer.research.saved", None),
     "content_48h": ("loop.viral_analyzer.research.content_48h", None),
@@ -29,6 +34,9 @@ __all__ = [
     "CreatorRef",
     "PipelineState",
     "StageResult",
+    "TIME_RANGES",
+    "TimeRange",
+    "normalize_time_range",
     *_SUBMODULES.keys(),
 ]
 

@@ -51,9 +51,18 @@ ACTION_POLICIES: Dict[str, ActionPolicy] = {
             ("scrapecreators", "/v2/instagram/reels/search"),
             ("tikhub", "/api/v1/tiktok/app/v3/fetch_hashtag_search_result"),
             ("tikhub", "/api/v1/instagram/v2/search_hashtags"),
+            ("anyapi", "/google.trends"),
         }),
         max_calls=55,
         max_cost_micro=80_000,
+    ),
+    "keyword_trend_7d": ActionPolicy(
+        allowed_endpoints=frozenset({
+            ("anyapi", "/google.trends"),
+            ("anyapi", "/tiktok.search_keyword"),
+        }),
+        max_calls=30,
+        max_cost_micro=50_000,
     ),
     "content_48h_research": ActionPolicy(
         allowed_endpoints=frozenset({

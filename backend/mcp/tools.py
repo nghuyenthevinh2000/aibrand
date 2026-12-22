@@ -277,17 +277,29 @@ def _search_brand_viral_content(
     user_id: Optional[str] = None,
     origin: Optional[str] = None,
 ) -> Dict[str, Any]:
+    from loop.viral_analyzer.research.creator_discovery import discover_creators_from_contents
     from loop.viral_analyzer.research.keyword.pipeline import run_viral_video_search
 
     clean_keyword = str(keyword or "").strip()
     if not clean_keyword and not queries:
         raise ValueError("keyword or queries is required.")
+    run_dir = _mcp_run_dir("keyword_search")
     res = run_viral_video_search(
         keyword=clean_keyword,
-        run_dir=_mcp_run_dir("keyword_search"),
+        run_dir=run_dir,
         options={"language": language},
         queries=queries,
     )
+    if "creators" not in res and res.get("reels"):
+        cd_res = discover_creators_from_contents(
+            res["reels"],
+            clean_keyword,
+            run_dir=run_dir,
+            language=language,
+        )
+        res["creators"] = cd_res["creators"]
+        res["reels"] = cd_res["reels"]
+        res["total_creators"] = cd_res["total_creators"]
     job_id = _persist_analysis_job(
         user_id,
         title=clean_keyword or "Keyword search",

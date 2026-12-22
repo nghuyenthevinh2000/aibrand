@@ -268,6 +268,347 @@ class ResearchPipelineTests(unittest.TestCase):
         self.assertEqual(res.stage, "content_7d")
         self.assertEqual(res.metrics["window_hours"], 168)
 
+    def test_score_trend_series_classifications_and_partial_exclusion(self) -> None:
+        from loop.viral_analyzer.research.keyword_trend_7d import score_trend_series
+
+        rising = score_trend_series(
+            "ai video",
+            [
+                {"value": 20}, {"value": 25}, {"value": 30}, {"value": 35},
+                {"value": 70}, {"value": 85}, {"value": 5, "partial": True},
+            ],
+        )
+        self.assertEqual(rising["status"], "rising")
+        self.assertGreater(rising["trend_score"], 40.0)
+        self.assertEqual(rising["points_count"], 6)
+
+        steady = score_trend_series("coffee", [{"value": 50}, {"value": 52}, {"value": 48}, {"value": 51}])
+        self.assertEqual(steady["status"], "steady")
+
+        declining = score_trend_series("fidget", [{"value": 80}, {"value": 70}, {"value": 60}, {"value": 10}])
+        self.assertEqual(declining["status"], "declining")
+
+        dead = score_trend_series("zero", [{"value": 0}, {"value": 0}])
+        self.assertEqual(dead["status"], "dead")
+        self.assertEqual(dead["trend_score"], 0.0)
+
+    def test_run_keyword_trend_two_round_expansion_and_rescaling(self) -> None:
+        import threading
+        from loop.viral_analyzer import runtime
+        from loop.viral_analyzer.research.keyword_trend_7d import run_keyword_trend_7d
+
+        calls = []
+        llm_prompts = []
+        lock = threading.Lock()
+
+        def fake_llm(prompt: str) -> str:
+            llm_prompts.append(prompt)
+            if len(llm_prompts) == 1:
+                return json.dumps({
+                    "keywords": [
+                        "r1_a", "r1_survivor", "ai video generator",
+                        "low term", "dead_1", "dead_2", "dead_3", "dead_4", "dead_5",
+                    ]
+                })
+            return json.dumps({
+                "keywords": ["r2_remix_hit", "r2_b", "r2_c", "r2_d", "r2_e", "r2_f", "r2_g"]
+            })
+
+        def fake_glasser(provider, endpoint, version, payload, cache_dir, **_kw):
+            self.assertIsNone(cache_dir)
+            kws = list(payload["keywords"])
+            self.assertLessEqual(len(kws), 5)
+            with lock:
+                is_batch1 = len(calls) == 0
+                calls.append(kws)
+            series = []
+            for kw in kws:
+                if kw == "ai video":
+                    # Batch 1 anchor is 48.75 mean; later batches half scale (24.375)
+                    val = [40, 45, 50, 60] if is_batch1 else [20, 22.5, 25, 30]
+                elif kw in ("r1_survivor", "ai video generator"):
+                    val = [20, 22.5, 25, 30]
+                elif kw == "r2_remix_hit":
+                    val = [30, 35, 45, 55]
+                elif kw == "low term":
+                    val = [2, 1, 3, 2]
+                else:
+                    val = [0, 0, 0, 0]
+                series.append({"keyword": kw, "points": [{"value": v} for v in val]})
+            return {"output": {"found": True, "data": {"series": series}}}, "glasser_api", None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = run_keyword_trend_7d(
+                "ai video",
+                run_dir=Path(tmp),
+                geo="US",
+                engine="google",
+                max_rounds=2,
+                candidates_per_round=10,
+                top_k=3,
+                glasser_fn=fake_glasser,
+                suggest_fn=lambda *_a, **_kw: [],
+                ctx=runtime.EngineContext(agent_runner=fake_llm),
+            )
+
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["rounds_run"], 2)
+        self.assertEqual(res["candidates_per_round"], 10)
+        self.assertEqual(res["llm_generated_count"], 16)
+        self.assertEqual(len(llm_prompts), 2)
+        self.assertEqual(res["source_breakdown"]["cache"], 0)
+        self.assertEqual(len(res["rounds_detail"]), 2)
+        self.assertEqual(res["rounds_detail"][0]["candidates_count"], 10)
+        self.assertEqual(res["rounds_detail"][1]["candidates_count"], 10)
+        # Round 1 survivors carried into Round 2 and remixed to 10
+        self.assertEqual(set(res["rounds_detail"][1]["carried_survivors"]), {"ai video", "r1_survivor", "ai video generator"})
+        self.assertEqual(len(res["rounds_detail"][1]["new_candidates"]), 7)
+        self.assertIn("r2_remix_hit", res["trendy_keywords"])
+        self.assertIn("ai video", res["trendy_keywords"])
+        rejected_map = {r["keyword"]: r["reason"] for r in res["rejected"]}
+        self.assertEqual(rejected_map["low term"], "low_recent")
+        self.assertEqual(rejected_map["dead_1"], "dead")
+
+    def test_pipeline_keyword_trend_feeds_keyword_step(self) -> None:
+        from loop.viral_analyzer.research.keyword import pipeline as kw_pipe
+
+        captured = {}
+
+        def fake_trend(kw, **_kwargs):
+            return {
+                "ok": True,
+                "seed_keyword": kw,
+                "geo": "VN",
+                "timeframe": "7d",
+                "engine": "both",
+                "rounds_run": 1,
+                "trendy_keywords": ["ai video generator", "ai video"],
+                "trendy_by_platform": {"tiktok": ["ai video generator"], "google": []},
+                "queries": [
+                    {"kind": "trend_validated", "text": "ai video generator"},
+                    {"kind": "original", "text": "ai video"},
+                ],
+                "evaluated": [
+                    {
+                        "keyword": "ai video generator",
+                        "trend_score": 65.0,
+                        "status": "rising",
+                        "platforms": {
+                            "tiktok": {"trend_score": 65.0, "passing": True},
+                            "google": {"trend_score": 12.0, "passing": False},
+                        },
+                    },
+                    {
+                        "keyword": "ai video",
+                        "trend_score": 45.0,
+                        "status": "steady",
+                        "platforms": {
+                            "tiktok": {"trend_score": 45.0, "passing": True},
+                            "google": {"trend_score": 50.0, "passing": True},
+                        },
+                    },
+                ],
+                "rejected": [],
+                "fallback_used": False,
+                "timings_ms": {"expand_ms": 1.0, "trends_ms": 2.0, "total_ms": 3.0},
+                "errors": [],
+            }
+
+        def fake_search(kw, run_dir, options=None, queries=None, platform_queries=None, **_kwargs):
+            captured["kw"] = kw
+            captured["options"] = dict(options or {})
+            captured["queries"] = queries
+            captured["platform_queries"] = platform_queries
+            return {"creators": [], "reels": []}
+
+        with mock.patch("loop.viral_analyzer.research.keyword_trend_7d.run_keyword_trend_7d", side_effect=fake_trend), \
+             mock.patch("loop.viral_analyzer.research.keyword.run_viral_video_search", side_effect=fake_search):
+            state = run_pipeline(
+                ["keyword_trend_7d", "keyword"],
+                config={"keyword_trend_7d": {"keyword": "ai video"}, "keyword": {"enrich": False}},
+                progress_path=None,
+            )
+
+        self.assertEqual(captured["kw"], "ai video generator")
+        self.assertIsNone(captured["queries"])
+        self.assertNotIn("discover_creators", captured["options"])
+        self.assertEqual(captured["options"]["time_range"], "7d")
+        self.assertEqual(captured["options"]["region"], "VN")
+        # Only > 50 (strictly above 50) on each platform is passed
+        self.assertEqual(captured["platform_queries"], {"tiktok": ["ai video generator"]})
+        self.assertEqual(state.stage_outputs["keyword"]["artifacts"]["platform_queries"], {"tiktok": ["ai video generator"]})
+
+        # Verify empty >50 skips run_viral_video_search cleanly
+        with mock.patch("loop.viral_analyzer.research.keyword_trend_7d.run_keyword_trend_7d", side_effect=fake_trend), \
+             mock.patch("loop.viral_analyzer.research.keyword.run_viral_video_search", side_effect=AssertionError("should not run")):
+            state_skip = run_pipeline(
+                ["keyword_trend_7d", "keyword"],
+                config={"keyword_trend_7d": {"keyword": "ai video"}, "keyword": {"min_trend_score": 80.0}},
+                progress_path=None,
+            )
+        self.assertEqual(state_skip.stage_outputs["keyword"]["misses"][0]["reason"], "no_keywords_above_80.0")
+
+        # Verify run_viral_video_search routes platform_queries strictly per platform
+        search_calls = []
+
+        def fake_search_platform(platform, query, **_kw):
+            search_calls.append((platform, query))
+            return [], "empty"
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(kw_pipe, "search_platform", side_effect=fake_search_platform):
+            res = kw_pipe.run_viral_video_search(
+                "ai video",
+                Path(tmp),
+                options={"include_hashtags": False, "include_pages": False, "platforms": ("tiktok", "google")},
+                platform_queries={"tiktok": ["kw_tt"], "google": ["kw_gg"]},
+            )
+        self.assertEqual(set(search_calls), {("tiktok", "kw_tt"), ("google", "kw_gg")})
+        self.assertEqual(res["platform_queries"], {"tiktok": ["kw_tt"], "google": ["kw_gg"]})
+
+    def test_list_includes_keyword_trend_7d(self) -> None:
+        self.assertIn("keyword_trend_7d", list_steps())
+        self.assertIn("creator_discovery", list_steps())
+        self.assertEqual(resolve_steps("keyword_trend_7d_to_keyword"), ["keyword_trend_7d", "keyword"])
+        self.assertEqual(resolve_steps("keyword_trend_7d_to_creators"), ["keyword_trend_7d", "keyword", "creator_discovery"])
+
+    def test_creator_discovery_standalone_and_three_step_pipeline(self) -> None:
+        from loop.viral_analyzer.research.creator_discovery import discover_creators_from_contents
+
+        items = [
+            ContentItem(url="https://www.tiktok.com/@ai_creator/video/1", platform="tiktok", handle="ai_creator", title="AI video guide", views=50_000, followers=10_000),
+            ContentItem(url="https://www.tiktok.com/@offtopic/video/2", platform="tiktok", handle="offtopic", title="Cooking pasta", views=80_000, followers=20_000),
+        ]
+
+        def fake_relevance(*, keyword, creators, **_kw):
+            for c in creators:
+                if c["handle"] == "ai_creator":
+                    c["relevance"] = "direct"
+                    c["relevance_score"] = 90
+                else:
+                    c["relevance"] = "off_topic"
+                    c["relevance_score"] = 10
+
+        with mock.patch("loop.viral_analyzer.research.keyword.collect.analyze_creator_relevance", side_effect=fake_relevance):
+            cd_res = discover_creators_from_contents(
+                items,
+                "ai video",
+                enrich_followers=False,
+                enrich_top_videos=False,
+                analyze_relevance=True,
+            )
+        self.assertEqual(cd_res["total_creators"], 1)
+        self.assertEqual(cd_res["creators"][0]["handle"], "ai_creator")
+        self.assertEqual(cd_res["filtered_out_count"], 1)
+        self.assertEqual(len(cd_res["reels"]), 1)
+
+        # Full 3-step Lego pipeline: keyword_trend_7d -> keyword -> creator_discovery
+        def fake_trend(kw, **_kwargs):
+            return {
+                "ok": True,
+                "seed_keyword": kw,
+                "geo": "VN",
+                "timeframe": "7d",
+                "engine": "both",
+                "rounds_run": 1,
+                "trendy_keywords": ["ai video"],
+                "trendy_by_platform": {"tiktok": ["ai video"], "google": []},
+                "queries": [{"kind": "original", "text": "ai video"}],
+                "evaluated": [{"keyword": "ai video", "trend_score": 70.0, "status": "rising", "platforms": {"tiktok": {"trend_score": 70.0, "passing": True}}}],
+                "rejected": [],
+                "fallback_used": False,
+                "timings_ms": {"total_ms": 1.0},
+                "errors": [],
+            }
+
+        def fake_search(kw, run_dir, options=None, queries=None, platform_queries=None, **_kwargs):
+            self.assertNotIn("discover_creators", options)
+            self.assertEqual(options["time_range"], "7d")
+            self.assertEqual(platform_queries, {"tiktok": ["ai video"]})
+            return {
+                "creators": [],
+                "reels": [
+                    {"url": "https://www.tiktok.com/@ai_creator/video/1", "platform": "tiktok", "author_handle": "ai_creator", "author_url": "https://www.tiktok.com/@ai_creator", "author_followers": 10_000, "views": 50_000, "title": "AI video"},
+                ],
+            }
+
+        with mock.patch("loop.viral_analyzer.research.keyword_trend_7d.run_keyword_trend_7d", side_effect=fake_trend), \
+             mock.patch("loop.viral_analyzer.research.keyword.run_viral_video_search", side_effect=fake_search), \
+             mock.patch("loop.viral_analyzer.research.keyword.collect.analyze_creator_relevance", side_effect=fake_relevance):
+            state = run_pipeline(
+                ["keyword_trend_7d", "keyword", "creator_discovery"],
+                config={"keyword_trend_7d": {"keyword": "ai video"}, "keyword": {"enrich": False}},
+                progress_path=None,
+            )
+        self.assertEqual(len(state.items), 1)
+        self.assertEqual(len(state.creators), 1)
+        self.assertEqual(state.creators[0].handle, "ai_creator")
+        self.assertEqual(state.creators[0].source, "creator_discovery")
+
+    def test_contracts_canonical_time_ranges(self) -> None:
+        from loop.viral_analyzer.research.contracts import (
+            TIME_RANGES,
+            TIME_RANGE_TIKTOK_SEARCH,
+            normalize_time_range,
+        )
+
+        self.assertEqual(TIME_RANGES, ("48h", "7d", "1m"))
+        self.assertEqual(normalize_time_range("48h"), "48h")
+        self.assertEqual(normalize_time_range("1m"), "1m")
+        self.assertEqual(normalize_time_range("this-week"), "7d")
+        self.assertEqual(TIME_RANGE_TIKTOK_SEARCH["7d"], "this-week")
+
+    def test_keyword_trend_7d_both_engines_emits_per_platform_performance(self) -> None:
+        from loop.viral_analyzer import runtime
+        from loop.viral_analyzer.research.keyword_trend_7d import (
+            run_keyword_trend_7d,
+            score_tiktok_7d,
+        )
+
+        self.assertEqual(score_tiktok_7d("empty", [])["status"], "dead")
+        tt_hot = score_tiktok_7d("ai affiliate", [{"views": 120_000}, {"views": 80_000}, {"views": 600_000}])
+        self.assertEqual(tt_hot["status"], "rising")
+        self.assertGreater(tt_hot["trend_score"], 70.0)
+
+        def fake_llm(prompt: str) -> str:
+            if "remixing" in prompt:
+                return json.dumps({"keywords": ["ai affiliate tiktok", "ai affiliate shopee"]})
+            return json.dumps({"keywords": ["ai affiliate shop", "ai affiliate free", "affiliate ai"]})
+
+        def fake_both_glasser(provider, endpoint, version, payload, cache_dir, **_kw):
+            if provider == "anyapi" and endpoint == "/google.trends":
+                return {"output": {"found": False, "data": None}}, "glasser_api", None
+            if provider == "anyapi" and endpoint == "/tiktok.search_keyword":
+                q = payload["query"]
+                vids = [{"views": 90_000}, {"views": 150_000}] if q in ("ai affiliate", "ai affiliate tiktok") else []
+                return {"output": {"found": bool(vids), "data": {"videos": vids} if vids else None}}, "glasser_api", None
+            raise AssertionError(f"Unexpected endpoint: {provider} {endpoint}")
+
+        res = run_keyword_trend_7d(
+            "ai affiliate",
+            max_rounds=2,
+            candidates_per_round=4,
+            top_k=2,
+            save_run=False,
+            glasser_fn=fake_both_glasser,
+            suggest_fn=lambda *_a, **_kw: [],
+            ctx=runtime.EngineContext(agent_runner=fake_llm),
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["engine"], "both")
+        self.assertFalse(res["fallback_used"])
+        self.assertIn("ai affiliate", res["trendy_keywords"])
+        self.assertIn("ai affiliate tiktok", res["trendy_keywords"])
+        self.assertEqual(res["trendy_by_platform"]["google"], [])
+        self.assertEqual(set(res["trendy_by_platform"]["tiktok"]), {"ai affiliate", "ai affiliate tiktok"})
+        top_rec = res["evaluated"][0]
+        self.assertEqual(set(top_rec["platforms"].keys()), {"google", "tiktok"})
+        self.assertEqual(top_rec["platforms"]["google"]["trend_score"], 0.0)
+        self.assertFalse(top_rec["platforms"]["google"]["passing"])
+        self.assertGreater(top_rec["platforms"]["tiktok"]["trend_score"], 50.0)
+        self.assertTrue(top_rec["platforms"]["tiktok"]["passing"])
+        self.assertEqual(top_rec["best_platform"], "tiktok")
+
 
 if __name__ == "__main__":
     unittest.main()

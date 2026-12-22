@@ -51,6 +51,8 @@ def search_platform(
     glasser_fn: Optional[Callable[..., Any]] = None,
     ctx: Optional[runtime.EngineContext] = None,
     include_pages: bool = True,
+    time_range: Optional[str] = None,
+    region: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
     """Search one platform using this module's patchable Glasser runner."""
     return collect.search_platform(
@@ -63,6 +65,8 @@ def search_platform(
         glasser_fn=glasser_fn or _glasser_run_json,
         ctx=ctx,
         include_pages=include_pages,
+        time_range=time_range,
+        region=region,
     )
 
 
@@ -75,29 +79,76 @@ def run_viral_video_search(
     aggregator: Optional[ErrorAggregator] = None,
     ctx: Optional[runtime.EngineContext] = None,
     queries: Optional[List[Any]] = None,
+    platform_queries: Optional[Dict[str, List[Any]]] = None,
     on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
-    """Expand keyword (<=3 terms) unless pre-expanded `queries` are given, then search platforms."""
+    """Expand keyword (<=3 terms) unless pre-expanded `queries` or `platform_queries` are given, then search platforms."""
     opts = options or {}
     eng_ctx = ctx or runtime.default_context()
     _log = log or (lambda _msg: None)
     agg = aggregator or ErrorAggregator(job_id=job_id)
     cache_dir = Path(run_dir) / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
+    target_platforms = tuple(opts.get("platforms") or PLATFORMS)
 
-    resolved_queries: List[Dict[str, str]] = []
-    if queries:
+    resolved_queries: List[Dict[str, Any]] = []
+    norm_platform_queries: Dict[str, List[Dict[str, str]]] = {}
+    if platform_queries is not None:
+        union_map: Dict[str, Dict[str, Any]] = {}
+        for plat in target_platforms:
+            raw_list = platform_queries.get(plat) or []
+            per_plat_norm: List[Dict[str, str]] = []
+            for idx, item in enumerate(raw_list):
+                if isinstance(item, dict):
+                    text = str(item.get("text") or "").strip()
+                    kind = str(item.get("kind") or ("original" if idx == 0 else "trend_validated")).strip()
+                else:
+                    text = str(item or "").strip()
+                    kind = "original" if idx == 0 else "trend_validated"
+                if text:
+                    per_plat_norm.append({"kind": kind, "text": text})
+            deduped_plat = _dedup_queries(per_plat_norm, limit=3)
+            if deduped_plat:
+                norm_platform_queries[plat] = deduped_plat
+                for q_item in deduped_plat:
+                    key = q_item["text"].lower()
+                    if key not in union_map:
+                        union_map[key] = {"kind": q_item["kind"], "text": q_item["text"], "platforms": [plat]}
+                    elif plat not in union_map[key]["platforms"]:
+                        union_map[key]["platforms"].append(plat)
+        resolved_queries = list(union_map.values())
+        if not resolved_queries:
+            return {
+                "queries": [],
+                "platform_queries": {},
+                "reels": [],
+                "creators": [],
+                "source_breakdown": {},
+                "error": None,
+                "notice": "No platform queries to search.",
+                "errors": [],
+            }
+    elif queries:
         normalized: List[Dict[str, str]] = []
+        platforms_by_key: Dict[str, List[str]] = {}
         for idx, item in enumerate(queries):
             if isinstance(item, dict):
                 text = str(item.get("text") or "").strip()
                 kind = str(item.get("kind") or ("original" if idx == 0 else "expanded")).strip()
+                plats = [str(p).strip().lower() for p in (item.get("platforms") or []) if str(p).strip()]
             else:
                 text = str(item or "").strip()
                 kind = "original" if idx == 0 else "expanded"
+                plats = []
             if text:
                 normalized.append({"kind": kind, "text": text})
+                if plats:
+                    platforms_by_key[text.lower()] = plats
         resolved_queries = _dedup_queries(normalized, limit=3)
+        for q_item in resolved_queries:
+            plats = platforms_by_key.get(q_item["text"].lower())
+            if plats:
+                q_item["platforms"] = plats
     else:
         expand_kwargs: Dict[str, Any] = {
             "agent_id": opts.get("agent"),
@@ -129,7 +180,6 @@ def run_viral_video_search(
         except Exception:
             pass
 
-    target_platforms = tuple(opts.get("platforms") or PLATFORMS)
     task_id = opts.get("glasser_task") or os.environ.get("GLASSER_TASK_ID") or None
     all_videos: List[Dict[str, Any]] = []
     seen_urls = set()
@@ -139,15 +189,29 @@ def run_viral_video_search(
     max_hashtags = max(0, int(opts.get("max_hashtags", 3)))
     top_hashtags: List[Dict[str, Any]] = []
     include_pages = bool(opts.get("include_pages", True))
+    time_range = opts.get("time_range")
+    region = opts.get("region")
     search_kwargs_extra: Dict[str, Any] = {}
     if ctx is not None:
         search_kwargs_extra["ctx"] = eng_ctx
+    if time_range:
+        search_kwargs_extra["time_range"] = time_range
+    if region:
+        search_kwargs_extra["region"] = region
 
-    initial_tasks = [
-        (q_obj["text"], q_obj.get("kind") or "original", platform)
-        for q_obj in queries
-        for platform in target_platforms
-    ]
+    if platform_queries is not None:
+        initial_tasks = [
+            (q_obj["text"], q_obj.get("kind") or "trend_validated", platform)
+            for platform, q_list in norm_platform_queries.items()
+            for q_obj in q_list
+        ]
+    else:
+        initial_tasks = [
+            (q_obj["text"], q_obj.get("kind") or "original", platform)
+            for q_obj in queries
+            for platform in target_platforms
+            if not q_obj.get("platforms") or platform in q_obj["platforms"]
+        ]
     pool_workers = min(eng_ctx.max_workers, (len(initial_tasks) + (1 if include_hashtags and max_hashtags > 0 else 0)) or 1)
     with profiling.span("keyword", "search_fanout"):
         with ThreadPoolExecutor(max_workers=pool_workers) as pool:
@@ -253,132 +317,14 @@ def run_viral_video_search(
 
     all_videos.sort(key=lambda x: x.get("views", 0), reverse=True)
 
-    creators_map: Dict[str, Dict[str, Any]] = {}
-    for v in all_videos:
-        c_url = (v.get("author_url") or "").strip()
-        c_handle = (v.get("author_handle") or v.get("author_name") or "").strip()
-        c_key = c_url or (f"{v.get('platform')}:{c_handle}" if c_handle else "")
-        if not c_key:
-            continue
-        top_vid_entry = {
-            "title": str(v.get("title") or "")[:140],
-            "url": str(v.get("url") or v.get("reel_url") or ""),
-            "thumbnail_url": str(v.get("thumbnail_url") or ""),
-            "views": _safe_int(v.get("views")),
-        }
-        existing = creators_map.get(c_key)
-        if not existing:
-            creators_map[c_key] = {
-                "name": v.get("author_name") or c_handle,
-                "handle": c_handle,
-                "url": c_url,
-                "platform": v.get("platform") or "web",
-                "followers": _safe_int(v.get("author_followers")),
-                "video_count": 1,
-                "top_views": v.get("views", 0),
-                "top_videos": [top_vid_entry],
-            }
-        else:
-            existing["video_count"] += 1
-            existing["followers"] = max(existing["followers"], _safe_int(v.get("author_followers")))
-            existing["top_views"] = max(existing["top_views"], v.get("views", 0))
-            if len(existing["top_videos"]) < 3:
-                existing["top_videos"].append(top_vid_entry)
-
-    creators = sorted(creators_map.values(), key=lambda c: c["top_views"], reverse=True)
-    with profiling.span("keyword", "enrich_followers"):
-        _enrich_creator_followers(creators)
-
-    creators = [
-        c for c in creators
-        if (c.get("url") or "").strip().startswith("http") and _safe_int(c.get("followers")) > 0
-    ]
-    by_plat: Dict[str, List[Dict[str, Any]]] = {}
-    for c in creators:
-        by_plat.setdefault(str(c.get("platform") or "web"), []).append(c)
-    buckets = list(by_plat.values())
-    creators = [
-        buckets[b_idx][i]
-        for i in range(max((len(b) for b in buckets), default=0))
-        for b_idx in range(len(buckets))
-        if i < len(buckets[b_idx])
-    ]
-    total_creators = len(creators)
-    followers_by_url = {c["url"]: c["followers"] for c in creators}
-    filtered_reels: List[Dict[str, Any]] = []
-    for r in all_videos:
-        r_url = (r.get("url") or r.get("reel_url") or "").strip()
-        a_url = (r.get("author_url") or "").strip()
-        if r_url.startswith("http") and a_url in followers_by_url:
-            r["author_followers"] = followers_by_url[a_url]
-            filtered_reels.append(r)
-    all_videos = filtered_reels
-
-    if on_progress is not None:
-        try:
-            on_progress({
-                "queries": queries,
-                "creators": [],
-                "total_creators": total_creators,
-                "reels": all_videos,
-                "source_breakdown": source_breakdown,
-            })
-        except Exception:
-            pass
-
-    def _is_relevant_creator(c: Dict[str, Any]) -> bool:
-        sc = c.get("relevance_score")
-        return sc is not None and int(sc) > 50
-
-    def _on_relevance_batch(analyzed_so_far: List[Dict[str, Any]]) -> None:
-        if on_progress is None:
-            return
-        ready_creators = [c for c in analyzed_so_far if _is_relevant_creator(c)]
-        ready_urls = {c["url"] for c in ready_creators}
-        ready_reels = [r for r in all_videos if (r.get("author_url") or "").strip() in ready_urls]
-        on_progress({
-            "queries": queries,
-            "creators": ready_creators,
-            "total_creators": total_creators,
-            "reels": ready_reels,
-            "source_breakdown": source_breakdown,
-        })
-
-    analyzed_so_far: List[Dict[str, Any]] = []
-    with profiling.span("keyword", "analyze_relevance"):
-        for start in range(0, len(creators), 5):
-            batch = creators[start : start + 5]
-            collect._enrich_creator_top_videos(batch)
-            collect.analyze_creator_relevance(
-                keyword=keyword,
-                creators=batch,
-                reels=all_videos,
-                agent_id=opts.get("agent"),
-                model=opts.get("agy_model") or opts.get("model"),
-                cwd=Path(run_dir),
-                log=_log,
-                ctx=ctx,
-                timeout_sec=float(opts.get("acp_timeout", 240)),
-                language=opts.get("language"),
-                batch_size=5,
-            )
-            analyzed_so_far.extend(batch)
-            _on_relevance_batch(analyzed_so_far)
-
-    off_topic_urls = {c["url"] for c in creators if not _is_relevant_creator(c)}
-    if off_topic_urls:
-        creators = [c for c in creators if c["url"] not in off_topic_urls]
-        all_videos = [r for r in all_videos if (r.get("author_url") or "").strip() not in off_topic_urls]
-
     errors = [e.to_dict() for e in agg.all_errors()]
     notice = None if all_videos else f"Không tìm thấy video nào cho từ khoá '{keyword}'."
 
     return {
         "queries": queries,
+        **({"platform_queries": {p: [q["text"] for q in qs] for p, qs in norm_platform_queries.items()}} if platform_queries is not None else {}),
         "hashtags": top_hashtags,
         "reels": all_videos,
-        "creators": creators,
-        "total_creators": len(creators),
         "source_breakdown": source_breakdown,
         "error": errors[0]["message"] if (errors and not all_videos) else None,
         "notice": notice,

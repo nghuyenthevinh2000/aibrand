@@ -30,7 +30,11 @@ def _read_json_safe(path: Path) -> Optional[Dict[str, Any]]:
     return None
 
 
-def collect_research_data(repo_root: Path = REPO_ROOT, run_id: Optional[str] = None) -> Dict[str, Any]:
+def collect_research_data(
+    repo_root: Path = REPO_ROOT,
+    run_id: Optional[str] = None,
+    trend_run_id: Optional[str] = None,
+) -> Dict[str, Any]:
     """Discover and load inflow, outlier-topic/creators, and outlier-profile research JSONs."""
     local_dir = repo_root / "local"
     research_db = local_dir / "research_db"
@@ -223,12 +227,54 @@ def collect_research_data(repo_root: Path = REPO_ROOT, run_id: Optional[str] = N
     celebrity_payload = _read_json_safe(celebrity_path)
     progress_payload = _read_json_safe(research_db / "pipeline_progress.json")
 
+    kt_dir = research_db / "keyword_trend_7d"
+    kt_runs_dir = kt_dir / "runs"
+    kt_runs: List[Dict[str, Any]] = []
+    kt_paths: Dict[str, Path] = {}
+    if kt_runs_dir.is_dir():
+        for entry in sorted(kt_runs_dir.glob("*.json"), key=lambda p: p.name, reverse=True):
+            data = _read_json_safe(entry)
+            if not data:
+                continue
+            rid = entry.stem
+            kt_paths[rid] = entry
+            kt_runs.append({
+                "id": rid,
+                "path": str(entry.relative_to(repo_root)),
+                "generated_at": data.get("generated_at"),
+                "seed_keyword": data.get("seed_keyword") or "",
+                "geo": data.get("geo") or "VN",
+                "timeframe": data.get("timeframe") or "7d",
+                "engine": data.get("engine") or "both",
+                "rounds_run": data.get("rounds_run") or 0,
+                "evaluated_count": len(data.get("evaluated") or []),
+                "rejected_count": len(data.get("rejected") or []),
+                "trendy_keywords": data.get("trendy_keywords") or [],
+            })
+
+    kt_payload: Optional[Dict[str, Any]] = None
+    kt_source: Optional[str] = None
+    if trend_run_id and trend_run_id in kt_paths:
+        kt_payload = _read_json_safe(kt_paths[trend_run_id])
+        kt_source = str(kt_paths[trend_run_id].relative_to(repo_root))
+    elif kt_runs:
+        first_kt = kt_runs[0]["id"]
+        kt_payload = _read_json_safe(kt_paths[first_kt])
+        kt_source = kt_runs[0]["path"]
+    elif (kt_dir / "latest.json").is_file():
+        kt_payload = _read_json_safe(kt_dir / "latest.json")
+        if kt_payload:
+            kt_source = str((kt_dir / "latest.json").relative_to(repo_root))
+
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "selected_run_id": run_id or (inflow_runs[0]["id"] if inflow_runs else None),
+        "selected_trend_run_id": trend_run_id or (kt_runs[0]["id"] if kt_runs else None),
         "pages": pages,
         "inflow_runs": inflow_runs,
         "inflow": inflow_payload,
+        "keyword_trend_runs": kt_runs,
+        "keyword_trend_7d": kt_payload,
         "outlier_topic": outlier_topic,
         "outlier_profile": outlier_profile,
         "celebrity_research": celebrity_payload,
@@ -238,6 +284,7 @@ def collect_research_data(repo_root: Path = REPO_ROOT, run_id: Optional[str] = N
         "sources": {
             "pages": str(pages_path.relative_to(repo_root)) if pages_path.is_file() else None,
             "inflow": inflow_source,
+            "keyword_trend_7d": kt_source,
             "outlier_topic": outlier_topic_source,
             "outlier_profile": str(outlier_profile_path.relative_to(repo_root)) if outlier_profile else None,
             "celebrity_research": str(celebrity_path.relative_to(repo_root)) if celebrity_payload else None,
@@ -309,7 +356,12 @@ def make_handler(repo_root: Path = REPO_ROOT, web_dir: Path = WEB_DIR) -> type[B
             if path == "/api/research":
                 qs = parse_qs(parsed.query)
                 run_id = (qs.get("run") or [None])[0]
-                payload = collect_research_data(repo_root=repo_root, run_id=run_id)
+                trend_run_id = (qs.get("trend_run") or [None])[0]
+                payload = collect_research_data(
+                    repo_root=repo_root,
+                    run_id=run_id,
+                    trend_run_id=trend_run_id,
+                )
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self._send_bytes(200, "application/json; charset=utf-8", body, send_body)
                 return

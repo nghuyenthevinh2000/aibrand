@@ -21,6 +21,7 @@ from loop.agent.agent import resolve_effective_agent_mode, run_agent_prompt
 from loop.errors import ErrorAggregator, handle_glasser_error
 from loop.viral_analyzer import cache, glasser, runtime
 from loop.viral_analyzer.collect import enrichment, normalize, platforms
+from loop.viral_analyzer.research.contracts import TIME_RANGE_TIKTOK_SEARCH, normalize_time_range
 from loop.viral_analyzer.research.keyword import config
 from loop.viral_analyzer.research.keyword import prompt as prompt_lib
 from loop.viral_analyzer.utils import (
@@ -761,6 +762,8 @@ def search_platform(
     glasser_fn: Optional[Callable[..., Any]] = None,
     ctx: Optional[runtime.EngineContext] = None,
     include_pages: bool = True,
+    time_range: Optional[str] = None,
+    region: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
     """Search a single platform for a query via PlatformSpec + Glasser."""
     spec = platforms.get_platform(platform)
@@ -785,7 +788,13 @@ def search_platform(
     for idx, (provider, endpoint, version, payload, parser_kind) in enumerate(query_specs):
         if idx > 0 and not include_pages and (videos or err is not None):
             break
-        q_data, q_src, q_err = _call(provider, endpoint, version, payload)
+        req_payload = dict(payload)
+        if platform == "tiktok" and endpoint == "/v1/tiktok/search/keyword":
+            if time_range:
+                req_payload["date_posted"] = TIME_RANGE_TIKTOK_SEARCH[normalize_time_range(time_range)]
+            if region:
+                req_payload["region"] = region
+        q_data, q_src, q_err = _call(provider, endpoint, version, req_payload)
         if q_data is not None:
             for item in _normalize_search_result(parser_kind, q_data, query, platform):
                 u = (item.get("url") or "").strip()

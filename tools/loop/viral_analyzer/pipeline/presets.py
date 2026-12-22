@@ -13,6 +13,8 @@ PRESETS: Dict[str, List[StepSpec]] = {
     "full_flow": [["saved"], "content_7d", "outlier", "video"],
     "page_1_clipping": [["celebrity", "inflow", "keyword", "saved"], "content_7d", "outlier", "video"],
     "page_2_ai_teaching": [["inflow", "saved"], "content_7d", "outlier"],
+    "keyword_trend_7d_to_keyword": ["keyword_trend_7d", "keyword"],
+    "keyword_trend_7d_to_creators": ["keyword_trend_7d", "keyword", "creator_discovery"],
 }
 
 

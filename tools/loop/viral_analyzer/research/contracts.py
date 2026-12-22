@@ -3,7 +3,22 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
+
+TimeRange = Literal["48h", "7d", "1m"]
+TIME_RANGES: tuple[str, ...] = ("48h", "7d", "1m")
+TIME_RANGE_HOURS: Dict[str, int] = {"48h": 48, "7d": 168, "1m": 720}
+TIME_RANGE_GOOGLE_TRENDS: Dict[str, str] = {"48h": "7d", "7d": "7d", "1m": "1m"}
+TIME_RANGE_TIKTOK_DAYS: Dict[str, int] = {"48h": 1, "7d": 7, "1m": 30}
+TIME_RANGE_TIKTOK_SEARCH: Dict[str, str] = {"48h": "yesterday", "7d": "this-week", "1m": "this-month"}
+
+
+def normalize_time_range(value: Optional[str], default: TimeRange = "7d") -> TimeRange:
+    """Normalize a research time range to one of `48h`, `7d`, or `1m`."""
+    raw = str(value or "").strip().lower()
+    if raw in TIME_RANGES:
+        return raw  # type: ignore[return-value]
+    return default
 
 
 @dataclass

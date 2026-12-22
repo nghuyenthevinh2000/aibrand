@@ -272,50 +272,123 @@ def _step_inflow(state: PipelineState, cfg: Dict[str, Any]) -> StageResult:
     )
 
 
-def _step_keyword(state: PipelineState, cfg: Dict[str, Any]) -> StageResult:
-    from loop.viral_analyzer.research.keyword import run_viral_video_search
+def _step_keyword_trend_7d(state: PipelineState, cfg: Dict[str, Any]) -> StageResult:
+    from loop.viral_analyzer.research.keyword_trend_7d import run_keyword_trend_7d
 
     kw = str(cfg.get("keyword") or "").strip()
     if not kw:
-        return StageResult(stage="keyword", errors=["keyword step requires config['keyword']"])
+        return StageResult(stage="keyword_trend_7d", errors=["keyword_trend_7d step requires config['keyword']"])
+    res = run_keyword_trend_7d(
+        kw,
+        run_dir=Path(cfg.get("run_dir") or "local/research_db/keyword_trend_7d"),
+        geo=cfg.get("geo") or "VN",
+        timeframe=str(cfg.get("timeframe") or "7d"),
+        engine=str(cfg.get("engine") or "both"),
+        max_rounds=int(cfg.get("max_rounds", 2)),
+        candidates_per_round=int(cfg.get("candidates_per_round", 10)),
+        top_k=int(cfg.get("top_k", 3)),
+        min_score=float(cfg.get("min_score", 10.0)),
+        min_recent=float(cfg.get("min_recent", 5.0)),
+        language=cfg.get("language"),
+        agent_id=cfg.get("agent"),
+        model=cfg.get("model"),
+        agent_mode=cfg.get("agent_mode"),
+        candidates=cfg.get("candidates"),
+    )
+    hits = [
+        {"keyword": r["keyword"], "trend_score": r["trend_score"], "status": r["status"], "best_platform": r.get("best_platform")}
+        for r in (res.get("evaluated") or [])
+        if r["keyword"] in (res.get("trendy_keywords") or [])
+    ]
+    misses = [
+        {"keyword": r["keyword"], "trend_score": r["trend_score"], "reason": r.get("reason", "rejected")}
+        for r in (res.get("rejected") or [])
+    ]
+    return StageResult(
+        stage="keyword_trend_7d",
+        metrics={
+            "rounds_run": res.get("rounds_run", 0),
+            "evaluated": len(res.get("evaluated") or []),
+            "trendy": len(res.get("trendy_keywords") or []),
+            "fallback_used": bool(res.get("fallback_used")),
+            "total_ms": (res.get("timings_ms") or {}).get("total_ms", 0.0),
+        },
+        artifacts={
+            "seed_keyword": res.get("seed_keyword"),
+            "geo": res.get("geo"),
+            "timeframe": res.get("timeframe"),
+            "engine": res.get("engine"),
+            "trendy_keywords": res.get("trendy_keywords") or [],
+            "trendy_by_platform": res.get("trendy_by_platform") or {},
+            "queries": res.get("queries") or [],
+            "evaluated": res.get("evaluated") or [],
+            "rounds_detail": res.get("rounds_detail") or [],
+            "fallback_used": bool(res.get("fallback_used")),
+            "timings_ms": res.get("timings_ms") or {},
+        },
+        hits=hits,
+        misses=misses,
+        errors=list(res.get("errors") or []),
+    )
+
+
+def _step_keyword(state: PipelineState, cfg: Dict[str, Any]) -> StageResult:
+    from loop.viral_analyzer.research.keyword import run_viral_video_search
+
+    trend_art = (state.stage_outputs.get("keyword_trend_7d") or {}).get("artifacts") or {}
+    trend_kws = trend_art.get("trendy_keywords") or []
+    kw = str(cfg.get("keyword") or (trend_kws[0] if trend_kws else "") or trend_art.get("seed_keyword") or "").strip()
+    if not kw and not cfg.get("platform_queries"):
+        return StageResult(stage="keyword", errors=["keyword step requires config['keyword'] or prior keyword_trend_7d"])
     run_dir = Path(cfg.get("run_dir") or "local/app-runs/keyword_research")
-    queries = cfg.get("queries") or ([kw] if not cfg.get("expand", False) else None)
-    res = run_viral_video_search(kw, run_dir, options=cfg.get("options"), queries=queries)
+
+    platform_queries: Optional[Dict[str, List[str]]] = cfg.get("platform_queries")
+    queries = cfg.get("queries")
+    if platform_queries is None and queries is None and trend_art:
+        min_trend_score = float(cfg.get("min_trend_score", 50.0))
+        max_per_platform = int(cfg.get("max_per_platform", 3))
+        platform_queries = {}
+        for rec in trend_art.get("evaluated") or []:
+            term = str(rec.get("keyword") or "").strip()
+            if not term:
+                continue
+            for plat, pdata in (rec.get("platforms") or {}).items():
+                if float((pdata or {}).get("trend_score") or 0.0) > min_trend_score:
+                    bucket = platform_queries.setdefault(plat, [])
+                    if len(bucket) < max_per_platform and term not in bucket:
+                        bucket.append(term)
+        if not platform_queries:
+            return StageResult(
+                stage="keyword",
+                creators=[],
+                items=[],
+                metrics={"items": 0, "creators": 0, "min_trend_score": min_trend_score},
+                artifacts={"platform_queries": {}},
+                misses=[{"reason": f"no_keywords_above_{min_trend_score}"}],
+            )
+        if not kw:
+            kw = next(iter(next(iter(platform_queries.values()))))
+
+    opts = dict(cfg.get("options") or {})
+    if trend_art:
+        from loop.viral_analyzer.research.contracts import normalize_time_range
+
+        opts.setdefault("time_range", normalize_time_range(trend_art.get("timeframe"), "7d"))
+        opts.setdefault("region", trend_art.get("geo") or "VN")
+
+    if platform_queries is not None:
+        res = run_viral_video_search(kw, run_dir, options=opts, platform_queries=platform_queries)
+    else:
+        resolved_queries = queries or ([kw] if not cfg.get("expand", False) else None)
+        res = run_viral_video_search(kw, run_dir, options=opts, queries=resolved_queries)
     items: List[ContentItem] = []
-    creators: List[CreatorRef] = []
-    seen_c = set()
     hits: List[Dict[str, Any]] = []
     misses: List[Dict[str, Any]] = []
-    for c in res.get("creators") or []:
-        if not isinstance(c, dict):
-            continue
-        h = str(c.get("handle") or c.get("name") or "").strip()
-        plat = str(c.get("platform") or "").lower()
-        curl = str(c.get("url") or "").strip()
-        if (h or curl) and (plat, h.lower()) not in seen_c:
-            seen_c.add((plat, h.lower()))
-            creators.append(CreatorRef(
-                handle=h,
-                platform=plat,
-                url=curl,
-                name=str(c.get("name") or h),
-                followers=int(c["followers"]) if c.get("followers") else None,
-                source="keyword",
-            ))
     for v in res.get("reels") or res.get("videos") or res.get("results") or []:
         it = _item_from_dict(v, "keyword")
         if it:
             items.append(it)
             hits.append({"key": it.key(), "handle": it.handle})
-            if it.handle and (it.platform, it.handle.lower()) not in seen_c:
-                seen_c.add((it.platform, it.handle.lower()))
-                creators.append(CreatorRef(
-                    handle=it.handle,
-                    platform=it.platform,
-                    url=str(v.get("author_url") or ""),
-                    followers=it.followers,
-                    source="keyword",
-                ))
         else:
             misses.append({"reason": "missing_url_or_handle"})
     if not items and not misses:
@@ -325,8 +398,56 @@ def _step_keyword(state: PipelineState, cfg: Dict[str, Any]) -> StageResult:
         from loop.viral_analyzer.collect import enrichment
 
         free_stages = cfg.get("enrich_stages") or enrichment.FREE_ENRICH_STAGES
-        enriched_free, _ = _apply_enrichment(items, creators, stages=free_stages, max_items=cfg.get("max_enrich"))
-    return StageResult(stage="keyword", creators=creators, items=items, metrics={"items": len(items), "creators": len(creators), "enriched_free": enriched_free}, hits=hits, misses=misses)
+        enriched_free, _ = _apply_enrichment(items, [], stages=free_stages, max_items=cfg.get("max_enrich"))
+    return StageResult(stage="keyword", creators=[], items=items, metrics={"items": len(items), "creators": 0, "enriched_free": enriched_free}, artifacts={"keyword": kw, "platform_queries": platform_queries or {}}, hits=hits, misses=misses)
+
+
+def _step_creator_discovery(state: PipelineState, cfg: Dict[str, Any]) -> StageResult:
+    from loop.viral_analyzer.research.creator_discovery import discover_creators_from_contents
+
+    kw_art = (state.stage_outputs.get("keyword") or {}).get("artifacts") or {}
+    trend_art = (state.stage_outputs.get("keyword_trend_7d") or {}).get("artifacts") or {}
+    kw = str(cfg.get("keyword") or kw_art.get("keyword") or trend_art.get("seed_keyword") or "").strip()
+    if not kw:
+        return StageResult(stage="creator_discovery", errors=["creator_discovery step requires config['keyword'] or prior keyword"])
+    contents = cfg.get("contents") if cfg.get("contents") is not None else list(state.items)
+    if not contents:
+        return StageResult(stage="creator_discovery", creators=[], items=[], metrics={"creators": 0, "items": 0}, misses=[{"reason": "no_contents"}])
+    res = discover_creators_from_contents(
+        contents,
+        kw,
+        run_dir=Path(cfg.get("run_dir") or "local/app-runs/creator_discovery"),
+        enrich_followers=bool(cfg.get("enrich_followers", True)),
+        enrich_top_videos=bool(cfg.get("enrich_top_videos", False)),
+        analyze_relevance=bool(cfg.get("analyze_relevance", True)),
+        min_relevance_score=int(cfg.get("min_relevance_score", 50)),
+        agent_id=cfg.get("agent"),
+        model=cfg.get("model"),
+        language=cfg.get("language"),
+    )
+    creators = [
+        CreatorRef(
+            handle=str(c.get("handle") or c.get("name") or "").strip(),
+            platform=str(c.get("platform") or "").lower(),
+            url=str(c.get("url") or "").strip(),
+            name=str(c.get("name") or c.get("handle") or ""),
+            followers=int(c["followers"]) if c.get("followers") else None,
+            source="creator_discovery",
+            meta={k: c[k] for k in ("relevance", "relevance_score", "top_views", "video_count") if k in c},
+        )
+        for c in (res.get("creators") or [])
+        if isinstance(c, dict) and (c.get("handle") or c.get("url"))
+    ]
+    hits = [{"handle": c.handle, "platform": c.platform, "followers": c.followers} for c in creators]
+    misses = [{"filtered_out_count": res.get("filtered_out_count", 0)}] if res.get("filtered_out_count") else []
+    return StageResult(
+        stage="creator_discovery",
+        creators=creators,
+        metrics={"creators": len(creators), "filtered_out": res.get("filtered_out_count", 0)},
+        artifacts={"keyword": kw},
+        hits=hits,
+        misses=misses,
+    )
 
 
 def _step_hashtag(state: PipelineState, cfg: Dict[str, Any]) -> StageResult:
@@ -638,7 +759,9 @@ for _name, _fn in (
     ("saved", _step_saved),
     ("celebrity", _step_celebrity),
     ("inflow", _step_inflow),
+    ("keyword_trend_7d", _step_keyword_trend_7d),
     ("keyword", _step_keyword),
+    ("creator_discovery", _step_creator_discovery),
     ("hashtag", _step_hashtag),
     ("content_48h", _step_content_48h),
     ("content_7d", _step_content_7d),

@@ -82,7 +82,7 @@ def run_pipeline(
             else:
                 import importlib
                 for name in group:
-                    if name in {"saved", "celebrity", "inflow", "keyword", "hashtag", "content_48h", "channel", "outlier", "video"}:
+                    if name in {"saved", "celebrity", "inflow", "keyword", "keyword_trend_7d", "creator_discovery", "hashtag", "content_48h", "channel", "outlier", "video"}:
                         importlib.import_module(f"loop.viral_analyzer.research.{name}")
                 fns = [(name, get_step(name, registry=registry)) for name in group]
                 with ThreadPoolExecutor(max_workers=min(max_workers, len(fns))) as pool:

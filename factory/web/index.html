@@ -618,6 +618,7 @@
     </div>
     <div id="explorerList"></div>
   </section>
+  <section id="keywordTrendView" style="display:none"></section>
 </div>
 </div>
 
@@ -638,7 +639,7 @@ const I18N = {
     sortRatio: "Sort: Outlier Ratio", sortViews: "Sort: Views",
     sortShares: "Sort: Shares", sortWave: "Sort: Wave Score", sortDate: "Sort: Newest",
     onlyOutliers: "Outliers ≥3x", aiOnly: "AI-relevant only",
-    tabOutlier: "Outlier Topics", tabCeleb: "Celebrity Live", tabInflow: "Inflow Reels", tabProfile: "Profile Deep-Dive",
+    tabOutlier: "Outlier Topics", tabCeleb: "Celebrity Live", tabInflow: "Inflow Reels", tabProfile: "Profile Deep-Dive", tabKeywordTrend: "Keyword Trend 7d",
     scatterBreakout: "Breakout Map (Followers vs Views)", scatterRecency: "Recency (Age Hours) vs Views",
     legMega: "Mega outlier (≥50x)", legOut: "Outlier (≥3x)", legBase: "Baseline (<3x)", legSize: "Size = Shares",
     distPool: "Pool & Format Breakdown", distCeleb: "Appearances by Celebrity",
@@ -664,7 +665,7 @@ const I18N = {
     sortRatio: "Sắp xếp: Tỷ lệ nổi bật", sortViews: "Sắp xếp: Lượt xem",
     sortShares: "Sắp xếp: Lượt chia sẻ", sortWave: "Sắp xếp: Điểm xu hướng", sortDate: "Sắp xếp: Mới nhất",
     onlyOutliers: "Nổi bật ≥3x", aiOnly: "Chỉ liên quan AI",
-    tabOutlier: "Chủ đề nổi bật", tabCeleb: "Người nổi tiếng", tabInflow: "Reels đề xuất", tabProfile: "Phân tích hồ sơ",
+    tabOutlier: "Chủ đề nổi bật", tabCeleb: "Người nổi tiếng", tabInflow: "Reels đề xuất", tabProfile: "Phân tích hồ sơ", tabKeywordTrend: "Xu hướng từ khóa 7d",
     scatterBreakout: "Bản đồ bứt phá (Followers vs Lượt xem)", scatterRecency: "Độ mới (giờ) vs Lượt xem",
     legMega: "Siêu nổi bật (≥50x)", legOut: "Nổi bật (≥3x)", legBase: "Nền tảng (<3x)", legSize: "Cỡ = Chia sẻ",
     distPool: "Phân bố Pool & Định dạng", distCeleb: "Xuất hiện theo người nổi tiếng",
@@ -689,6 +690,9 @@ const state = {
   viewMode: "cards",
   selectedIds: new Set(),
   runId: null,
+  trendRunId: null,
+  ktFilter: "all",
+  ktSearch: "",
   lang: localStorage.getItem("factory_lang") === "vi" ? "vi" : "en",
 };
 
@@ -952,6 +956,7 @@ function renderTabs() {
     { id: "celebrity_research", label: t("tabCeleb"), count: d.celebrity_research ? (d.celebrity_research.activities || []).length : 0, has: !!d.celebrity_research },
     { id: "inflow", label: t("tabInflow"), count: d.inflow ? normalizeInflow(d.inflow).length : 0, has: !!d.inflow },
     { id: "outlier_profile", label: t("tabProfile"), count: d.outlier_profile ? (d.outlier_profile.posts || []).length : 0, has: !!d.outlier_profile },
+    { id: "keyword_trend_7d", label: t("tabKeywordTrend"), count: d.keyword_trend_7d ? (d.keyword_trend_7d.evaluated || []).length : 0, has: !!(d.keyword_trend_7d || (d.keyword_trend_runs || []).length) },
   ];
   if (!state.tab || !defs.find(x => x.id === state.tab && x.has)) {
     const first = defs.find(x => x.has) || defs[0];
@@ -977,6 +982,13 @@ function renderTabs() {
     runSel.innerHTML = d.inflow_runs.map(r => `
       <option value="${escapeHtml(r.id)}" ${r.id === d.selected_run_id ? "selected" : ""}>
         ${escapeHtml(r.id)} (${r.matched_count}/${r.total_reels})
+      </option>
+    `).join("");
+  } else if (state.tab === "keyword_trend_7d" && (d.keyword_trend_runs || []).length > 0) {
+    runSel.style.display = "inline-block";
+    runSel.innerHTML = d.keyword_trend_runs.map(r => `
+      <option value="${escapeHtml(r.id)}" ${r.id === d.selected_trend_run_id ? "selected" : ""}>
+        ${escapeHtml(r.seed_keyword || r.id)} · ${escapeHtml(r.geo || "VN")} · ${escapeHtml(r.timeframe || "7d")} (${r.evaluated_count}/${r.rejected_count})
       </option>
     `).join("");
   } else {
@@ -1042,6 +1054,17 @@ function renderKpis(items) {
       { label: "Outliers (>=3x)", value: outliers3x, cls: "accent", hint: "breakout posts" },
       { label: "Top Views", value: fmtNum(maxViews), hint: "max reel views" },
       { label: "Top Subject", value: subs[0] ? (subs[0].subject || subs[0].name || "—") : "—", hint: subs[0] ? `${subs[0].count || 0} posts` : "" },
+    ];
+  } else if (state.tab === "keyword_trend_7d" && d.keyword_trend_7d) {
+    const kt = d.keyword_trend_7d;
+    const tms = kt.timings_ms || {};
+    const sb = kt.source_breakdown || {};
+    cards = [
+      { label: "Seed Keyword", value: kt.seed_keyword || "—", hint: `${kt.geo || "VN"} · ${kt.timeframe || "7d"} · ${kt.engine || "both"}` },
+      { label: "Trendy Winners", value: (kt.trendy_keywords || []).length, cls: "accent", hint: kt.fallback_used ? "fallback to seed" : (kt.trendy_keywords || []).join(", ") },
+      { label: "Tried (Evaluated)", value: (kt.evaluated || []).length, hint: `${kt.rounds_run || 0} rounds · ${kt.llm_generated_count || 0} LLM` },
+      { label: "Rejected", value: (kt.rejected || []).length, cls: (kt.rejected || []).length ? "accent" : "", hint: "dead or below threshold" },
+      { label: "Total Time", value: tms.total_ms ? `${(tms.total_ms / 1000).toFixed(1)}s` : "—", hint: `expand ${((tms.expand_ms || 0) / 1000).toFixed(1)}s · trends ${((tms.trends_ms || 0) / 1000).toFixed(1)}s · ${sb.glasser_api || 0} API` },
     ];
   }
 
@@ -1561,10 +1584,149 @@ function renderStrategyBar() {
   `;
 }
 
+function renderKeywordTrendView(kt) {
+  const box = document.getElementById("keywordTrendView");
+  if (!kt) {
+    box.innerHTML = `<div class="empty">No keyword_trend_7d run data found.</div>`;
+    return;
+  }
+  const byPlat = kt.trendy_by_platform || {};
+  const rounds = kt.rounds_detail || [];
+  const rejectedMap = new Map((kt.rejected || []).map(r => [String(r.keyword || "").toLowerCase(), r.reason || "rejected"]));
+  const allRows = kt.evaluated || [];
+  const q = (state.ktSearch || "").trim().toLowerCase();
+  const filtered = allRows.filter(r => {
+    const kw = String(r.keyword || "");
+    if (q && !kw.toLowerCase().includes(q)) return false;
+    const isRej = rejectedMap.has(kw.toLowerCase());
+    const plats = r.platforms || {};
+    if (state.ktFilter === "passing") return !isRej;
+    if (state.ktFilter === "rejected") return isRej;
+    if (state.ktFilter === "tiktok") return !!(plats.tiktok && plats.tiktok.passing);
+    if (state.ktFilter === "google") return !!(plats.google && plats.google.passing);
+    return true;
+  });
+
+  const platSummary = ["google", "tiktok"].map(p => {
+    const list = byPlat[p] || [];
+    const badges = list.length
+      ? list.map(k => `<span class="badge" style="background:var(--green-soft);color:var(--green);margin-right:4px">${escapeHtml(k)}</span>`).join("")
+      : `<span class="meta">No passing keywords on ${escapeHtml(p)}</span>`;
+    return `<div style="margin-bottom:6px"><strong style="text-transform:capitalize">${escapeHtml(p)} 7d:</strong> ${badges}</div>`;
+  }).join("");
+
+  const roundsHtml = rounds.map(rd => `
+    <div class="panel" style="margin-bottom:10px">
+      <div class="panel-head">
+        <h2>Round ${rd.round} (${rd.candidates_count || 0} candidates)</h2>
+        <span class="meta">${(rd.survivors || []).length} survivors</span>
+      </div>
+      <div style="font-size:12px;line-height:1.6">
+        ${(rd.carried_survivors || []).length ? `<div><strong>Carried survivors:</strong> ${(rd.carried_survivors || []).map(k => `<code>${escapeHtml(k)}</code>`).join(", ")}</div>` : ""}
+        <div><strong>Tried (${(rd.new_candidates || []).length}):</strong> ${(rd.new_candidates || []).map(k => `<code>${escapeHtml(k)}</code>`).join(", ")}</div>
+        <div><strong>Round ${rd.round} survivors:</strong> ${(rd.survivors || []).map(k => `<code>${escapeHtml(k)}</code>`).join(", ")}</div>
+      </div>
+    </div>
+  `).join("");
+
+  const filterBtns = [
+    ["all", `All (${allRows.length})`],
+    ["passing", `Passing (${allRows.length - rejectedMap.size})`],
+    ["rejected", `Rejected (${rejectedMap.size})`],
+    ["tiktok", "TikTok Passing"],
+    ["google", "Google Passing"],
+  ].map(([fid, lbl]) => `
+    <button type="button" class="btn ${state.ktFilter === fid ? "primary" : ""}" data-kt-filter="${fid}">${escapeHtml(lbl)}</button>
+  `).join("");
+
+  const rowsHtml = filtered.map(r => {
+    const kw = String(r.keyword || "");
+    const rej = rejectedMap.get(kw.toLowerCase());
+    const plats = r.platforms || {};
+    const gg = plats.google;
+    const tt = plats.tiktok;
+    const ggCell = gg
+      ? `<strong>${Number(gg.trend_score || 0).toFixed(2)}</strong> · ${escapeHtml(gg.status || "")}<br><span class="meta">recent ${Number(gg.recent_mean || 0).toFixed(1)} · mom ${Number(gg.momentum || 0).toFixed(2)}</span>`
+      : `<span class="meta">—</span>`;
+    const ttCell = tt
+      ? `<strong>${Number(tt.trend_score || 0).toFixed(2)}</strong> · ${escapeHtml(tt.status || "")}<br><span class="meta">${tt.videos_7d || 0} vids · med ${fmtNum(tt.median_views || 0)} · max ${fmtNum(tt.max_views || 0)}</span>`
+      : `<span class="meta">—</span>`;
+    const verdict = rej
+      ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent)">rejected: ${escapeHtml(rej)}</span>`
+      : `<span class="badge" style="background:var(--green-soft);color:var(--green)">passing</span>`;
+    return `
+      <tr>
+        <td><strong>${escapeHtml(kw)}</strong></td>
+        <td>R${r.round || 1}</td>
+        <td>${verdict}</td>
+        <td>${escapeHtml(r.best_platform || "—")}</td>
+        <td>${ggCell}</td>
+        <td>${ttCell}</td>
+      </tr>
+    `;
+  }).join("");
+
+  box.innerHTML = `
+    <div class="panel" style="margin-bottom:14px">
+      <div class="panel-head"><h2>Trendy Winners by Platform</h2><span class="meta">run_id: ${escapeHtml(kt.run_id || "—")}</span></div>
+      <div style="font-size:13px">${platSummary}</div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:14px">
+      ${roundsHtml}
+    </div>
+    <div class="explorer-bar" style="margin-bottom:10px">
+      <div class="filters">
+        <input type="text" id="ktSearchInput" placeholder="Filter evaluated keywords..." value="${escapeHtml(state.ktSearch || "")}">
+        ${filterBtns}
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Keyword</th><th>Round</th><th>Verdict</th><th>Best Platform</th><th>Google 7d</th><th>TikTok 7d</th></tr>
+        </thead>
+        <tbody>${rowsHtml || `<tr><td colspan="6" class="meta">No matching keywords.</td></tr>`}</tbody>
+      </table>
+    </div>
+  `;
+
+  box.querySelectorAll("[data-kt-filter]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.ktFilter = btn.dataset.ktFilter;
+      renderKeywordTrendView(kt);
+    });
+  });
+  const sEl = document.getElementById("ktSearchInput");
+  if (sEl) {
+    sEl.addEventListener("input", e => {
+      state.ktSearch = e.target.value;
+      renderKeywordTrendView(kt);
+      const nextEl = document.getElementById("ktSearchInput");
+      if (nextEl) { nextEl.focus(); nextEl.setSelectionRange(nextEl.value.length, nextEl.value.length); }
+    });
+  }
+}
+
 function renderAll() {
   applyStaticI18n();
   renderStrategyBar();
   renderTabs();
+  const isKeywordTrend = state.tab === "keyword_trend_7d";
+  const explorerSec = document.querySelector(".explorer");
+  const ktSec = document.getElementById("keywordTrendView");
+  if (isKeywordTrend) {
+    document.getElementById("kpis").style.display = "";
+    document.getElementById("chartsGrid").style.display = "none";
+    document.getElementById("strategyBanner").style.display = "none";
+    if (explorerSec) explorerSec.style.display = "none";
+    if (ktSec) ktSec.style.display = "";
+    renderKpis([]);
+    renderKeywordTrendView(state.data ? state.data.keyword_trend_7d : null);
+    return;
+  }
+  if (explorerSec) explorerSec.style.display = "";
+  if (ktSec) ktSec.style.display = "none";
+
   const items = getActiveItems();
   const minimalOutlier = state.tab === "outlier_topic";
   document.getElementById("kpis").style.display = minimalOutlier ? "none" : "";
@@ -1585,8 +1747,11 @@ function renderAll() {
   updateCopyButton();
 }
 
-async function loadData(runId = null) {
-  const qs = runId ? `?run=${encodeURIComponent(runId)}` : "";
+async function loadData(runId = null, trendRunId = null) {
+  const params = new URLSearchParams();
+  if (runId) params.set("run", runId);
+  if (trendRunId) params.set("trend_run", trendRunId);
+  const qs = params.toString() ? `?${params.toString()}` : "";
   const resp = await fetch(`/api/research${qs}`);
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   state.data = await resp.json();
@@ -1604,14 +1769,18 @@ async function loadData(runId = null) {
 });
 
 document.getElementById("runSelect").addEventListener("change", e => {
-  state.runId = e.target.value;
-  loadData(state.runId).catch(err => {
+  if (state.tab === "keyword_trend_7d") {
+    state.trendRunId = e.target.value;
+  } else {
+    state.runId = e.target.value;
+  }
+  loadData(state.runId, state.trendRunId).catch(err => {
     document.getElementById("statusLine").textContent = "Error: " + err.message;
   });
 });
 
 document.getElementById("refreshBtn").addEventListener("click", () => {
-  loadData(state.runId).catch(err => {
+  loadData(state.runId, state.trendRunId).catch(err => {
     document.getElementById("statusLine").textContent = "Error: " + err.message;
   });
 });

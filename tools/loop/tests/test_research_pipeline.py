@@ -346,6 +346,7 @@ class ResearchPipelineTests(unittest.TestCase):
                 max_rounds=2,
                 candidates_per_round=10,
                 top_k=3,
+                min_score=10.0,
                 glasser_fn=fake_glasser,
                 suggest_fn=lambda *_a, **_kw: [],
                 ctx=runtime.EngineContext(agent_runner=fake_llm),
@@ -567,11 +568,11 @@ class ResearchPipelineTests(unittest.TestCase):
 
         self.assertEqual(score_tiktok_7d("empty", [])["status"], "dead")
         tt_hot = score_tiktok_7d("ai affiliate", [{"views": 120_000}, {"views": 80_000}, {"views": 600_000}])
-        self.assertEqual(tt_hot["status"], "rising")
+        self.assertEqual(tt_hot["status"], "active")
         self.assertGreater(tt_hot["trend_score"], 70.0)
 
         def fake_llm(prompt: str) -> str:
-            if "remixing" in prompt:
+            if "Surviving queries to expand from:" in prompt:
                 return json.dumps({"keywords": ["ai affiliate tiktok", "ai affiliate shopee"]})
             return json.dumps({"keywords": ["ai affiliate shop", "ai affiliate free", "affiliate ai"]})
 
@@ -608,6 +609,93 @@ class ResearchPipelineTests(unittest.TestCase):
         self.assertGreater(top_rec["platforms"]["tiktok"]["trend_score"], 50.0)
         self.assertTrue(top_rec["platforms"]["tiktok"]["passing"])
         self.assertEqual(top_rec["best_platform"], "tiktok")
+
+    def test_keyword_trend_7d_autocomplete_grounding_and_tiktok_noise_filter(self) -> None:
+        from loop.viral_analyzer import runtime
+        from loop.viral_analyzer.research.keyword_trend_7d import (
+            run_keyword_trend_7d,
+            score_tiktok_7d,
+        )
+
+        # High-view videos identical to the seed must be flagged as noise, not rising.
+        noisy_overlap = score_tiktok_7d(
+            "Hậu Hoàng tutorial pro",
+            [
+                {"id": "v1", "views": 500_000, "desc": "Hậu Hoàng nhảy tiktok"},
+                {"id": "v2", "views": 300_000, "desc": "Hậu Hoàng mới nhất"},
+            ],
+            seed_keyword="Hậu Hoàng",
+            seed_video_ids={"v1", "v2"},
+        )
+        self.assertEqual(noisy_overlap["status"], "noise")
+        self.assertEqual(noisy_overlap["seed_overlap"], 1.0)
+        self.assertEqual(noisy_overlap["trend_score"], 0.0)
+
+        # Distinct videos whose descriptions miss the qualifier tokens are also noise.
+        noisy_offtopic = score_tiktok_7d(
+            "best cách quay Hậu Hoàng",
+            [
+                {"id": "v3", "views": 800_000, "desc": "Tin tức Hậu Hoàng bị bệnh"},
+                {"id": "v4", "views": 600_000, "desc": "Hậu Hoàng quê ở đâu"},
+            ],
+            seed_keyword="Hậu Hoàng",
+            seed_video_ids={"v1", "v2"},
+        )
+        self.assertEqual(noisy_offtopic["status"], "noise")
+        self.assertEqual(noisy_offtopic["qualifier_match"], 0.0)
+
+        # Distinct videos actually matching the qualifier pass normally.
+        clean_hit = score_tiktok_7d(
+            "Hậu Hoàng bị bệnh gì",
+            [
+                {"id": "v5", "views": 200_000, "desc": "Sự thật Hậu Hoàng bị bệnh gì"},
+                {"id": "v6", "views": 180_000, "desc": "Hậu Hoàng chia sẻ tình trạng bệnh"},
+            ],
+            seed_keyword="Hậu Hoàng",
+            seed_video_ids={"v1", "v2"},
+        )
+        self.assertEqual(clean_hit["status"], "active")
+        self.assertEqual(clean_hit["seed_overlap"], 0.0)
+        self.assertEqual(clean_hit["qualifier_match"], 1.0)
+
+        prompts = []
+
+        def fake_llm(prompt: str) -> str:
+            prompts.append(prompt)
+            return json.dumps({"keywords": ["Hậu Hoàng bị bệnh gì"]})
+
+        def fake_glasser(provider, endpoint, version, payload, cache_dir, **_kw):
+            if endpoint == "/google.trends":
+                return {"output": {"found": False, "data": None}}, "glasser_api", None
+            q = payload["query"]
+            if q == "Hậu Hoàng":
+                vids = [{"id": "s1", "views": 200_000, "desc": "Hậu Hoàng clip"}]
+            elif q == "Hậu Hoàng bị bệnh gì":
+                vids = [{"id": "h1", "views": 180_000, "desc": "Hậu Hoàng bị bệnh gì"}]
+            elif q == "Hậu Hoàng ngày mất":
+                vids = [{"id": "m1", "views": 1_000, "desc": "Hậu Hoàng ngày mất"}]
+            else:
+                vids = [{"id": "s1", "views": 200_000, "desc": "Hậu Hoàng clip"}]
+            return {"output": {"found": True, "data": {"videos": vids}}}, "glasser_api", None
+
+        res = run_keyword_trend_7d(
+            "Hậu Hoàng",
+            max_rounds=1,
+            candidates_per_round=4,
+            top_k=2,
+            save_run=False,
+            glasser_fn=fake_glasser,
+            suggest_fn=lambda *_a, **_kw: ["Hậu Hoàng quê ở đâu", "Hậu Hoàng ngày mất"],
+            ctx=runtime.EngineContext(agent_runner=fake_llm),
+        )
+        self.assertTrue(res["ok"])
+        self.assertIn("Hậu Hoàng quê ở đâu", prompts[0])
+        self.assertNotIn("tạo video ai", prompts[0])
+        self.assertNotIn("free tools & apps", prompts[0])
+        rejected_map = {r["keyword"]: r["reason"] for r in res["rejected"]}
+        self.assertEqual(rejected_map["Hậu Hoàng quê ở đâu"], "noise")
+        self.assertEqual(rejected_map["Hậu Hoàng ngày mất"], "below_min_score")
+        self.assertIn("Hậu Hoàng bị bệnh gì", res["trendy_keywords"])
 
 
 if __name__ == "__main__":

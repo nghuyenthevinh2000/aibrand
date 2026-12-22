@@ -42,6 +42,7 @@ description: "Create, analyze, and edit videos using the centralized tools/video
 | Track lip movement & clause bounds | `uv run python -m tools.video_engine edit lip-sync --config <CONFIG.json>` |
 | Surface texture & watermark tools | `uv run python -m tools.video_engine edit surface doctor` (or `proxy`, `corners`, `run`, `video`, `watermark`) |
 | Normalize video for social (BT.709) | `uv run python -m tools.video_engine edit normalize <INPUT.mp4> <OUTPUT.mp4>` |
+| Convert video for VS Code preview (H.264 Baseline + MP3) | `uv run python tools/video_engine/conversion/vs_code_mp4.py <INPUT.mp4> [-o <OUTPUT.mp4>]` |
 | Download video from URL | `uv run yt-dlp -o "<OUT_PATH>" -f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best" "<URL>"` |
 
 ## Workflow
@@ -63,7 +64,7 @@ description: "Create, analyze, and edit videos using the centralized tools/video
 | Avatar UGC prompt hygiene | Never include platform brand names ('TikTok', 'Instagram', 'Reels') in visual style prompts. Always specify clean raw footage with explicit negative constraints: 'no watermarks, no logos, no text overlays, no usernames'. Follow `workflows/avatar-ugc-synthesis.md`. |
 | Voice synthesis & lip-sync | **MANDATORY VOICEOVER POLICY:** Always use ElevenLabs (`eleven_v3`) via `tools/video_engine/sound/elevenlabs.py` (`model_id="eleven_v3"`, `output_format="mp3_44100_128"`). Never use Gemini TTS, Kokoro, or any non-ElevenLabs TTS provider. |
 | Effect editing YAGNI & UI hygiene | Never inject unrequested decorative overlays (progress bars, footer lines, colored accent strips, border boxes). Every decorative feature must be strictly opt-in (`enabled: False` by default). Follow `workflows/ugc-effect-editing-workflow.md`. |
-| Edge-to-edge frame verification | Post-render frame inspection must audit all four canvas zones: top safe zone (`y=0..150`), bottom player zone (`y=1100..1280`), and lateral margins (`x=0..100` and `x=620..720`) for zero clipping and zero dark-on-dark contrast failures. |
+| Edge-to-edge frame verification | Post-render frame inspection must audit frame `0` (thumbnail — never black/empty; render hero title/subject at `opacity: 1` from `t=0.0`, no fade-in from black) plus all four canvas zones: top safe zone (`y=0..150`), bottom player zone (`y=1100..1280`), and lateral margins (`x=0..100` and `x=620..720`) for zero clipping and zero dark-on-dark contrast failures. |
 | HyperFrames media timing | Every `<video>` in a HyperFrames composition must declare `data-start` and `data-duration` and must not be sought via `video.currentTime` in JS; root wrapper must declare `data-composition-id` and `data-duration`. |
 | Playwright screenshot capture | When `npx playwright screenshot` lacks its bundled browser binary, pass `--channel=chrome` to use the installed Google Chrome. |
 | Jargon-free copy & brand prominence | Avoid technical/creator jargon (e.g., Three.js, Canvas, Vox, Kurzgesagt, API, CLI) in spoken scripts and overlays; use plain everyday language for the target audience. Whenever a technical or niche term must appear, pair it directly with a clear visual (image or animation) illustrating what it means. Make the channel/brand name large and prominent at the top to capture viewer attention immediately. |

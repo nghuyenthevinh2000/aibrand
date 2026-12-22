@@ -287,7 +287,7 @@ def _step_keyword_trend_7d(state: PipelineState, cfg: Dict[str, Any]) -> StageRe
         max_rounds=int(cfg.get("max_rounds", 2)),
         candidates_per_round=int(cfg.get("candidates_per_round", 10)),
         top_k=int(cfg.get("top_k", 3)),
-        min_score=float(cfg.get("min_score", 10.0)),
+        min_score=float(cfg.get("min_score", 50.0)),
         min_recent=float(cfg.get("min_recent", 5.0)),
         language=cfg.get("language"),
         agent_id=cfg.get("agent"),

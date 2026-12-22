@@ -22,7 +22,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--max-rounds", type=int, default=2, help="Max expand <-> validate rounds (default: 2)")
     parser.add_argument("--candidates-per-round", type=int, default=10, help="Candidates per round (default: 10)")
     parser.add_argument("--top-k", type=int, default=3, help="Max trendy keywords to output (default: 3)")
-    parser.add_argument("--min-score", type=float, default=10.0, help="Minimum trend_score threshold (default: 10.0)")
+    parser.add_argument("--min-score", type=float, default=50.0, help="Passing threshold: trend_score must be strictly above this value (default: 50.0)")
     parser.add_argument("--language", default=None, help="Language hint (en or vi)")
     parser.add_argument("--agent", default=None, help="Optional ACP agent ID for keyword expansion")
     parser.add_argument("--agent-mode", default=None, choices=("cloud", "acp"), help="Optional LLM mode (default: auto/cloud)")

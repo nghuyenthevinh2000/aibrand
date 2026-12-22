@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
-import random
 import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -41,47 +40,42 @@ _VI_DIACRITICS_RE = re.compile(
     r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]",
     re.I,
 )
-_EN_REMIX_TEMPLATES = (
-    "{b} free",
-    "{b} app",
-    "{b} online",
-    "{b} maker",
-    "{b} editor",
-    "best {b}",
-    "{b} tool",
-    "{b} 2026",
-    "{b} pro",
-    "{b} shorts",
-    "{b} reels",
-    "{b} viral",
-    "{b} ai",
-    "{b} studio",
-)
-_VI_REMIX_TEMPLATES = (
-    "tạo {b}",
-    "làm {b}",
-    "cách làm {b}",
-    "app {b}",
-    "web {b}",
-    "{b} miễn phí",
-    "hướng dẫn {b}",
-    "review {b}",
-    "top {b}",
-    "{b} mới nhất",
-    "{b} 2026",
-    "{b} online",
-    "{b} điện thoại",
-    "{b} không logo",
-)
-_EXPLORATION_ANGLES = (
-    "free tools & apps",
-    "tutorials & how-to",
-    "viral trends & short-form",
-    "reviews & comparisons",
-    "beginner workflows",
-    "mobile & online",
-    "business & monetization",
-)
+_WORD_RE = re.compile(r"\w+", re.U)
+# Overlap >= 0.60 with the bare seed's TikTok results means fuzzy fallback noise.
+_TIKTOK_NOISE_OVERLAP = 0.60
+# If returned videos carry text, < 0.25 matching any qualifier token means off-topic noise.
+_TIKTOK_NOISE_QUAL_MATCH = 0.25
+
+
+def _fold_tokens(text: str) -> set[str]:
+    """Lowercase alphanumeric tokens for seed/qualifier relevance matching."""
+    return {m.group(0).lower() for m in _WORD_RE.finditer(text or "") if len(m.group(0)) >= 2}
+
+
+def _video_key(video: Dict[str, Any]) -> str:
+    """Stable identifier for deduplicating TikTok search results against the seed."""
+    for fld in ("id", "aweme_id", "video_id", "url", "video_url"):
+        val = video.get(fld)
+        if val:
+            return str(val).strip()
+    return ""
+
+
+def _video_text(video: Dict[str, Any]) -> str:
+    """Concatenate searchable text fields from a TikTok video dict."""
+    parts: List[str] = []
+    for fld in ("title", "desc", "description", "caption", "text"):
+        val = video.get(fld)
+        if isinstance(val, str) and val.strip():
+            parts.append(val.strip())
+    tags = video.get("hashtags") or video.get("tags")
+    if isinstance(tags, list):
+        for tag in tags:
+            if isinstance(tag, str):
+                parts.append(tag)
+            elif isinstance(tag, dict) and tag.get("name"):
+                parts.append(str(tag["name"]))
+    return " ".join(parts).lower()
 
 
 def _sanitize_trend_term(term: str) -> str:
@@ -98,9 +92,10 @@ def fetch_google_suggestions(
     keyword: str,
     *,
     language: str = "vi",
+    limit: int = 10,
     timeout: float = 4.0,
 ) -> List[str]:
-    """Fetch free Google Autocomplete suggestions as a zero-LLM expansion fallback."""
+    """Fetch free Google Autocomplete suggestions as real-world search intent signal."""
     term = _sanitize_trend_term(keyword)
     if not term:
         return []
@@ -115,13 +110,46 @@ def fetch_google_suggestions(
         return []
     out: List[str] = []
     seen = {term.lower()}
+    cap = max(1, int(limit))
     for item in raw_items:
         s = _sanitize_trend_term(str(item or ""))
         if s and s.lower() not in seen:
             seen.add(s.lower())
             out.append(s)
-            if len(out) >= 6:
+            if len(out) >= cap:
                 break
+    return out
+
+
+def _gather_suggestions(
+    bases: List[str],
+    *,
+    language: str,
+    geo: str,
+    tested_keys: set[str],
+    suggest_fn: Callable[..., List[str]],
+    max_bases: int = 4,
+) -> List[str]:
+    """Collect deduplicated Google Autocomplete suggestions in parallel for `bases`."""
+    is_vn = str(geo).upper() == "VN"
+    langs = ["vi", "en"] if (is_vn and not str(language).lower().startswith("vi")) else [language]
+    tasks = [(b, hl) for b in bases[:max_bases] if b for hl in langs]
+    raw: List[str] = []
+    if tasks:
+        with ThreadPoolExecutor(max_workers=min(6, len(tasks))) as pool:
+            futs = [pool.submit(suggest_fn, b, language=hl) for b, hl in tasks]
+            for fut in futs:
+                try:
+                    raw.extend(fut.result() or [])
+                except Exception:
+                    pass
+    out: List[str] = []
+    seen = set(tested_keys)
+    for item in raw:
+        clean = _sanitize_trend_term(str(item or ""))
+        if clean and clean.lower() not in seen:
+            seen.add(clean.lower())
+            out.append(clean)
     return out
 
 
@@ -243,8 +271,14 @@ def score_trend_series(
     }
 
 
-def score_tiktok_7d(keyword: str, videos: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Score TikTok 7-day search velocity from videos posted in the past 7 days."""
+def score_tiktok_7d(
+    keyword: str,
+    videos: List[Dict[str, Any]],
+    *,
+    seed_keyword: str = "",
+    seed_video_ids: Optional[set[str]] = None,
+) -> Dict[str, Any]:
+    """Score TikTok 7-day search velocity, penalizing fuzzy seed fallback and off-topic results."""
     vids = [v for v in (videos or []) if isinstance(v, dict)]
     if not vids:
         return {
@@ -261,6 +295,8 @@ def score_tiktok_7d(keyword: str, videos: List[Dict[str, Any]]) -> Dict[str, Any
             "videos_7d": 0,
             "median_views": 0,
             "max_views": 0,
+            "seed_overlap": 0.0,
+            "qualifier_match": 1.0,
         }
     views_list = sorted(max(0, int(v.get("views") or 0)) for v in vids)
     count = len(views_list)
@@ -269,11 +305,42 @@ def score_tiktok_7d(keyword: str, videos: List[Dict[str, Any]]) -> Dict[str, Any
     median_part = min(60.0, max(0.0, (math.log10(max(1, median_views)) - 2.0) * 15.0))
     max_part = min(25.0, max(0.0, (math.log10(max(1, max_views)) - 3.0) * 8.33))
     count_part = min(15.0, count * 1.5)
-    trend_score = round(min(100.0, median_part + max_part + count_part), 2)
-    recent_mean = round(min(100.0, median_part + max_part), 2)
+    raw_score = min(100.0, median_part + max_part + count_part)
+    raw_recent = min(100.0, median_part + max_part)
 
-    if median_views >= 50_000 or max_views >= 500_000:
-        status = "rising"
+    is_seed = bool(seed_keyword) and keyword.strip().lower() == seed_keyword.strip().lower()
+    seed_overlap = 0.0
+    qualifier_match = 1.0
+    is_noise = False
+
+    if not is_seed and seed_video_ids:
+        vid_ids = {k for v in vids if (k := _video_key(v))}
+        if vid_ids:
+            seed_overlap = len(vid_ids & seed_video_ids) / len(vid_ids)
+            if seed_overlap >= _TIKTOK_NOISE_OVERLAP:
+                is_noise = True
+
+    if not is_seed and seed_keyword:
+        qual_tokens = _fold_tokens(keyword) - _fold_tokens(seed_keyword)
+        texts = [t for v in vids if (t := _video_text(v))]
+        if qual_tokens and texts:
+            hits = sum(1 for t in texts if _fold_tokens(t) & qual_tokens)
+            qualifier_match = hits / len(texts)
+            if qualifier_match < _TIKTOK_NOISE_QUAL_MATCH:
+                is_noise = True
+
+    relevance = 1.0
+    if not is_seed:
+        overlap_mult = max(0.0, 1.0 - max(0.0, seed_overlap - 0.25) / 0.75) if seed_overlap > 0.0 else 1.0
+        relevance = min(overlap_mult, qualifier_match)
+    trend_score = round(raw_score * relevance, 2)
+    recent_mean = round(raw_recent * relevance, 2)
+
+    # Single 7d snapshot has no baseline, so never label it "rising".
+    if is_noise:
+        status = "noise"
+    elif median_views >= 50_000 or max_views >= 500_000:
+        status = "active"
     elif trend_score >= 15.0:
         status = "steady"
     elif trend_score > 0.0:
@@ -295,6 +362,8 @@ def score_tiktok_7d(keyword: str, videos: List[Dict[str, Any]]) -> Dict[str, Any
         "videos_7d": count,
         "median_views": median_views,
         "max_views": max_views,
+        "seed_overlap": round(seed_overlap, 3),
+        "qualifier_match": round(qualifier_match, 3),
     }
 
 
@@ -302,16 +371,18 @@ def fetch_tiktok_7d_batch(
     keywords: List[str],
     *,
     timeframe: str = "7d",
+    seed_keyword: Optional[str] = None,
+    seed_video_ids: Optional[set[str]] = None,
     cache_dir: Optional[Path] = None,
     task_id: Optional[str] = None,
     glasser_fn: Optional[Callable[..., Any]] = None,
     ctx: Optional[runtime.EngineContext] = None,
 ) -> Tuple[Dict[str, Dict[str, Any]], List[Optional[str]], List[str]]:
-    """Query AnyAPI `/tiktok.search_keyword` (`datePosted=7`) concurrently for a batch of keywords."""
+    """Query AnyAPI `/tiktok.search_keyword` (`datePosted=7`) concurrently and score against seed."""
     days = TIME_RANGE_TIKTOK_DAYS[normalize_time_range(timeframe, "7d")]
     runner = glasser_fn or glasser.run_glasser_json
 
-    def _one(kw: str) -> Tuple[str, Dict[str, Any], Optional[str], Optional[str]]:
+    def _one(kw: str) -> Tuple[str, List[Dict[str, Any]], Optional[str], Optional[str]]:
         payload = {"query": kw, "datePosted": days, "sortBy": "relevance"}
         data, src, err = runner(
             TIKTOK_SEARCH_PROVIDER,
@@ -326,24 +397,43 @@ def fetch_tiktok_7d_batch(
             ctx=ctx,
         )
         if err is not None:
-            return kw, score_tiktok_7d(kw, []), src, str(err)
+            return kw, [], src, str(err)
         videos: List[Dict[str, Any]] = []
         if isinstance(data, dict):
             out = data.get("output") if isinstance(data.get("output"), dict) else data
             inner = out.get("data") if isinstance(out.get("data"), dict) else {}
             if isinstance(inner.get("videos"), list):
                 videos = inner["videos"]
-        return kw, score_tiktok_7d(kw, videos), src, None
+        return kw, videos, src, None
 
-    records: Dict[str, Dict[str, Any]] = {}
+    raw_by_kw: Dict[str, List[Dict[str, Any]]] = {}
+    ordered_kws: List[str] = []
     sources: List[Optional[str]] = []
     errors: List[str] = []
     with ThreadPoolExecutor(max_workers=min(5, max(1, len(keywords)))) as pool:
-        for kw, rec, src, err in pool.map(_one, keywords):
-            records[kw.lower()] = rec
+        for kw, videos, src, err in pool.map(_one, keywords):
+            ordered_kws.append(kw)
+            raw_by_kw[kw.lower()] = videos
             sources.append(src)
             if err:
                 errors.append(err)
+
+    resolved_seed_ids = set(seed_video_ids) if seed_video_ids else set()
+    if not resolved_seed_ids and seed_keyword:
+        seed_vids = raw_by_kw.get(seed_keyword.strip().lower()) or []
+        resolved_seed_ids = {k for v in seed_vids if isinstance(v, dict) and (k := _video_key(v))}
+        if seed_video_ids is not None:
+            seed_video_ids.update(resolved_seed_ids)
+
+    records: Dict[str, Dict[str, Any]] = {
+        kw.lower(): score_tiktok_7d(
+            kw,
+            raw_by_kw.get(kw.lower(), []),
+            seed_keyword=seed_keyword,
+            seed_video_ids=resolved_seed_ids or None,
+        )
+        for kw in ordered_kws
+    }
     return records, sources, errors
 
 
@@ -445,6 +535,7 @@ def _expand_round1_llm(
     seed: str,
     needed: int,
     *,
+    suggestions: Optional[List[str]] = None,
     language: str,
     geo: str,
     agent_id: Optional[str],
@@ -454,20 +545,22 @@ def _expand_round1_llm(
     log: Callable[[str], None],
     ctx: Optional[runtime.EngineContext],
 ) -> List[str]:
-    """Ask the LLM for `needed` diverse, randomized search queries for Round 1."""
-    angles = random.sample(_EXPLORATION_ANGLES, k=min(3, len(_EXPLORATION_ANGLES)))
-    bilingual_note = (
-        "Geo is VN: output a natural mix of concise Vietnamese queries people in Vietnam actually type on Google/TikTok "
-        "(e.g. 'tạo video ai', 'làm video ai', 'app tạo video ai') and short 2-4 word English terms."
-        if str(geo).upper() == "VN"
-        else "Keep every query concise (2-4 words) and natural for search."
+    """Ask the LLM for `needed` intent-faithful search queries grounded in real autocomplete signals."""
+    grounding = (
+        f"Real Google Autocomplete queries people actually search for \"{seed}\": "
+        f"{json.dumps(suggestions[:12], ensure_ascii=False)}.\n"
+        if suggestions
+        else ""
     )
     prompt = (
-        f'Generate {needed} distinct, real-world search queries related to "{seed}" '
+        f'Generate {needed} distinct, real-world search queries people actually type about "{seed}" '
         f"(language: {language}, geo: {geo}).\n"
-        f"Explore these angles: {', '.join(angles)}.\n"
-        f"{bilingual_note}\n"
-        "Avoid 5+ word long-tail phrases.\n"
+        f"{grounding}"
+        "First infer what the seed actually is (person/creator, news event, song, brand, product, software, etc.). "
+        "Match that real intent — e.g. for a person/creator, focus on who they are, origin, biography, latest news, "
+        "health, controversies, or notable events, NOT apps/tools/tutorials/making money unless the seed is literally a tool.\n"
+        "Keep every query natural, concise (2-5 words), and in ONE consistent language matching the seed "
+        "(do NOT mix English filler like 'best', 'free app', 'tutorial pro' into Vietnamese phrases).\n"
         f'Return ONLY valid JSON: {{"keywords": ["k1", ...]}} with {needed} distinct terms.'
     )
     try:
@@ -483,9 +576,7 @@ def _expand_round1_llm(
         )
         parsed = parse_json_object(raw)
         if parsed and isinstance(parsed.get("keywords"), list):
-            out = [_sanitize_trend_term(str(x)) for x in parsed["keywords"] if _sanitize_trend_term(str(x))]
-            random.shuffle(out)
-            return out
+            return [_sanitize_trend_term(str(x)) for x in parsed["keywords"] if _sanitize_trend_term(str(x))]
     except Exception:
         pass
     return []
@@ -497,6 +588,7 @@ def _remix_survivors(
     weak: List[str],
     needed: int,
     *,
+    suggestions: Optional[List[str]] = None,
     language: str,
     geo: str,
     agent_id: Optional[str],
@@ -506,22 +598,22 @@ def _remix_survivors(
     log: Callable[[str], None],
     ctx: Optional[runtime.EngineContext],
 ) -> List[str]:
-    """Ask the LLM for `needed` fresh, randomized remix variations built from Round 1 survivors."""
-    angles = random.sample(_EXPLORATION_ANGLES, k=min(3, len(_EXPLORATION_ANGLES)))
-    bilingual_note = (
-        "Geo is VN: output a mix of concise Vietnamese search phrases (e.g. 'tạo video ai', 'làm video ai') "
-        "and short English terms, strictly 2-4 words each."
-        if str(geo).upper() == "VN"
-        else "Keep every phrase strictly 2-4 words."
+    """Ask the LLM for `needed` natural follow-up search queries grounded in survivors and autocomplete."""
+    grounding = (
+        f"Real follow-up Google Autocomplete queries: {json.dumps(suggestions[:12], ensure_ascii=False)}.\n"
+        if suggestions
+        else ""
     )
     prompt = (
-        f'Generate {needed} fresh search variations by remixing these surviving keywords for "{seed}" '
+        f'Generate {needed} fresh, natural search queries exploring the real angles behind "{seed}" '
         f"(language: {language}, geo: {geo}).\n"
-        f"Explore these angles: {', '.join(angles)}.\n"
-        f"{bilingual_note}\n"
-        f"Surviving keywords to remix/combine: {json.dumps(survivors, ensure_ascii=False)}.\n"
-        f"Weak/dead terms to avoid: {json.dumps(weak, ensure_ascii=False)}.\n"
-        f'Return ONLY valid JSON: {{"keywords": ["k1", ...]}} with {needed} distinct concise terms.'
+        f"{grounding}"
+        f"Surviving queries to expand from: {json.dumps(survivors, ensure_ascii=False)}.\n"
+        f"Weak/noisy/dead queries to avoid: {json.dumps(weak, ensure_ascii=False)}.\n"
+        "Stay strictly faithful to what the seed actually is. Do NOT invent app/tool/tutorial/monetization suffixes "
+        "or mix English filler words ('best', 'pro', 'shorts', 'free') into Vietnamese phrases.\n"
+        "Keep every query concise (2-5 words) and genuinely searchable.\n"
+        f'Return ONLY valid JSON: {{"keywords": ["k1", ...]}} with {needed} distinct terms.'
     )
     try:
         raw = _run_agent_prompt(
@@ -536,73 +628,10 @@ def _remix_survivors(
         )
         parsed = parse_json_object(raw)
         if parsed and isinstance(parsed.get("keywords"), list):
-            out = [_sanitize_trend_term(str(x)) for x in parsed["keywords"] if _sanitize_trend_term(str(x))]
-            random.shuffle(out)
-            return out
+            return [_sanitize_trend_term(str(x)) for x in parsed["keywords"] if _sanitize_trend_term(str(x))]
     except Exception:
         pass
     return []
-
-
-def _top_up_candidates(
-    bases: List[str],
-    needed: int,
-    *,
-    tested_keys: set[str],
-    language: str,
-    geo: str,
-    suggest_fn: Callable[..., List[str]],
-) -> List[str]:
-    """Fill up to `needed` untested candidates via parallel Google Autocomplete then shuffled template remixes."""
-    out: List[str] = []
-    seen = set(tested_keys)
-
-    def _add(term: str) -> bool:
-        clean = _sanitize_trend_term(term)
-        if not clean:
-            return False
-        k = clean.lower()
-        if k in seen:
-            return False
-        seen.add(k)
-        out.append(clean)
-        return len(out) >= needed
-
-    is_vn = str(geo).upper() == "VN"
-    langs = ["vi", "en"] if (is_vn and not str(language).lower().startswith("vi")) else [language]
-    tasks = [(b, hl) for b in bases[:4] if b for hl in langs]
-
-    raw_suggestions: List[str] = []
-    if tasks:
-        with ThreadPoolExecutor(max_workers=min(6, len(tasks))) as pool:
-            futs = [pool.submit(suggest_fn, b, language=hl) for b, hl in tasks]
-            for fut in futs:
-                try:
-                    raw_suggestions.extend(fut.result() or [])
-                except Exception:
-                    pass
-
-    short_sug = [s for s in raw_suggestions if len(s.split()) <= 4]
-    long_sug = [s for s in raw_suggestions if len(s.split()) > 4]
-    random.shuffle(short_sug)
-    random.shuffle(long_sug)
-    for s in short_sug + long_sug:
-        if _add(s):
-            return out
-
-    if is_vn:
-        templates = list(_VI_REMIX_TEMPLATES) + list(_EN_REMIX_TEMPLATES)
-    elif str(language).lower().startswith("vi"):
-        templates = list(_VI_REMIX_TEMPLATES)
-    else:
-        templates = list(_EN_REMIX_TEMPLATES)
-
-    pool_terms = [tmpl.format(b=base) for tmpl in templates for base in bases if base]
-    random.shuffle(pool_terms)
-    for candidate in pool_terms:
-        if _add(candidate):
-            return out
-    return out
 
 
 def _platform_snapshot(rec: Dict[str, Any], *, passing: bool) -> Dict[str, Any]:
@@ -619,6 +648,8 @@ def _platform_snapshot(rec: Dict[str, Any], *, passing: bool) -> Dict[str, Any]:
         "videos_7d",
         "median_views",
         "max_views",
+        "seed_overlap",
+        "qualifier_match",
     )
     snap = {fld: rec[fld] for fld in fields if fld in rec}
     snap["passing"] = passing
@@ -635,7 +666,7 @@ def run_keyword_trend_7d(
     max_rounds: int = 2,
     candidates_per_round: int = 10,
     top_k: int = 3,
-    min_score: float = 10.0,
+    min_score: float = 50.0,
     min_recent: float = 5.0,
     language: Optional[str] = None,
     agent_id: Optional[str] = None,
@@ -649,7 +680,7 @@ def run_keyword_trend_7d(
     ctx: Optional[runtime.EngineContext] = None,
     log: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
-    """Run 2-round randomized expand <-> 7d Google+TikTok validation with per-platform performance."""
+    """Run 2-round autocomplete-grounded expand <-> 7d Google+TikTok validation with noise filtering."""
     t_start = time.monotonic()
     _log = log or (lambda _msg: None)
     seed = _sanitize_trend_term(keyword)
@@ -691,6 +722,7 @@ def run_keyword_trend_7d(
     per_engine_eval: Dict[str, Dict[str, Dict[str, Any]]] = {e: {} for e in active_engines}
     evaluated_by_key: Dict[str, Dict[str, Any]] = {}
     tested_keys: set[str] = set()
+    seed_tiktok_ids: set[str] = set()
     errors: List[str] = []
     source_breakdown: Dict[str, int] = {"glasser_api": 0, "cache": 0, "empty": 0}
     rounds_detail: List[Dict[str, Any]] = []
@@ -700,7 +732,11 @@ def run_keyword_trend_7d(
     rounds_run = 0
 
     def _is_passing(rec: Dict[str, Any]) -> bool:
-        return rec["trend_score"] >= min_score and rec["recent_mean"] >= min_recent and rec["status"] != "dead"
+        return (
+            rec["trend_score"] > min_score
+            and rec["recent_mean"] >= min_recent
+            and rec["status"] not in ("dead", "noise")
+        )
 
     def _select_survivors(pool_terms: List[str]) -> List[str]:
         recs = [evaluated_by_key[t.lower()] for t in pool_terms if t.lower() in evaluated_by_key]
@@ -708,7 +744,7 @@ def run_keyword_trend_7d(
         passed = [r["keyword"] for r in recs if _is_passing(r)]
         if passed:
             return passed
-        nonzero = [r["keyword"] for r in recs if r["mean"] > 0.0]
+        nonzero = [r["keyword"] for r in recs if r["mean"] > 0.0 and r["status"] != "noise"]
         return nonzero[:3] if nonzero else [seed]
 
     def _eval_engine(
@@ -722,6 +758,8 @@ def run_keyword_trend_7d(
             recs, srcs, errs = fetch_tiktok_7d_batch(
                 terms_to_score,
                 timeframe=tf,
+                seed_keyword=seed,
+                seed_video_ids=seed_tiktok_ids,
                 cache_dir=cache_dir,
                 task_id=task_id,
                 glasser_fn=glasser_fn,
@@ -763,13 +801,22 @@ def run_keyword_trend_7d(
 
         if round_idx == 1:
             carried: List[str] = []
-            raw_new: List[str] = []
+            suggestions: List[str] = []
             if candidates:
                 raw_new = [_sanitize_trend_term(c) for c in candidates]
             else:
+                suggestions = _gather_suggestions(
+                    [seed],
+                    language=lang,
+                    geo=resolved_geo,
+                    tested_keys={seed.lower()},
+                    suggest_fn=suggest,
+                    max_bases=1,
+                )
                 raw_new = _expand_round1_llm(
                     seed,
                     per_round - 1,
+                    suggestions=suggestions,
                     language=lang,
                     geo=resolved_geo,
                     agent_id=agent_id,
@@ -783,24 +830,13 @@ def run_keyword_trend_7d(
 
             new_terms: List[str] = []
             seen_r1 = {seed.lower()}
-            for term in raw_new:
+            for term in list(raw_new) + suggestions:
                 clean = _sanitize_trend_term(term)
                 if clean and clean.lower() not in seen_r1:
                     seen_r1.add(clean.lower())
                     new_terms.append(clean)
                     if len(new_terms) >= per_round - 1:
                         break
-            if len(new_terms) < per_round - 1:
-                new_terms.extend(
-                    _top_up_candidates(
-                        [seed] + new_terms,
-                        (per_round - 1) - len(new_terms),
-                        tested_keys=seen_r1,
-                        language=lang,
-                        geo=resolved_geo,
-                        suggest_fn=suggest,
-                    )
-                )
             round_pool = [seed] + new_terms[: per_round - 1]
             anchor = seed
             query_others = new_terms[: per_round - 1]
@@ -808,11 +844,20 @@ def run_keyword_trend_7d(
             carried = survivors[: max(1, per_round // 2)]
             needed = max(1, per_round - len(carried))
             weak = [r["keyword"] for r in evaluated_by_key.values() if r["keyword"] not in carried]
+            suggestions = _gather_suggestions(
+                carried,
+                language=lang,
+                geo=resolved_geo,
+                tested_keys=set(tested_keys),
+                suggest_fn=suggest,
+                max_bases=3,
+            )
             remixed_raw = _remix_survivors(
                 seed,
                 carried,
                 weak,
                 needed,
+                suggestions=suggestions,
                 language=lang,
                 geo=resolved_geo,
                 agent_id=agent_id,
@@ -825,24 +870,13 @@ def run_keyword_trend_7d(
             llm_total += len(remixed_raw)
             new_terms = []
             seen_r2 = set(tested_keys)
-            for term in remixed_raw:
+            for term in list(remixed_raw) + suggestions:
                 clean = _sanitize_trend_term(term)
                 if clean and clean.lower() not in seen_r2:
                     seen_r2.add(clean.lower())
                     new_terms.append(clean)
                     if len(new_terms) >= needed:
                         break
-            if len(new_terms) < needed:
-                new_terms.extend(
-                    _top_up_candidates(
-                        carried,
-                        needed - len(new_terms),
-                        tested_keys=seen_r2,
-                        language=lang,
-                        geo=resolved_geo,
-                        suggest_fn=suggest,
-                    )
-                )
             if not new_terms:
                 expand_ms += (time.monotonic() - t_exp) * 1000.0
                 break
@@ -880,7 +914,10 @@ def run_keyword_trend_7d(
             k = term.lower()
             tested_keys.add(k)
             per_eng = {e: per_engine_eval[e][k] for e in active_engines if k in per_engine_eval[e]}
-            best_eng, best_rec = max(per_eng.items(), key=lambda item: item[1]["trend_score"])
+            best_eng, best_rec = max(
+                per_eng.items(),
+                key=lambda item: (item[1]["trend_score"], item[1]["status"] == "noise"),
+            )
             merged = dict(best_rec)
             merged["best_platform"] = best_eng
             merged["platforms"] = {
@@ -906,7 +943,18 @@ def run_keyword_trend_7d(
     passing = [r for r in evaluated if _is_passing(r)]
     trendy = passing[: max(1, int(top_k))]
     rejected = [
-        {**r, "reason": "dead" if r["status"] == "dead" else ("low_recent" if r["recent_mean"] < min_recent else "below_min_score")}
+        {
+            **r,
+            "reason": (
+                "noise"
+                if r["status"] == "noise"
+                else "dead"
+                if r["status"] == "dead"
+                else "low_recent"
+                if r["recent_mean"] < min_recent
+                else "below_min_score"
+            ),
+        }
         for r in evaluated
         if r not in passing
     ]

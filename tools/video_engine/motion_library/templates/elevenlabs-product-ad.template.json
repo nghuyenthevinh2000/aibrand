@@ -1,0 +1,89 @@
+{
+  "name": "elevenlabs-product-ad",
+  "base_template": "kinetic-explainer",
+  "render_engine": "playwright-chrome-30fps",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "loudnorm": true,
+  "color_space": "bt709",
+  "reference_url": "https://x.com/ElevenLabs/status/2099547227223908568",
+  "theme": {
+    "background": "obsidian-matte",
+    "bgTop": "#111111",
+    "bgBot": "#111111",
+    "card": "#1A1A1A",
+    "cardBorder": "rgba(255, 255, 255, 0.13)",
+    "text": "#F5F5F3",
+    "muted": "#9A9A95",
+    "accent": "#E07A5F",
+    "orange": "#C94A29",
+    "green": "#4ADE80",
+    "red": "#F87171"
+  },
+  "show_step_header": false,
+  "caption_look": "safe_zone_bold_subtitle",
+  "caption_box": {
+    "bottom": 340,
+    "height": 140,
+    "font_size": 46,
+    "font_weight": 700,
+    "max_lines": 2,
+    "highlight_bg": "",
+    "highlight_border": ""
+  },
+  "showcase_frame": {
+    "width": 680,
+    "height": 960,
+    "border_radius": 40,
+    "padding_bottom": 180
+  },
+  "voice": {
+    "provider": "elevenlabs",
+    "model_id": "eleven_v3",
+    "voice_id": "6adFm46eyy74snVn6YrT",
+    "tempo": 1.0
+  },
+  "audio_mix": {
+    "loudnorm_lufs": -14,
+    "bgm_volume": 0.14,
+    "bgm_source": "elevenlabs_music_instrumental",
+    "beat_bed": {
+      "enabled": false,
+      "bpm": null,
+      "volume": null
+    },
+    "sfx_per_phrase": false,
+    "sfx_volume": 0.45,
+    "sfx_cycle": [
+      "ui_click.mp3"
+    ]
+  },
+  "story_beats": [
+    "intro_lockup_and_pills",
+    "keyword_prompt_type_and_click",
+    "keyword_tree_expansion",
+    "noise_filter_to_winners",
+    "focus_winning_keyword",
+    "winning_video_showcase",
+    "outro_milestone_toggle_cta"
+  ],
+  "visual_slots": {
+    "founder_photos": [],
+    "product_screenshots": [],
+    "svg_charts": [
+      "svg-bezier-keyword-tree",
+      "ranked-score-selector-card",
+      "rounded-video-showcase-card"
+    ],
+    "cta_avatar": ""
+  },
+  "postprocess": {
+    "social_normalize": "uv run python -m tools.video_engine edit normalize <IN.mp4> <OUT.mp4>",
+    "vscode_preview": "uv run python tools/video_engine/conversion/vs_code_mp4.py <OUT.mp4>"
+  },
+  "punch_zoom_scale": 1.0,
+  "punch_zoom_duration": 0,
+  "step_sfx": "ui_click",
+  "cta_sfx": "ui_click"
+}

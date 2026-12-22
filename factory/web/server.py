@@ -14,9 +14,11 @@ from urllib.parse import parse_qs, urlparse
 from urllib.request import urlopen
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+TOOLS_DIR = REPO_ROOT / "tools"
 WEB_DIR = Path(__file__).resolve().parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+for _p in (str(REPO_ROOT), str(TOOLS_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 
 def _read_json_safe(path: Path) -> Optional[Dict[str, Any]]:
@@ -266,6 +268,42 @@ def collect_research_data(
         if kt_payload:
             kt_source = str((kt_dir / "latest.json").relative_to(repo_root))
 
+    ks_dir = research_db / "keyword_seed_7d"
+    ks_runs_dir = ks_dir / "runs"
+    ks_runs: List[Dict[str, Any]] = []
+    ks_paths: Dict[str, Path] = {}
+    if ks_runs_dir.is_dir():
+        for entry in sorted(ks_runs_dir.glob("*.json"), key=lambda p: p.name, reverse=True):
+            data = _read_json_safe(entry)
+            if not data:
+                continue
+            rid = entry.stem
+            ks_paths[rid] = entry
+            ks_runs.append({
+                "id": rid,
+                "path": str(entry.relative_to(repo_root)),
+                "generated_at": data.get("generated_at"),
+                "geo": data.get("geo") or "VN",
+                "count": len(data.get("keywords") or []),
+                "google_count": len((data.get("by_platform") or {}).get("google") or []),
+                "tiktok_count": len((data.get("by_platform") or {}).get("tiktok") or []),
+            })
+    ks_payload: Optional[Dict[str, Any]] = None
+    ks_source: Optional[str] = None
+    if ks_runs:
+        ks_payload = _read_json_safe(ks_paths[ks_runs[0]["id"]])
+        ks_source = ks_runs[0]["path"]
+    elif (ks_dir / "latest.json").is_file():
+        ks_payload = _read_json_safe(ks_dir / "latest.json")
+        if ks_payload:
+            ks_source = str((ks_dir / "latest.json").relative_to(repo_root))
+
+    try:
+        from loop.viral_analyzer.research.keyword_seed_7d.config import CATEGORY_PRESETS
+        ks_categories = sorted(CATEGORY_PRESETS.keys())
+    except Exception:
+        ks_categories = []
+
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "selected_run_id": run_id or (inflow_runs[0]["id"] if inflow_runs else None),
@@ -275,6 +313,9 @@ def collect_research_data(
         "inflow": inflow_payload,
         "keyword_trend_runs": kt_runs,
         "keyword_trend_7d": kt_payload,
+        "keyword_seed_runs": ks_runs,
+        "keyword_seed_7d": ks_payload,
+        "keyword_seed_categories": ks_categories,
         "outlier_topic": outlier_topic,
         "outlier_profile": outlier_profile,
         "celebrity_research": celebrity_payload,
@@ -285,6 +326,7 @@ def collect_research_data(
             "pages": str(pages_path.relative_to(repo_root)) if pages_path.is_file() else None,
             "inflow": inflow_source,
             "keyword_trend_7d": kt_source,
+            "keyword_seed_7d": ks_source,
             "outlier_topic": outlier_topic_source,
             "outlier_profile": str(outlier_profile_path.relative_to(repo_root)) if outlier_profile else None,
             "celebrity_research": str(celebrity_path.relative_to(repo_root)) if celebrity_payload else None,
@@ -308,7 +350,7 @@ def make_handler(repo_root: Path = REPO_ROOT, web_dir: Path = WEB_DIR) -> type[B
 
         def end_headers(self) -> None:
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, HEAD, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "*")
             super().end_headers()
 
@@ -322,6 +364,117 @@ def make_handler(repo_root: Path = REPO_ROOT, web_dir: Path = WEB_DIR) -> type[B
 
         def do_GET(self) -> None:
             self._route(send_body=True)
+
+        def _read_json_body(self) -> Dict[str, Any]:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0:
+                return {}
+            raw = self.rfile.read(min(length, 65536))
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+
+        def _send_json(self, status: int, payload: Dict[str, Any]) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self._send_bytes(status, "application/json; charset=utf-8", body, True)
+
+        def do_POST(self) -> None:
+            path = urlparse(self.path).path
+            try:
+                body = self._read_json_body()
+            except ValueError:
+                self._send_json(400, {"ok": False, "error": "invalid_json"})
+                return
+
+            if path == "/api/keyword-seed":
+                raw_cats = body.get("categories")
+                if isinstance(raw_cats, list):
+                    cats = list(dict.fromkeys(str(c).strip().lower() for c in raw_cats if str(c).strip()))
+                else:
+                    single = str(body.get("category") or "").strip().lower()
+                    cats = [single] if single else []
+                geo = str(body.get("geo") or "VN").strip().upper() or "VN"
+                seed_dir = repo_root / "local" / "research_db" / "keyword_seed_7d"
+                try:
+                    from concurrent.futures import ThreadPoolExecutor
+                    from loop.viral_analyzer.research.keyword_seed_7d import (
+                        _interleave_unique,
+                        run_keyword_seed_7d,
+                    )
+                    if len(cats) <= 1:
+                        res = run_keyword_seed_7d(
+                            geo=geo,
+                            category=cats[0] if cats else None,
+                            run_dir=seed_dir,
+                            save_run=True,
+                        )
+                        self._send_json(200 if res.get("ok") else 502, res)
+                        return
+
+                    with ThreadPoolExecutor(max_workers=min(4, len(cats))) as pool:
+                        results = list(pool.map(
+                            lambda c: run_keyword_seed_7d(geo=geo, category=c, run_dir=seed_dir, save_run=True),
+                            cats,
+                        ))
+                    g_items: List[Dict[str, Any]] = []
+                    t_items: List[Dict[str, Any]] = []
+                    seen_g: set[str] = set()
+                    seen_t: set[str] = set()
+                    errors: List[str] = []
+                    for cat, r in zip(cats, results):
+                        for it in (r.get("items") or {}).get("google") or []:
+                            k = str(it.get("keyword") or "").strip().lower()
+                            if k and k not in seen_g:
+                                seen_g.add(k)
+                                g_items.append({**it, "category": cat})
+                        for it in (r.get("items") or {}).get("tiktok") or []:
+                            k = str(it.get("keyword") or "").strip().lower()
+                            if k and k not in seen_t:
+                                seen_t.add(k)
+                                t_items.append({**it, "category": cat})
+                        errors.extend(f"[{cat}] {e}" for e in (r.get("errors") or []))
+                    keywords = _interleave_unique(g_items, t_items)
+                    now_dt = datetime.now(timezone.utc)
+                    combined = {
+                        "ok": bool(keywords),
+                        "run_id": results[-1].get("run_id") or f"{now_dt.strftime('%Y%m%dT%H%M%SZ')}_{geo.lower()}",
+                        "generated_at": now_dt.isoformat(),
+                        "geo": geo,
+                        "categories": cats,
+                        "keywords": keywords,
+                        "by_platform": {
+                            "google": [x["keyword"] for x in g_items],
+                            "tiktok": [x["keyword"] for x in t_items],
+                        },
+                        "items": {"google": g_items, "tiktok": t_items},
+                        "errors": errors,
+                    }
+                    self._send_json(200 if combined["ok"] else 502, combined)
+                except ValueError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/keyword-trend":
+                keyword = str(body.get("keyword") or "").strip()
+                geo = str(body.get("geo") or "VN").strip().upper() or "VN"
+                if not keyword:
+                    self._send_json(400, {"ok": False, "error": "keyword is required"})
+                    return
+                try:
+                    from loop.viral_analyzer.research.keyword_trend_7d import run_keyword_trend_7d
+                    res = run_keyword_trend_7d(
+                        keyword,
+                        geo=geo,
+                        run_dir=repo_root / "local" / "research_db" / "keyword_trend_7d",
+                        save_run=True,
+                    )
+                    self._send_json(200 if res.get("ok") else 502, res)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            self._send_json(404, {"error": "not_found"})
 
         def _send_bytes(self, status: int, content_type: str, body: bytes, send_body: bool) -> None:
             self.send_response(status)
@@ -363,6 +516,21 @@ def make_handler(repo_root: Path = REPO_ROOT, web_dir: Path = WEB_DIR) -> type[B
                     trend_run_id=trend_run_id,
                 )
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self._send_bytes(200, "application/json; charset=utf-8", body, send_body)
+                return
+
+            if path == "/api/keyword-seed-run":
+                qs = parse_qs(parsed.query)
+                seed_id = (qs.get("id") or [None])[0]
+                if not seed_id:
+                    self._send_bytes(400, "application/json; charset=utf-8", b'{"error":"missing_id"}', send_body)
+                    return
+                safe_name = Path(seed_id).name
+                seed_data = _read_json_safe(repo_root / "local" / "research_db" / "keyword_seed_7d" / "runs" / f"{safe_name}.json")
+                if seed_data is None:
+                    self._send_bytes(404, "application/json; charset=utf-8", b'{"error":"not_found"}', send_body)
+                    return
+                body = json.dumps(seed_data, ensure_ascii=False).encode("utf-8")
                 self._send_bytes(200, "application/json; charset=utf-8", body, send_body)
                 return
 

@@ -691,6 +691,14 @@ const state = {
   selectedIds: new Set(),
   runId: null,
   trendRunId: null,
+  seedRunId: null,
+  seedData: null,
+  ktSeedInput: "",
+  ktSeedCategories: [],
+  ktSeedBusy: false,
+  ktTrendBusy: false,
+  ktSeedError: "",
+  ktTrendError: "",
   ktFilter: "all",
   ktSearch: "",
   lang: localStorage.getItem("factory_lang") === "vi" ? "vi" : "en",
@@ -953,10 +961,7 @@ function renderTabs() {
   const d = state.data;
   const defs = [
     { id: "outlier_topic", label: t("tabOutlier"), count: d.outlier_topic ? (d.outlier_topic.posts || []).length : 0, has: !!d.outlier_topic },
-    { id: "celebrity_research", label: t("tabCeleb"), count: d.celebrity_research ? (d.celebrity_research.activities || []).length : 0, has: !!d.celebrity_research },
-    { id: "inflow", label: t("tabInflow"), count: d.inflow ? normalizeInflow(d.inflow).length : 0, has: !!d.inflow },
-    { id: "outlier_profile", label: t("tabProfile"), count: d.outlier_profile ? (d.outlier_profile.posts || []).length : 0, has: !!d.outlier_profile },
-    { id: "keyword_trend_7d", label: t("tabKeywordTrend"), count: d.keyword_trend_7d ? (d.keyword_trend_7d.evaluated || []).length : 0, has: !!(d.keyword_trend_7d || (d.keyword_trend_runs || []).length) },
+    { id: "keyword_trend_7d", label: t("tabKeywordTrend"), count: d.keyword_trend_7d ? (d.keyword_trend_7d.evaluated || []).length : 0, has: !!(d.keyword_trend_7d || (d.keyword_trend_runs || []).length || d.keyword_seed_7d || (d.keyword_seed_runs || []).length || (d.keyword_seed_categories || []).length) },
   ];
   if (!state.tab || !defs.find(x => x.id === state.tab && x.has)) {
     const first = defs.find(x => x.has) || defs[0];
@@ -1586,109 +1591,279 @@ function renderStrategyBar() {
 
 function renderKeywordTrendView(kt) {
   const box = document.getElementById("keywordTrendView");
-  if (!kt) {
-    box.innerHTML = `<div class="empty">No keyword_trend_7d run data found.</div>`;
-    return;
-  }
-  const byPlat = kt.trendy_by_platform || {};
-  const rounds = kt.rounds_detail || [];
-  const rejectedMap = new Map((kt.rejected || []).map(r => [String(r.keyword || "").toLowerCase(), r.reason || "rejected"]));
-  const allRows = kt.evaluated || [];
-  const q = (state.ktSearch || "").trim().toLowerCase();
-  const filtered = allRows.filter(r => {
-    const kw = String(r.keyword || "");
-    if (q && !kw.toLowerCase().includes(q)) return false;
-    const isRej = rejectedMap.has(kw.toLowerCase());
-    const plats = r.platforms || {};
-    if (state.ktFilter === "passing") return !isRej;
-    if (state.ktFilter === "rejected") return isRej;
-    if (state.ktFilter === "tiktok") return !!(plats.tiktok && plats.tiktok.passing);
-    if (state.ktFilter === "google") return !!(plats.google && plats.google.passing);
-    return true;
-  });
+  const d = state.data || {};
+  const seed = state.seedData || d.keyword_seed_7d || null;
+  const seedRuns = d.keyword_seed_runs || [];
+  const seedCats = d.keyword_seed_categories || [];
+  const activeSeedRunId = state.seedRunId || (seedRuns[0] ? seedRuns[0].id : "");
+  const seedItems = (seed && seed.items) || {};
+  const gSeeds = seedItems.google || [];
+  const tSeeds = seedItems.tiktok || [];
 
-  const platSummary = ["google", "tiktok"].map(p => {
-    const list = byPlat[p] || [];
-    const badges = list.length
-      ? list.map(k => `<span class="badge" style="background:var(--green-soft);color:var(--green);margin-right:4px">${escapeHtml(k)}</span>`).join("")
-      : `<span class="meta">No passing keywords on ${escapeHtml(p)}</span>`;
-    return `<div style="margin-bottom:6px"><strong style="text-transform:capitalize">${escapeHtml(p)} 7d:</strong> ${badges}</div>`;
-  }).join("");
+  const renderChips = (items, plat) => {
+    if (!items.length) return `<span class="meta">No ${escapeHtml(plat)} suggestions in this run.</span>`;
+    return items.map(it => {
+      const kw = String(it.keyword || "");
+      const meta = plat === "google"
+        ? (it.search_volume ? fmtNum(it.search_volume) : "")
+        : (it.video_views ? fmtNum(it.video_views) : "");
+      return `<button type="button" class="btn" data-pick-seed="${escapeHtml(kw)}" style="padding:4px 10px;font-size:12px;margin:0 6px 6px 0">${escapeHtml(kw)}${meta ? ` <span class="meta">${escapeHtml(meta)}</span>` : ""}</button>`;
+    }).join("");
+  };
 
-  const roundsHtml = rounds.map(rd => `
-    <div class="panel" style="margin-bottom:10px">
+  const seedSectionHtml = `
+    <section id="ktSeedSection" class="panel" style="margin-bottom:16px">
       <div class="panel-head">
-        <h2>Round ${rd.round} (${rd.candidates_count || 0} candidates)</h2>
-        <span class="meta">${(rd.survivors || []).length} survivors</span>
+        <h2>1. Seed Keyword</h2>
+        <span class="meta">Type a keyword or pick from trending suggestions</span>
       </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
+        <input type="text" id="ktSeedInput" placeholder="Enter seed keyword (e.g. Pham Hy Hieu, tạo video AI)..." value="${escapeHtml(state.ktSeedInput || "")}" style="flex:1;min-width:240px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+        <button type="button" class="btn primary" id="ktValidateBtn" ${state.ktTrendBusy ? "disabled" : ""}>${state.ktTrendBusy ? "Validating 2 rounds..." : "Validate 7d Trend"}</button>
+      </div>
+      ${state.ktTrendError ? `<div class="meta" style="color:var(--accent);margin-bottom:10px">${escapeHtml(state.ktTrendError)}</div>` : ""}
+      <div style="padding-top:10px;border-top:1px solid var(--border);margin-bottom:10px">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px">
+          <button type="button" class="btn primary" id="ktFetchSeedsBtn" ${state.ktSeedBusy ? "disabled" : ""}>${state.ktSeedBusy ? "Fetching..." : `Get Seed Suggestions (${state.ktSeedCategories.length ? state.ktSeedCategories.length : "All"})`}</button>
+          ${state.ktSeedCategories.length ? `<button type="button" class="btn" id="ktClearCatsBtn" style="font-size:12px">Clear</button>` : ""}
+          ${seedRuns.length ? `<select id="ktSeedRunSelect" style="margin-left:auto;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+            ${seedRuns.map(r => `<option value="${escapeHtml(r.id)}" ${activeSeedRunId === r.id ? "selected" : ""}>${escapeHtml(r.id)} (${r.google_count}G/${r.tiktok_count}T)</option>`).join("")}
+          </select>` : ""}
+        </div>
+        <div id="ktSeedPresetChips" style="display:flex;flex-wrap:wrap;gap:5px">
+          ${seedCats.map(c => {
+            const active = state.ktSeedCategories.includes(c);
+            return `<button type="button" class="btn ${active ? "primary" : ""}" data-toggle-cat="${escapeHtml(c)}" aria-pressed="${active}" style="padding:3px 9px;font-size:11px">${escapeHtml(c)}</button>`;
+          }).join("")}
+        </div>
+      </div>
+      ${state.ktSeedError ? `<div class="meta" style="color:var(--accent);margin-bottom:10px">${escapeHtml(state.ktSeedError)}</div>` : ""}
       <div style="font-size:12px;line-height:1.6">
-        ${(rd.carried_survivors || []).length ? `<div><strong>Carried survivors:</strong> ${(rd.carried_survivors || []).map(k => `<code>${escapeHtml(k)}</code>`).join(", ")}</div>` : ""}
-        <div><strong>Tried (${(rd.new_candidates || []).length}):</strong> ${(rd.new_candidates || []).map(k => `<code>${escapeHtml(k)}</code>`).join(", ")}</div>
-        <div><strong>Round ${rd.round} survivors:</strong> ${(rd.survivors || []).map(k => `<code>${escapeHtml(k)}</code>`).join(", ")}</div>
+        <div style="margin-bottom:6px"><strong>Google Trends (${gSeeds.length}):</strong><div style="margin-top:4px">${renderChips(gSeeds, "google")}</div></div>
+        <div><strong>TikTok Hashtags (${tSeeds.length}):</strong><div style="margin-top:4px">${renderChips(tSeeds, "tiktok")}</div></div>
       </div>
-    </div>
-  `).join("");
-
-  const filterBtns = [
-    ["all", `All (${allRows.length})`],
-    ["passing", `Passing (${allRows.length - rejectedMap.size})`],
-    ["rejected", `Rejected (${rejectedMap.size})`],
-    ["tiktok", "TikTok Passing"],
-    ["google", "Google Passing"],
-  ].map(([fid, lbl]) => `
-    <button type="button" class="btn ${state.ktFilter === fid ? "primary" : ""}" data-kt-filter="${fid}">${escapeHtml(lbl)}</button>
-  `).join("");
-
-  const rowsHtml = filtered.map(r => {
-    const kw = String(r.keyword || "");
-    const rej = rejectedMap.get(kw.toLowerCase());
-    const plats = r.platforms || {};
-    const gg = plats.google;
-    const tt = plats.tiktok;
-    const ggCell = gg
-      ? `<strong>${Number(gg.trend_score || 0).toFixed(2)}</strong> · ${escapeHtml(gg.status || "")}<br><span class="meta">recent ${Number(gg.recent_mean || 0).toFixed(1)} · mom ${Number(gg.momentum || 0).toFixed(2)}</span>`
-      : `<span class="meta">—</span>`;
-    const ttCell = tt
-      ? `<strong>${Number(tt.trend_score || 0).toFixed(2)}</strong> · ${escapeHtml(tt.status || "")}<br><span class="meta">${tt.videos_7d || 0} vids · med ${fmtNum(tt.median_views || 0)} · max ${fmtNum(tt.max_views || 0)}</span>`
-      : `<span class="meta">—</span>`;
-    const verdict = rej
-      ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent)">rejected: ${escapeHtml(rej)}</span>`
-      : `<span class="badge" style="background:var(--green-soft);color:var(--green)">passing</span>`;
-    return `
-      <tr>
-        <td><strong>${escapeHtml(kw)}</strong></td>
-        <td>R${r.round || 1}</td>
-        <td>${verdict}</td>
-        <td>${escapeHtml(r.best_platform || "—")}</td>
-        <td>${ggCell}</td>
-        <td>${ttCell}</td>
-      </tr>
-    `;
-  }).join("");
-
-  box.innerHTML = `
-    <div class="panel" style="margin-bottom:14px">
-      <div class="panel-head"><h2>Trendy Winners by Platform</h2><span class="meta">run_id: ${escapeHtml(kt.run_id || "—")}</span></div>
-      <div style="font-size:13px">${platSummary}</div>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:14px">
-      ${roundsHtml}
-    </div>
-    <div class="explorer-bar" style="margin-bottom:10px">
-      <div class="filters">
-        <input type="text" id="ktSearchInput" placeholder="Filter evaluated keywords..." value="${escapeHtml(state.ktSearch || "")}">
-        ${filterBtns}
-      </div>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>Keyword</th><th>Round</th><th>Verdict</th><th>Best Platform</th><th>Google 7d</th><th>TikTok 7d</th></tr>
-        </thead>
-        <tbody>${rowsHtml || `<tr><td colspan="6" class="meta">No matching keywords.</td></tr>`}</tbody>
-      </table>
-    </div>
+    </section>
   `;
+
+  let trendSectionBody = `<div class="empty">No keyword_trend_7d run data found yet. Enter a seed keyword above and click Validate 7d Trend.</div>`;
+  if (kt) {
+    const byPlat = kt.trendy_by_platform || {};
+    const rounds = kt.rounds_detail || [];
+    const rejectedMap = new Map((kt.rejected || []).map(r => [String(r.keyword || "").toLowerCase(), r.reason || "rejected"]));
+    const allRows = kt.evaluated || [];
+    const q = (state.ktSearch || "").trim().toLowerCase();
+    const filtered = allRows.filter(r => {
+      const kw = String(r.keyword || "");
+      if (q && !kw.toLowerCase().includes(q)) return false;
+      const isRej = rejectedMap.has(kw.toLowerCase());
+      const plats = r.platforms || {};
+      if (state.ktFilter === "passing") return !isRej;
+      if (state.ktFilter === "rejected") return isRej;
+      if (state.ktFilter === "tiktok") return !!(plats.tiktok && plats.tiktok.passing);
+      if (state.ktFilter === "google") return !!(plats.google && plats.google.passing);
+      return true;
+    });
+
+    const platSummary = ["google", "tiktok"].map(p => {
+      const list = byPlat[p] || [];
+      const badges = list.length
+        ? list.map(k => `<span class="badge" style="background:var(--green-soft);color:var(--green);margin-right:4px">${escapeHtml(k)}</span>`).join("")
+        : `<span class="meta">No passing keywords on ${escapeHtml(p)}</span>`;
+      return `<div style="margin-bottom:6px"><strong style="text-transform:capitalize">${escapeHtml(p)} 7d:</strong> ${badges}</div>`;
+    }).join("");
+
+    const roundsHtml = rounds.map(rd => `
+      <div class="panel" style="margin-bottom:10px">
+        <div class="panel-head">
+          <h2>Round ${rd.round} (${rd.candidates_count || 0} candidates)</h2>
+          <span class="meta">${(rd.survivors || []).length} survivors</span>
+        </div>
+        <div style="font-size:12px;line-height:1.6">
+          ${(rd.carried_survivors || []).length ? `<div><strong>Carried survivors:</strong> ${(rd.carried_survivors || []).map(k => `<code>${escapeHtml(k)}</code>`).join(", ")}</div>` : ""}
+          <div><strong>Tried (${(rd.new_candidates || []).length}):</strong> ${(rd.new_candidates || []).map(k => `<code>${escapeHtml(k)}</code>`).join(", ")}</div>
+          <div><strong>Round ${rd.round} survivors:</strong> ${(rd.survivors || []).map(k => `<code>${escapeHtml(k)}</code>`).join(", ")}</div>
+        </div>
+      </div>
+    `).join("");
+
+    const filterBtns = [
+      ["all", `All (${allRows.length})`],
+      ["passing", `Passing (${allRows.length - rejectedMap.size})`],
+      ["rejected", `Rejected (${rejectedMap.size})`],
+      ["tiktok", "TikTok Passing"],
+      ["google", "Google Passing"],
+    ].map(([fid, lbl]) => `
+      <button type="button" class="btn ${state.ktFilter === fid ? "primary" : ""}" data-kt-filter="${fid}">${escapeHtml(lbl)}</button>
+    `).join("");
+
+    const rowsHtml = filtered.map(r => {
+      const kw = String(r.keyword || "");
+      const rej = rejectedMap.get(kw.toLowerCase());
+      const plats = r.platforms || {};
+      const gg = plats.google;
+      const tt = plats.tiktok;
+      const ggCell = gg
+        ? `<strong>${Number(gg.trend_score || 0).toFixed(2)}</strong> · ${escapeHtml(gg.status || "")}<br><span class="meta">recent ${Number(gg.recent_mean || 0).toFixed(1)} · mom ${Number(gg.momentum || 0).toFixed(2)}</span>`
+        : `<span class="meta">—</span>`;
+      const ttCell = tt
+        ? `<strong>${Number(tt.trend_score || 0).toFixed(2)}</strong> · ${escapeHtml(tt.status || "")}<br><span class="meta">${tt.videos_7d || 0} vids · med ${fmtNum(tt.median_views || 0)} · max ${fmtNum(tt.max_views || 0)}</span>`
+        : `<span class="meta">—</span>`;
+      const verdict = rej
+        ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent)">rejected: ${escapeHtml(rej)}</span>`
+        : `<span class="badge" style="background:var(--green-soft);color:var(--green)">passing</span>`;
+      return `
+        <tr>
+          <td><strong>${escapeHtml(kw)}</strong></td>
+          <td>R${r.round || 1}</td>
+          <td>${verdict}</td>
+          <td>${escapeHtml(r.best_platform || "—")}</td>
+          <td>${ggCell}</td>
+          <td>${ttCell}</td>
+        </tr>
+      `;
+    }).join("");
+
+    trendSectionBody = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-head"><h2>Trendy Winners by Platform</h2><span class="meta">seed: ${escapeHtml(kt.seed_keyword || "—")} · run_id: ${escapeHtml(kt.run_id || "—")}</span></div>
+        <div style="font-size:13px">${platSummary}</div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:14px">
+        ${roundsHtml}
+      </div>
+      <div class="explorer-bar" style="margin-bottom:10px">
+        <div class="filters">
+          <input type="text" id="ktSearchInput" placeholder="Filter evaluated keywords..." value="${escapeHtml(state.ktSearch || "")}">
+          ${filterBtns}
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Keyword</th><th>Round</th><th>Verdict</th><th>Best Platform</th><th>Google 7d</th><th>TikTok 7d</th></tr>
+          </thead>
+          <tbody>${rowsHtml || `<tr><td colspan="6" class="meta">No matching keywords.</td></tr>`}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  const trendSectionHtml = `
+    <section id="ktTrendSection">
+      <div class="panel-head" style="margin:6px 0 10px">
+        <h2>2. Keyword Trend (2-Round Validation)</h2>
+        <span class="meta">${kt ? `${escapeHtml(kt.geo || "VN")} · ${escapeHtml(kt.timeframe || "7d")} · ${escapeHtml(kt.rounds_run || 0)} rounds` : "No run yet"}</span>
+      </div>
+      ${trendSectionBody}
+    </section>
+  `;
+
+  box.innerHTML = seedSectionHtml + trendSectionHtml;
+
+  const seedInputEl = document.getElementById("ktSeedInput");
+  if (seedInputEl) {
+    seedInputEl.addEventListener("input", e => { state.ktSeedInput = e.target.value; });
+    seedInputEl.addEventListener("keydown", e => {
+      if (e.key === "Enter") document.getElementById("ktValidateBtn")?.click();
+    });
+  }
+  box.querySelectorAll("[data-toggle-cat]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const cat = btn.dataset.toggleCat;
+      const idx = state.ktSeedCategories.indexOf(cat);
+      if (idx >= 0) state.ktSeedCategories.splice(idx, 1);
+      else state.ktSeedCategories.push(cat);
+      renderKeywordTrendView(kt);
+    });
+  });
+  const clearCatsBtn = document.getElementById("ktClearCatsBtn");
+  if (clearCatsBtn) {
+    clearCatsBtn.addEventListener("click", () => {
+      state.ktSeedCategories = [];
+      renderKeywordTrendView(kt);
+    });
+  }
+  const seedRunEl = document.getElementById("ktSeedRunSelect");
+  if (seedRunEl) {
+    seedRunEl.addEventListener("change", async e => {
+      const id = e.target.value;
+      state.seedRunId = id;
+      try {
+        const resp = await fetch(`/api/keyword-seed-run?id=${encodeURIComponent(id)}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        state.seedData = await resp.json();
+        state.ktSeedError = "";
+      } catch (err) {
+        state.ktSeedError = "Failed to load seed run: " + err.message;
+      }
+      renderKeywordTrendView(kt);
+    });
+  }
+  box.querySelectorAll("[data-pick-seed]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.ktSeedInput = btn.dataset.pickSeed;
+      renderKeywordTrendView(kt);
+    });
+  });
+  const fetchSeedsBtn = document.getElementById("ktFetchSeedsBtn");
+  if (fetchSeedsBtn) {
+    fetchSeedsBtn.addEventListener("click", async () => {
+      state.ktSeedBusy = true;
+      state.ktSeedError = "";
+      renderKeywordTrendView(kt);
+      try {
+        const resp = await fetch("/api/keyword-seed", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ categories: state.ktSeedCategories, geo: "VN" }),
+        });
+        const payload = await resp.json();
+        if (!resp.ok || !payload.ok) {
+          throw new Error(payload.error || (payload.errors || []).join("; ") || `HTTP ${resp.status}`);
+        }
+        state.seedData = payload;
+        state.seedRunId = payload.run_id || null;
+        await loadData(state.runId, state.trendRunId);
+      } catch (err) {
+        state.ktSeedError = "Seed fetch failed: " + err.message;
+      } finally {
+        state.ktSeedBusy = false;
+        renderKeywordTrendView(state.data ? state.data.keyword_trend_7d : kt);
+      }
+    });
+  }
+  const validateBtn = document.getElementById("ktValidateBtn");
+  if (validateBtn) {
+    validateBtn.addEventListener("click", async () => {
+      const kw = (state.ktSeedInput || "").trim();
+      if (!kw) {
+        state.ktTrendError = "Enter or pick a seed keyword first.";
+        renderKeywordTrendView(kt);
+        return;
+      }
+      state.ktTrendBusy = true;
+      state.ktTrendError = "";
+      renderKeywordTrendView(kt);
+      try {
+        const resp = await fetch("/api/keyword-trend", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keyword: kw, geo: "VN" }),
+        });
+        const payload = await resp.json();
+        if (!resp.ok || !payload.ok) {
+          throw new Error(payload.error || (payload.errors || []).join("; ") || `HTTP ${resp.status}`);
+        }
+        state.trendRunId = payload.run_id || null;
+        await loadData(state.runId, state.trendRunId);
+      } catch (err) {
+        state.ktTrendError = "Validation failed: " + err.message;
+      } finally {
+        state.ktTrendBusy = false;
+        renderKeywordTrendView(state.data ? state.data.keyword_trend_7d : kt);
+      }
+    });
+  }
 
   box.querySelectorAll("[data-kt-filter]").forEach(btn => {
     btn.addEventListener("click", () => {

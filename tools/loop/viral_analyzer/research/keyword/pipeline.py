@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from loop.errors import ErrorAggregator
 from loop.viral_analyzer import hashtag_research, profiling, runtime
-from loop.viral_analyzer.collect import normalize
+from loop.viral_analyzer.collect import enrichment, normalize, urls
 from loop.viral_analyzer.research.keyword import collect, config
 from loop.viral_analyzer.research.keyword.campaign.generate import (
     build_prompt,
@@ -33,6 +35,7 @@ _parse_compact_count = normalize.parse_compact_count
 _enrich_creator_followers = collect._enrich_creator_followers
 _dedup_queries = config.dedup_queries
 expand_keyword = collect.expand_keyword
+filter_videos_by_relevance = collect.filter_videos_by_relevance
 _glasser_run_json = collect._glasser_run_json
 _normalize_youtube = normalize.normalize_search_youtube
 _normalize_serper_videos = normalize.normalize_search_serper
@@ -317,6 +320,39 @@ def run_viral_video_search(
 
     all_videos.sort(key=lambda x: x.get("views", 0), reverse=True)
 
+    if opts.get("resolve_redirects", True) and all_videos:
+        with profiling.span("keyword", "resolve_redirects"):
+            all_videos = urls.resolve_video_redirects(all_videos, drop_unresolved=False)
+
+    dropped_videos: List[Dict[str, Any]] = []
+    if opts.get("filter_relevance", True) and all_videos:
+        with profiling.span("keyword", "relevance_filter"):
+            all_videos, dropped_videos = filter_videos_by_relevance(
+                keyword,
+                all_videos,
+                log=_log,
+            )
+
+    if opts.get("enrich", True) and all_videos:
+        stages = tuple(
+            opts.get("enrich_stages")
+            or (enrichment.ALL_ENRICH_STAGES if opts.get("enrich_paid") else enrichment.FREE_ENRICH_STAGES)
+        )
+        with profiling.span("keyword", "enrich"):
+            try:
+                enrichment.enrich_items(
+                    all_videos,
+                    stages=stages,
+                    cache_dir=cache_dir,
+                    max_workers=eng_ctx.max_workers,
+                )
+            except Exception as exc:
+                _log(f"Bỏ qua làm giàu dữ liệu video ({exc}).")
+        for v in all_videos:
+            v["first_post_date"] = _first_post_date(v)
+
+    all_videos.sort(key=lambda x: (_post_year(x), x.get("views", 0)), reverse=True)
+
     errors = [e.to_dict() for e in agg.all_errors()]
     notice = None if all_videos else f"Không tìm thấy video nào cho từ khoá '{keyword}'."
 
@@ -325,11 +361,60 @@ def run_viral_video_search(
         **({"platform_queries": {p: [q["text"] for q in qs] for p, qs in norm_platform_queries.items()}} if platform_queries is not None else {}),
         "hashtags": top_hashtags,
         "reels": all_videos,
+        "dropped_count": len(dropped_videos),
+        "dropped_reels": dropped_videos,
         "source_breakdown": source_breakdown,
         "error": errors[0]["message"] if (errors and not all_videos) else None,
         "notice": notice,
         "errors": errors,
     }
+
+
+_VI_MONTH_RE = re.compile(r"^(\d{1,2})\s+thg\s+(\d{1,2}),?\s+(\d{4})$", re.IGNORECASE)
+_REL_DATE_RE = re.compile(
+    r"(\d+)\s+(giây|phút|giờ|ngày|tuần|tháng|năm|second|minute|hour|day|week|month|year)s?\s+(?:trước|ago)",
+    re.IGNORECASE,
+)
+_UNIT_DAYS = {
+    "giây": 0, "second": 0,
+    "phút": 0, "minute": 0,
+    "giờ": 0, "hour": 0,
+    "ngày": 1, "day": 1,
+    "tuần": 7, "week": 7,
+    "tháng": 30, "month": 30,
+    "năm": 365, "year": 365,
+}
+
+
+def _first_post_date(item: Dict[str, Any], now: Optional[datetime] = None) -> str:
+    """Normalize a video's first post date to YYYY-MM-DD (or '' if unparseable)."""
+    ref = now or datetime.now(timezone.utc)
+    for raw in (item.get("first_post_date"), item.get("creation_time"), item.get("timestamp"), item.get("published_time")):
+        if raw in (None, ""):
+            continue
+        if isinstance(raw, (int, float)) and raw > 1_000_000_000:
+            return datetime.fromtimestamp(float(raw), tz=timezone.utc).strftime("%Y-%m-%d")
+        s = str(raw).strip()
+        if s.isdigit() and int(s) > 1_000_000_000:
+            return datetime.fromtimestamp(int(s), tz=timezone.utc).strftime("%Y-%m-%d")
+        if len(s) >= 10 and s[4:5] == "-" and s[7:8] == "-":
+            return s[:10]
+        m = _VI_MONTH_RE.match(s)
+        if m:
+            d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            if 1 <= mo <= 12 and 1 <= d <= 31:
+                return f"{y:04d}-{mo:02d}-{d:02d}"
+        m = _REL_DATE_RE.search(s)
+        if m:
+            days = int(m.group(1)) * _UNIT_DAYS.get(m.group(2).lower(), 0)
+            return (ref - timedelta(days=days)).strftime("%Y-%m-%d")
+    return ""
+
+
+def _post_year(item: Dict[str, Any]) -> int:
+    """Extract 4-digit post year from normalized first_post_date (0 if missing)."""
+    d = str(item.get("first_post_date") or "")
+    return int(d[:4]) if len(d) >= 4 and d[:4].isdigit() else 0
 
 
 def _run_search_cli(args) -> Tuple[Dict[str, Any], Any]:
@@ -342,6 +427,8 @@ def _run_search_cli(args) -> Tuple[Dict[str, Any], Any]:
             "agent": args.agent,
             "model": args.model,
             "include_pages": args.include_pages,
+            "filter_relevance": args.filter_relevance,
+            "enrich_paid": args.enrich_paid,
         },
         log=lambda msg: print(msg, flush=True),
     )
@@ -364,6 +451,8 @@ def register_search_subparser(commands):
     search.add_argument("--agent", help="Optional ACP agent ID for keyword expansion")
     search.add_argument("--model", help="Optional ACP model ID")
     search.add_argument("--no-pages", action="store_false", dest="include_pages", default=True, help="Skip Google/Facebook page search")
+    search.add_argument("--no-relevance-filter", action="store_false", dest="filter_relevance", default=True, help="Skip Gemini Decisions video relevance filtering")
+    search.add_argument("--enrich-paid", action="store_true", default=False, help="Include paid Glasser profile/metrics enrichment stages")
     search.add_argument("--output", help="Optional JSON output path")
     search.set_defaults(command="search", command_func=_run_search_cli)
     return search

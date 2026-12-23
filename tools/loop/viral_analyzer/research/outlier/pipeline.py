@@ -414,57 +414,7 @@ def _search_topic_videos(
     return raw_videos
 
 
-def _resolve_video_redirects(raw_videos: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Resolve short/redirect video and author URLs in parallel and drop unresolved redirects."""
-    redirect_urls = {
-        u
-        for v in raw_videos
-        for u in (
-            str(v.get("author_url") or "").strip(),
-            str(v.get("url") or v.get("reel_url") or "").strip(),
-        )
-        if u and is_short_redirect_url(u)
-    }
-    resolved_map: Dict[str, str] = {}
-    if redirect_urls:
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            for raw_u, res in zip(redirect_urls, pool.map(resolve_short_url, redirect_urls)):
-                resolved_map[raw_u] = res
-
-    cleaned: List[Dict[str, Any]] = []
-    for v in raw_videos:
-        v_copy = dict(v)
-        raw_vurl = str(v_copy.get("url") or v_copy.get("reel_url") or "").strip()
-        if raw_vurl in resolved_map:
-            res_vurl = resolved_map[raw_vurl]
-            if not res_vurl or is_short_redirect_url(res_vurl):
-                continue
-            v_copy["url"] = res_vurl
-            v_copy["reel_url"] = res_vurl
-            res_plat = detect_platform(res_vurl)
-            if res_plat and res_plat != "web":
-                v_copy["platform"] = res_plat
-
-        raw_aurl = str(v_copy.get("author_url") or "").strip()
-        if raw_aurl in resolved_map:
-            res_raw = resolved_map[raw_aurl]
-            if not res_raw or is_short_redirect_url(res_raw):
-                v_copy["author_url"] = ""
-                if str(v_copy.get("author_handle") or "").lower() == "goto":
-                    v_copy["author_handle"] = ""
-            else:
-                res_handle, res_aurl = social_handle(res_raw)
-                target_aurl = res_aurl or res_raw
-                v_copy["author_url"] = target_aurl
-                if not v_copy.get("author_handle") or str(v_copy.get("author_handle")).lower() == "goto":
-                    v_copy["author_handle"] = res_handle
-                res_plat = detect_platform(target_aurl)
-                if res_plat and res_plat != "web":
-                    v_copy["platform"] = res_plat
-        elif is_short_redirect_url(raw_aurl):
-            continue
-        cleaned.append(v_copy)
-    return cleaned
+from loop.viral_analyzer.collect.urls import resolve_video_redirects as _resolve_video_redirects
 
 
 def _group_and_select_creators(

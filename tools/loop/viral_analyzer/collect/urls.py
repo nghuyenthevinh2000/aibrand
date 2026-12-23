@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import re
 import socket
-from typing import Optional
+from typing import Any, Dict, List, Optional, Sequence
 import urllib.error
 from urllib.parse import parse_qs, urljoin, urlparse
 import urllib.request
@@ -53,8 +54,7 @@ def is_short_redirect_url(url: str) -> bool:
 
 def _ipv4_first_create_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
     host, port = address
-    infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
-    infos.sort(key=lambda item: 0 if item[0] == socket.AF_INET else 1)
+    infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
     last_err: Optional[Exception] = None
     for af, socktype, proto, _canon, sa in infos:
         sock = None
@@ -95,6 +95,11 @@ class _IPv4FirstHTTPHandler(urllib.request.HTTPHandler):
 class _IPv4FirstHTTPSHandler(urllib.request.HTTPSHandler):
     def https_open(self, req):
         return self.do_open(_IPv4FirstHTTPSConnection, req)
+
+
+def install_ipv4_opener() -> None:
+    """Install a process-wide urllib opener that uses IPv4 only (avoids IPv6 stalls)."""
+    urllib.request.install_opener(urllib.request.build_opener(_IPv4FirstHTTPHandler, _IPv4FirstHTTPSHandler))
 
 
 def _unwrap_redirect_target(current: str, candidate: str) -> str:
@@ -161,11 +166,76 @@ def resolve_short_url(url: str, timeout: float = 8.0) -> str:
     return current
 
 
+def resolve_video_redirects(
+    raw_videos: Sequence[Dict[str, Any]],
+    *,
+    drop_unresolved: bool = True,
+    max_workers: int = 8,
+) -> List[Dict[str, Any]]:
+    """Resolve short/redirect video and author URLs (incl. `google.com/goto` / `@goto`) in parallel."""
+    from loop.viral_analyzer.collect.platforms import detect_platform, social_handle
+
+    redirect_urls = list({
+        u
+        for v in raw_videos
+        for u in (
+            str(v.get("author_url") or "").strip(),
+            str(v.get("url") or v.get("reel_url") or "").strip(),
+        )
+        if u and is_short_redirect_url(u)
+    })
+    resolved_map: Dict[str, str] = {}
+    if redirect_urls:
+        with ThreadPoolExecutor(max_workers=max(1, min(max_workers, len(redirect_urls)))) as pool:
+            for raw_u, res in zip(redirect_urls, pool.map(resolve_short_url, redirect_urls)):
+                resolved_map[raw_u] = res
+
+    cleaned: List[Dict[str, Any]] = []
+    for v in raw_videos:
+        v_copy = dict(v)
+        raw_vurl = str(v_copy.get("url") or v_copy.get("reel_url") or "").strip()
+        if raw_vurl in resolved_map:
+            res_vurl = resolved_map[raw_vurl]
+            if not res_vurl or is_short_redirect_url(res_vurl):
+                if drop_unresolved:
+                    continue
+            else:
+                v_copy["url"] = res_vurl
+                v_copy["reel_url"] = res_vurl
+                res_plat = detect_platform(res_vurl)
+                if res_plat and res_plat != "web":
+                    v_copy["platform"] = res_plat
+
+        raw_aurl = str(v_copy.get("author_url") or "").strip()
+        if raw_aurl in resolved_map:
+            res_raw = resolved_map[raw_aurl]
+            if not res_raw or is_short_redirect_url(res_raw):
+                if drop_unresolved:
+                    v_copy["author_url"] = ""
+                    if str(v_copy.get("author_handle") or "").lower() == "goto":
+                        v_copy["author_handle"] = ""
+            else:
+                res_handle, res_aurl = social_handle(res_raw)
+                target_aurl = res_aurl or res_raw
+                v_copy["author_url"] = target_aurl
+                if not v_copy.get("author_handle") or str(v_copy.get("author_handle")).lower() == "goto":
+                    v_copy["author_handle"] = res_handle
+                res_plat = detect_platform(target_aurl)
+                if res_plat and res_plat != "web":
+                    v_copy["platform"] = res_plat
+        elif is_short_redirect_url(raw_aurl) and drop_unresolved:
+            continue
+        cleaned.append(v_copy)
+    return cleaned
+
+
 __all__ = [
     "FACEBOOK_SHORT_MARKERS",
     "GOOGLE_SHORT_MARKERS",
     "INSTAGRAM_SHORT_MARKERS",
     "SHORT_REDIRECT_MARKERS",
+    "install_ipv4_opener",
+    "resolve_video_redirects",
     "TIKTOK_SHORT_MARKERS",
     "is_short_redirect_url",
     "resolve_short_url",

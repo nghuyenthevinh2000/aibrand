@@ -619,6 +619,7 @@
     <div id="explorerList"></div>
   </section>
   <section id="keywordTrendView" style="display:none"></section>
+  <section id="keywordContentView" style="display:none"></section>
 </div>
 </div>
 
@@ -639,7 +640,7 @@ const I18N = {
     sortRatio: "Sort: Outlier Ratio", sortViews: "Sort: Views",
     sortShares: "Sort: Shares", sortWave: "Sort: Wave Score", sortDate: "Sort: Newest",
     onlyOutliers: "Outliers ≥3x", aiOnly: "AI-relevant only",
-    tabOutlier: "Outlier Topics", tabCeleb: "Celebrity Live", tabInflow: "Inflow Reels", tabProfile: "Profile Deep-Dive", tabKeywordTrend: "Keyword Trend 7d",
+    tabOutlier: "Outlier Topics", tabCeleb: "Celebrity Live", tabInflow: "Inflow Reels", tabProfile: "Profile Deep-Dive", tabKeywordTrend: "Keyword Trend 7d", tabKeywordContent: "Keyword → Content",
     scatterBreakout: "Breakout Map (Followers vs Views)", scatterRecency: "Recency (Age Hours) vs Views",
     legMega: "Mega outlier (≥50x)", legOut: "Outlier (≥3x)", legBase: "Baseline (<3x)", legSize: "Size = Shares",
     distPool: "Pool & Format Breakdown", distCeleb: "Appearances by Celebrity",
@@ -665,7 +666,7 @@ const I18N = {
     sortRatio: "Sắp xếp: Tỷ lệ nổi bật", sortViews: "Sắp xếp: Lượt xem",
     sortShares: "Sắp xếp: Lượt chia sẻ", sortWave: "Sắp xếp: Điểm xu hướng", sortDate: "Sắp xếp: Mới nhất",
     onlyOutliers: "Nổi bật ≥3x", aiOnly: "Chỉ liên quan AI",
-    tabOutlier: "Chủ đề nổi bật", tabCeleb: "Người nổi tiếng", tabInflow: "Reels đề xuất", tabProfile: "Phân tích hồ sơ", tabKeywordTrend: "Xu hướng từ khóa 7d",
+    tabOutlier: "Chủ đề nổi bật", tabCeleb: "Người nổi tiếng", tabInflow: "Reels đề xuất", tabProfile: "Phân tích hồ sơ", tabKeywordTrend: "Xu hướng từ khóa 7d", tabKeywordContent: "Từ khóa → Nội dung",
     scatterBreakout: "Bản đồ bứt phá (Followers vs Lượt xem)", scatterRecency: "Độ mới (giờ) vs Lượt xem",
     legMega: "Siêu nổi bật (≥50x)", legOut: "Nổi bật (≥3x)", legBase: "Nền tảng (<3x)", legSize: "Cỡ = Chia sẻ",
     distPool: "Phân bố Pool & Định dạng", distCeleb: "Xuất hiện theo người nổi tiếng",
@@ -691,6 +692,9 @@ const state = {
   selectedIds: new Set(),
   runId: null,
   trendRunId: null,
+  contentRunId: null,
+  kcPlatform: "all",
+  kcSearch: "",
   seedRunId: null,
   seedData: null,
   ktSeedInput: "",
@@ -962,6 +966,7 @@ function renderTabs() {
   const defs = [
     { id: "outlier_topic", label: t("tabOutlier"), count: d.outlier_topic ? (d.outlier_topic.posts || []).length : 0, has: !!d.outlier_topic },
     { id: "keyword_trend_7d", label: t("tabKeywordTrend"), count: d.keyword_trend_7d ? (d.keyword_trend_7d.evaluated || []).length : 0, has: !!(d.keyword_trend_7d || (d.keyword_trend_runs || []).length || d.keyword_seed_7d || (d.keyword_seed_runs || []).length || (d.keyword_seed_categories || []).length) },
+    { id: "keyword_content", label: t("tabKeywordContent"), count: d.keyword_content ? (d.keyword_content.reels || []).length : 0, has: !!(d.keyword_content || (d.keyword_content_runs || []).length) },
   ];
   if (!state.tab || !defs.find(x => x.id === state.tab && x.has)) {
     const first = defs.find(x => x.has) || defs[0];
@@ -994,6 +999,13 @@ function renderTabs() {
     runSel.innerHTML = d.keyword_trend_runs.map(r => `
       <option value="${escapeHtml(r.id)}" ${r.id === d.selected_trend_run_id ? "selected" : ""}>
         ${escapeHtml(r.seed_keyword || r.id)} · ${escapeHtml(r.geo || "VN")} · ${escapeHtml(r.timeframe || "7d")} (${r.evaluated_count}/${r.rejected_count})
+      </option>
+    `).join("");
+  } else if (state.tab === "keyword_content" && (d.keyword_content_runs || []).length > 0) {
+    runSel.style.display = "inline-block";
+    runSel.innerHTML = d.keyword_content_runs.map(r => `
+      <option value="${escapeHtml(r.id)}" ${r.id === d.selected_content_run_id ? "selected" : ""}>
+        ${escapeHtml(r.keyword || r.id)} (${r.total} videos)
       </option>
     `).join("");
   } else {
@@ -1070,6 +1082,20 @@ function renderKpis(items) {
       { label: "Tried (Evaluated)", value: (kt.evaluated || []).length, hint: `${kt.rounds_run || 0} rounds · ${kt.llm_generated_count || 0} LLM` },
       { label: "Rejected", value: (kt.rejected || []).length, cls: (kt.rejected || []).length ? "accent" : "", hint: "dead or below threshold" },
       { label: "Total Time", value: tms.total_ms ? `${(tms.total_ms / 1000).toFixed(1)}s` : "—", hint: `expand ${((tms.expand_ms || 0) / 1000).toFixed(1)}s · trends ${((tms.trends_ms || 0) / 1000).toFixed(1)}s · ${sb.glasser_api || 0} API` },
+    ];
+  } else if (state.tab === "keyword_content" && d.keyword_content) {
+    const kc = d.keyword_content;
+    const reels = kc.reels || [];
+    const byPlat = {};
+    reels.forEach(r => { const p = (r.platform || "unknown").toLowerCase(); byPlat[p] = (byPlat[p] || 0) + 1; });
+    const queries = kc.queries || [];
+    const orig = queries.find(q => q && q.kind === "original");
+    const maxViews = reels.reduce((m, r) => Math.max(m, Number(r.views || 0)), 0);
+    cards = [
+      { label: "Keyword", value: orig ? orig.text : (d.selected_content_run_id || "—"), hint: `${queries.length} queries · ${(kc.hashtags || []).length} hashtags` },
+      { label: "Total Videos", value: fmtNum(reels.length), cls: "accent", hint: Object.entries(byPlat).map(([p, c]) => `${p}: ${c}`).join(" · ") },
+      { label: "Platforms", value: Object.keys(byPlat).length, hint: Object.keys(byPlat).join(", ") || "none" },
+      { label: "Top Views", value: fmtNum(maxViews), hint: "highest video views" },
     ];
   }
 
@@ -1882,25 +1908,149 @@ function renderKeywordTrendView(kt) {
   }
 }
 
+function renderKeywordContentView(kc) {
+  const box = document.getElementById("keywordContentView");
+  if (!kc) {
+    box.innerHTML = `<div class="panel"><div class="meta">No keyword search results found under <code>local/keyword-search/*/results.json</code>.</div></div>`;
+    return;
+  }
+  const reels = kc.reels || [];
+  const queries = kc.queries || [];
+  const hashtags = kc.hashtags || [];
+  const q = (state.kcSearch || "").trim().toLowerCase();
+
+  const order = ["tiktok", "youtube", "instagram", "facebook", "google"];
+  const grouped = new Map();
+  reels.forEach(r => {
+    const p = String(r.platform || "unknown").toLowerCase();
+    if (!grouped.has(p)) grouped.set(p, []);
+    grouped.get(p).push(r);
+  });
+  const platKeys = Array.from(grouped.keys()).sort((a, b) => {
+    const ia = order.indexOf(a), ib = order.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.localeCompare(b);
+  });
+
+  const activePlat = state.kcPlatform === "all" || grouped.has(state.kcPlatform) ? state.kcPlatform : "all";
+  const filterBtns = [
+    `<button type="button" class="btn ${activePlat === "all" ? "primary" : ""}" data-kc-plat="all">All (${reels.length})</button>`,
+    ...platKeys.map(p => `<button type="button" class="btn ${activePlat === p ? "primary" : ""}" data-kc-plat="${escapeHtml(p)}" style="text-transform:capitalize">${escapeHtml(p)} (${grouped.get(p).length})</button>`),
+  ].join("");
+
+  const pillsHtml = [
+    ...queries.map(it => `<span class="pill">${escapeHtml(it.kind || "query")}: <strong>${escapeHtml(it.text || "")}</strong></span>`),
+    ...hashtags.map(h => `<span class="pill">${escapeHtml(h.hashtag || "")} · <strong>${fmtNum(h.combined_views || 0)}</strong> views</span>`),
+  ].join("");
+
+  const postYear = r => {
+    const s = String(r.first_post_date || r.creation_time || "");
+    const y = Number(s.slice(0, 4));
+    return Number.isFinite(y) && y > 1900 ? y : 0;
+  };
+  const visiblePlats = activePlat === "all" ? platKeys : [activePlat];
+  const sectionsHtml = visiblePlats.map(p => {
+    const rows = (grouped.get(p) || []).filter(r => {
+      if (!q) return true;
+      return `${r.title || ""} ${r.author_handle || ""} ${r.author_name || ""} ${r.matched_query || ""} ${r.url || ""}`.toLowerCase().includes(q);
+    }).sort((a, b) => (postYear(b) - postYear(a)) || ((Number(b.views) || 0) - (Number(a.views) || 0)));
+    const rowsHtml = rows.map((r, i) => {
+      const rawPosted = String(r.first_post_date || r.creation_time || r.published_time || "").trim();
+      const posted = (/^\d{4}-\d{2}-\d{2}/.test(rawPosted) ? rawPosted.slice(0, 10) : rawPosted) || "—";
+      const followers = r.author_followers ? fmtNum(r.author_followers) : "—";
+      const rel = r.relevance_score != null ? `${r.relevance_score}` : "—";
+      return `
+      <tr>
+        <td>${i + 1}</td>
+        <td><strong>${escapeHtml((r.title || "(no title)").slice(0, 140))}</strong></td>
+        <td>${escapeHtml(r.author_handle ? `@${r.author_handle}` : (r.author_name || "—"))}</td>
+        <td>${followers}</td>
+        <td>${escapeHtml(posted)}</td>
+        <td>${rel}</td>
+        <td><span class="badge-pill">${escapeHtml(r.matched_query || "—")}</span></td>
+        <td>${r.views ? fmtNum(r.views) : "—"}</td>
+        <td>${r.likes ? fmtNum(r.likes) : "—"}</td>
+        <td>${r.comments ? fmtNum(r.comments) : "—"}</td>
+        <td>${r.shares ? fmtNum(r.shares) : "—"}</td>
+        <td>${r.url ? `<a href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${escapeHtml(t("open"))}</a>` : "—"}</td>
+      </tr>
+    `;
+    }).join("");
+    return `
+      <section class="panel" style="margin-bottom:16px">
+        <div class="panel-head">
+          <h2 style="text-transform:capitalize">${escapeHtml(p)}</h2>
+          <span class="meta">${rows.length} / ${(grouped.get(p) || []).length} videos</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>${escapeHtml(t("title"))}</th><th>${escapeHtml(t("creator"))}</th><th>${escapeHtml(t("followers"))}</th><th>First Post</th><th>Rel</th><th>Query</th><th>${escapeHtml(t("views"))}</th><th>Likes</th><th>Comments</th><th>${escapeHtml(t("shares"))}</th><th>${escapeHtml(t("link"))}</th></tr>
+            </thead>
+            <tbody>${rowsHtml || `<tr><td colspan="12" class="meta">${escapeHtml(t("noMatch"))}</td></tr>`}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }).join("");
+
+  box.innerHTML = `
+    <div class="panel" style="margin-bottom:14px">
+      <div class="panel-head">
+        <h2>Queries &amp; Hashtags</h2>
+        <span class="meta">${escapeHtml((state.data && state.data.sources && state.data.sources.keyword_content) || "")}</span>
+      </div>
+      <div class="pill-row">${pillsHtml || `<span class="meta">—</span>`}</div>
+    </div>
+    <div class="explorer-bar" style="margin-bottom:14px">
+      <div class="filters">
+        <input type="text" id="kcSearchInput" placeholder="Filter title, @handle, query..." value="${escapeHtml(state.kcSearch || "")}">
+        ${filterBtns}
+      </div>
+    </div>
+    ${sectionsHtml}
+  `;
+
+  box.querySelectorAll("[data-kc-plat]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.kcPlatform = btn.dataset.kcPlat;
+      renderKeywordContentView(kc);
+    });
+  });
+  const sEl = document.getElementById("kcSearchInput");
+  if (sEl) {
+    sEl.addEventListener("input", e => {
+      state.kcSearch = e.target.value;
+      renderKeywordContentView(kc);
+      const nextEl = document.getElementById("kcSearchInput");
+      if (nextEl) { nextEl.focus(); nextEl.setSelectionRange(nextEl.value.length, nextEl.value.length); }
+    });
+  }
+}
+
 function renderAll() {
   applyStaticI18n();
   renderStrategyBar();
   renderTabs();
   const isKeywordTrend = state.tab === "keyword_trend_7d";
+  const isKeywordContent = state.tab === "keyword_content";
   const explorerSec = document.querySelector(".explorer");
   const ktSec = document.getElementById("keywordTrendView");
-  if (isKeywordTrend) {
+  const kcSec = document.getElementById("keywordContentView");
+  if (isKeywordTrend || isKeywordContent) {
     document.getElementById("kpis").style.display = "";
     document.getElementById("chartsGrid").style.display = "none";
     document.getElementById("strategyBanner").style.display = "none";
     if (explorerSec) explorerSec.style.display = "none";
-    if (ktSec) ktSec.style.display = "";
+    if (ktSec) ktSec.style.display = isKeywordTrend ? "" : "none";
+    if (kcSec) kcSec.style.display = isKeywordContent ? "" : "none";
     renderKpis([]);
-    renderKeywordTrendView(state.data ? state.data.keyword_trend_7d : null);
+    if (isKeywordTrend) renderKeywordTrendView(state.data ? state.data.keyword_trend_7d : null);
+    else renderKeywordContentView(state.data ? state.data.keyword_content : null);
     return;
   }
   if (explorerSec) explorerSec.style.display = "";
   if (ktSec) ktSec.style.display = "none";
+  if (kcSec) kcSec.style.display = "none";
 
   const items = getActiveItems();
   const minimalOutlier = state.tab === "outlier_topic";
@@ -1922,10 +2072,11 @@ function renderAll() {
   updateCopyButton();
 }
 
-async function loadData(runId = null, trendRunId = null) {
+async function loadData(runId = null, trendRunId = null, contentRunId = null) {
   const params = new URLSearchParams();
   if (runId) params.set("run", runId);
   if (trendRunId) params.set("trend_run", trendRunId);
+  if (contentRunId) params.set("content_run", contentRunId);
   const qs = params.toString() ? `?${params.toString()}` : "";
   const resp = await fetch(`/api/research${qs}`);
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1946,16 +2097,18 @@ async function loadData(runId = null, trendRunId = null) {
 document.getElementById("runSelect").addEventListener("change", e => {
   if (state.tab === "keyword_trend_7d") {
     state.trendRunId = e.target.value;
+  } else if (state.tab === "keyword_content") {
+    state.contentRunId = e.target.value;
   } else {
     state.runId = e.target.value;
   }
-  loadData(state.runId, state.trendRunId).catch(err => {
+  loadData(state.runId, state.trendRunId, state.contentRunId).catch(err => {
     document.getElementById("statusLine").textContent = "Error: " + err.message;
   });
 });
 
 document.getElementById("refreshBtn").addEventListener("click", () => {
-  loadData(state.runId, state.trendRunId).catch(err => {
+  loadData(state.runId, state.trendRunId, state.contentRunId).catch(err => {
     document.getElementById("statusLine").textContent = "Error: " + err.message;
   });
 });

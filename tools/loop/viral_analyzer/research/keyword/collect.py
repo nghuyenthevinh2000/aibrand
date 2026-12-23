@@ -812,3 +812,95 @@ def search_platform(
         elif log:
             log(f"[{platform}] {err}")
     return videos, src
+
+
+_VIDEO_RELEVANCE_CRITERIA = [
+    "Completely irrelevant to `keyword` (spam, prank, kids content, unrelated product/skit/meme, or misleading hashtag stuffing).",
+    "Weakly or tangentially related to `keyword` (generic unrelated fashion/beauty/lifestyle or wrong niche with no clear tie to `keyword`).",
+    "Clearly related to `keyword` (same topic/niche/intent in title/caption or creator/channel identity).",
+    "Direct, unmistakable match to `keyword` in title/caption and/or creator/channel name.",
+]
+
+
+def filter_videos_by_relevance(
+    keyword: str,
+    videos: List[Dict[str, Any]],
+    *,
+    log: Optional[Callable[[str], None]] = None,
+    batch_size: int = 20,
+    min_score: float = 1.5,
+    timeout_sec: float = 90.0,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Score video relevance (0-3) via Gemini Decisions model and drop irrelevant items.
+
+    Returns (kept_videos, dropped_videos). Fails open per batch if API key is missing or call fails.
+    """
+    if not videos or not (keyword or "").strip():
+        return list(videos), []
+    _log = log or (lambda _msg: None)
+    api_key = decisions.load_gemini_api_key()
+    if not api_key:
+        _log("Bỏ qua lọc độ liên quan video (chưa cấu hình GEMINI_API_KEY).")
+        return list(videos), []
+
+    step = max(1, int(batch_size or 20))
+    batches = [videos[i : i + step] for i in range(0, len(videos), step)]
+
+    def _score_batch(batch: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        items = [
+            {
+                "id": str(idx),
+                "platform": str(v.get("platform") or ""),
+                "title": re.sub(r"\s+", " ", str(v.get("title") or "")).strip()[:240],
+                "creator": str(v.get("author_name") or v.get("author_handle") or "").strip()[:100],
+                "handle": str(v.get("author_handle") or "").strip()[:80],
+            }
+            for idx, v in enumerate(batch)
+        ]
+        questions = {
+            str(idx): {
+                "type": "score",
+                "instructions": (
+                    f"How relevant is video id `{idx}` (its title/caption and creator/handle) in `videos` "
+                    "to `keyword`? Judge strictly on actual content/creator meaning, ignoring stuffed hashtags."
+                ),
+                "criteria": _VIDEO_RELEVANCE_CRITERIA,
+            }
+            for idx in range(len(batch))
+        }
+        try:
+            answers = decisions.system_one(
+                {"keyword": keyword, "videos": items},
+                questions,
+                timeout=timeout_sec,
+                api_key=api_key,
+            )
+        except Exception as exc:
+            _log(f"Bỏ qua lọc độ liên quan batch ({exc}).")
+            return list(batch), []
+
+        kept: List[Dict[str, Any]] = []
+        dropped: List[Dict[str, Any]] = []
+        for idx, v in enumerate(batch):
+            ans = answers.get(str(idx))
+            if not isinstance(ans, dict) or ans.get("score") is None:
+                kept.append(v)
+                continue
+            raw_score = float(ans.get("score", 0.0))
+            v_copy = dict(v)
+            v_copy["relevance_score"] = max(0, min(100, round(raw_score / 3.0 * 100)))
+            if raw_score >= min_score:
+                kept.append(v_copy)
+            else:
+                dropped.append(v_copy)
+        return kept, dropped
+
+    kept_all: List[Dict[str, Any]] = []
+    dropped_all: List[Dict[str, Any]] = []
+    workers = min(5, len(batches))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for kept_b, dropped_b in pool.map(_score_batch, batches):
+            kept_all.extend(kept_b)
+            dropped_all.extend(dropped_b)
+    _log(f"Lọc độ liên quan video '{keyword}': giữ {len(kept_all)}, loại {len(dropped_all)} (min_score={min_score}).")
+    return kept_all, dropped_all

@@ -24,6 +24,7 @@ from loop.viral_analyzer.collect import (
     urls,
     youtube,
 )
+urls.install_ipv4_opener()
 from loop.viral_analyzer.collect.glasser_runner import (
     _normalize_profile_reels,
     _resolve_profile_query,

@@ -36,6 +36,7 @@ def collect_research_data(
     repo_root: Path = REPO_ROOT,
     run_id: Optional[str] = None,
     trend_run_id: Optional[str] = None,
+    content_run_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Discover and load inflow, outlier-topic/creators, and outlier-profile research JSONs."""
     local_dir = repo_root / "local"
@@ -304,15 +305,55 @@ def collect_research_data(
     except Exception:
         ks_categories = []
 
+    kc_dir = local_dir / "keyword-search"
+    kc_runs: List[Dict[str, Any]] = []
+    kc_paths: Dict[str, Path] = {}
+    if kc_dir.is_dir():
+        kc_files = sorted(kc_dir.glob("*/results.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for entry in kc_files:
+            data = _read_json_safe(entry)
+            if not data:
+                continue
+            rid = entry.parent.name
+            kc_paths[rid] = entry
+            reels = data.get("reels") or []
+            plat_counts: Dict[str, int] = {}
+            for r in reels:
+                p = str((r or {}).get("platform") or "unknown").lower()
+                plat_counts[p] = plat_counts.get(p, 0) + 1
+            queries = data.get("queries") or []
+            orig_kw = next(
+                (str(q.get("text") or "") for q in queries if isinstance(q, dict) and q.get("kind") == "original"),
+                rid,
+            )
+            kc_runs.append({
+                "id": rid,
+                "path": str(entry.relative_to(repo_root)),
+                "keyword": orig_kw or rid,
+                "total": len(reels),
+                "platforms": plat_counts,
+            })
+
+    kc_payload: Optional[Dict[str, Any]] = None
+    kc_source: Optional[str] = None
+    selected_content_run_id = content_run_id if (content_run_id and content_run_id in kc_paths) else (kc_runs[0]["id"] if kc_runs else None)
+    if selected_content_run_id:
+        kc_payload = _read_json_safe(kc_paths[selected_content_run_id])
+        if kc_payload is not None:
+            kc_source = str(kc_paths[selected_content_run_id].relative_to(repo_root))
+
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "selected_run_id": run_id or (inflow_runs[0]["id"] if inflow_runs else None),
         "selected_trend_run_id": trend_run_id or (kt_runs[0]["id"] if kt_runs else None),
+        "selected_content_run_id": selected_content_run_id,
         "pages": pages,
         "inflow_runs": inflow_runs,
         "inflow": inflow_payload,
         "keyword_trend_runs": kt_runs,
         "keyword_trend_7d": kt_payload,
+        "keyword_content_runs": kc_runs,
+        "keyword_content": kc_payload,
         "keyword_seed_runs": ks_runs,
         "keyword_seed_7d": ks_payload,
         "keyword_seed_categories": ks_categories,
@@ -326,6 +367,7 @@ def collect_research_data(
             "pages": str(pages_path.relative_to(repo_root)) if pages_path.is_file() else None,
             "inflow": inflow_source,
             "keyword_trend_7d": kt_source,
+            "keyword_content": kc_source,
             "keyword_seed_7d": ks_source,
             "outlier_topic": outlier_topic_source,
             "outlier_profile": str(outlier_profile_path.relative_to(repo_root)) if outlier_profile else None,
@@ -510,10 +552,12 @@ def make_handler(repo_root: Path = REPO_ROOT, web_dir: Path = WEB_DIR) -> type[B
                 qs = parse_qs(parsed.query)
                 run_id = (qs.get("run") or [None])[0]
                 trend_run_id = (qs.get("trend_run") or [None])[0]
+                content_run_id = (qs.get("content_run") or [None])[0]
                 payload = collect_research_data(
                     repo_root=repo_root,
                     run_id=run_id,
                     trend_run_id=trend_run_id,
+                    content_run_id=content_run_id,
                 )
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self._send_bytes(200, "application/json; charset=utf-8", body, send_body)

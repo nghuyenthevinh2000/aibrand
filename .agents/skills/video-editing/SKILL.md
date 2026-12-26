@@ -56,6 +56,7 @@ description: "Create, analyze, and edit videos using the centralized tools/video
 | Render & Post | Render via HyperFrames (`npx --yes hyperframes render`) or `generate run`, apply `edit effects`, and finalize with `edit normalize`. |
 | Verify | Probe the encoded MP4 (`analyze probe`) and inspect representative frames with `read_file` across all canvas zones. |
 | Template file (mandatory) | Every final video folder **must** live under `local/AI Branding/video/<page_or_slug>/` with `final.mp4`, `template.json`, and `caption.md` (never `work/` or temp files), and sync via `bash scripts/gdrive_sync.sh`. |
+| Social caption hygiene (mandatory) | Write `caption.md` and every published social caption as **plain text only** — NEVER include Markdown (`**bold**`, `*italic*`, `__underline__`, `` `code` ``, `# Heading`, `[label](url)`) or em/en dashes (`—`, `–`, which read as AI-generated). Facebook/Instagram/TikTok render literal asterisks. Use `•` bullets, commas/periods, emojis, and line breaks instead, and assert none of those tokens remain before posting. |
 
 ## Parameters and limits
 
